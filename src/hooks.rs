@@ -48,7 +48,7 @@ impl Env {
 
     fn command(&self, script: &str, app: Option<&str>) -> String {
         let path = self.scripts.join(format!("{script}.ps1")).to_string_lossy().replace('\\', "/");
-        format!("powershell -NoProfile -ExecutionPolicy Bypass -File \"{path}\"{}", app.map(|a| format!(" -App {a}")).unwrap_or_default())
+        format!("powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{path}\"{}", app.map(|a| format!(" -App {a}")).unwrap_or_default())
     }
 }
 
@@ -322,6 +322,6 @@ mod tests {
     fn the_command_quotes_the_script_path_so_a_user_name_with_a_space_works() {
         let env = Env { home: PathBuf::from("C:/Users/An Nguyen"), scripts: PathBuf::from("C:\\Users\\An Nguyen\\AppData\\Roaming\\PuwNotch\\hooks") };
         let command = env.command(APPROVE_NAME, Some("Codex"));
-        assert_eq!(command, "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/An Nguyen/AppData/Roaming/PuwNotch/hooks/puw-notch-approve.ps1\" -App Codex");
+        assert_eq!(command, "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"C:/Users/An Nguyen/AppData/Roaming/PuwNotch/hooks/puw-notch-approve.ps1\" -App Codex");
     }
 }
