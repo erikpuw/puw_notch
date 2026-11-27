@@ -173,8 +173,9 @@ impl Renderer {
                             text(a, F_LABEL, rect(q.left, q.top + 22.0 * s, q.right, q.bottom), trail, grey(0.6, 1.0))?;
                         }
                     }
-                    Item::Notice { text: message } => {
-                        text(message, F_BODY_WRAP, rect(q.left + 2.0 * s, q.top + 6.0 * s, q.right, q.bottom), lead, color(1.0, 0.45, 0.42, 1.0))?;
+                    Item::Notice { text: message, error } => {
+                        let ink = if *error { color(1.0, 0.45, 0.42, 1.0) } else { grey(0.6, 1.0) };
+                        text(message, F_BODY_WRAP, rect(q.left + 2.0 * s, q.top + 6.0 * s, q.right, q.bottom), lead, ink)?;
                     }
                     Item::Stage { pill, raised, glass } => {
                         fill(q, 14.0 * s, color(0.047, 0.043, 0.078, 1.0))?;

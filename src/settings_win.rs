@@ -40,6 +40,7 @@ const STAT_H: f32 = 51.0;
 const GAP: f32 = 10.0;
 const ABOUT_H: f32 = 376.0;
 const NOTICE_H: f32 = 58.0;
+const HINT_H: f32 = 40.0;
 pub const DONATE_W: f32 = 150.0;
 pub const ABOUT_BUTTONS_TOP: f32 = 330.0;
 pub const ABOUT_LINES_TOP: f32 = 164.0;
@@ -167,7 +168,7 @@ pub enum Item {
     Stat { title: &'static str, value: String, go: Section },
     Switch { label: &'static str, note: Option<&'static str>, glyph: Option<&'static str>, on: bool, action: Action },
     Choice { label: &'static str, note: Option<&'static str>, options: Vec<(&'static str, bool, Action)> },
-    Notice { text: String },
+    Notice { text: String, error: bool },
     About { version: String },
 }
 
@@ -296,8 +297,9 @@ fn features(m: &Model) -> Vec<Item> {
             connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it")),
             connect(m, Hook::Antigravity, tr("Antigravity: duyệt lệnh", "Antigravity: approvals"), tr("Thêm hook vào ~/.gemini/config/hooks.json", "Adds a hook to ~/.gemini/config/hooks.json")),
     ]);
+    items.push(Item::Notice { text: tr("Hạn mức của Codex và Antigravity tự đọc được, không cần bật gì", "Codex and Antigravity limits are read on their own, nothing to turn on").into(), error: false });
     if let Some(error) = &m.hook_error {
-        items.push(Item::Notice { text: error.clone() });
+        items.push(Item::Notice { text: error.clone(), error: true });
     }
     items
 }
@@ -350,7 +352,8 @@ fn height(item: &Item) -> f32 {
         Item::Stat { .. } => STAT_H,
         Item::Switch { note: Some(_), .. } | Item::Choice { note: Some(_), .. } => ROW_NOTE_H,
         Item::Switch { .. } | Item::Choice { .. } => ROW_H,
-        Item::Notice { .. } => NOTICE_H,
+        Item::Notice { error: true, .. } => NOTICE_H,
+        Item::Notice { .. } => HINT_H,
         Item::About { .. } => ABOUT_H,
     }
 }
