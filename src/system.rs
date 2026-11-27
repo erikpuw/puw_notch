@@ -202,11 +202,12 @@ pub struct Settings {
     pub activity: bool,
     pub glass: bool,
     pub flat_glass: bool,
+    pub theme: crate::notch::Theme,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { minimal: false, english: false, robot: true, volume_keys: false, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: ALL_PAGES, sun_view: false, activity: false, glass: true, flat_glass: false }
+        Settings { minimal: false, english: false, robot: true, volume_keys: false, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: ALL_PAGES, sun_view: false, activity: false, glass: true, flat_glass: false, theme: crate::notch::Theme::System }
     }
 }
 
@@ -228,7 +229,9 @@ fn parse_settings(text: &str) -> Settings {
             "flatglass=1" => s.flat_glass = true,
             "pages9=1" => knows_task_page = true,
             other => {
-                if let Some(style) = other.strip_prefix("style=") {
+                if let Some(theme) = other.strip_prefix("theme=") {
+                    s.theme = crate::notch::Theme::from_tag(theme).unwrap_or_default();
+                } else if let Some(style) = other.strip_prefix("style=") {
                     s.style = crate::notch::Style::from_tag(style).unwrap_or_default();
                 } else if let Some(place) = other.strip_prefix("city=") {
                     s.place = crate::weather::parse_place(place);
@@ -264,13 +267,21 @@ pub fn save_settings(s: Settings) {
         let unit = s.unit.map_or(String::new(), |u| format!("unit={}\n", u.tag()));
         let sun = if s.sun_view { "sunview=1\n" } else { "" };
         let act = if s.activity { "activity=1\n" } else { "" };
-        let glass = format!("{}{}", if s.glass { "" } else { "glass=0\n" }, if s.flat_glass { "flatglass=1\n" } else { "" });
+        let theme = if s.theme == crate::notch::Theme::System { String::new() } else { format!("theme={}\n", s.theme.tag()) };
+        let glass = format!("{}{}{theme}", if s.glass { "" } else { "glass=0\n" }, if s.flat_glass { "flatglass=1\n" } else { "" });
         let cleared = if s.notes_cleared > 0 { format!("notes_cleared={}\n", s.notes_cleared) } else { String::new() };
         let _ = std::fs::write(p, format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\n{city}{unit}{sun}{act}{glass}{cleared}", s.minimal as u8, if s.english { "en" } else { "vi" }, s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages));
     }
 }
 
-const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+pub fn windows_light() -> bool {
+    let mut value = 0u32;
+    let mut bytes = size_of::<u32>() as u32;
+    let read = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"), w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some((&mut value as *mut u32).cast()), Some(&mut bytes)) };
+    read == ERROR_SUCCESS && value != 0
+}
+
+const RUN_KEY: PCWSTR =w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_NAME: PCWSTR = w!("PuwNotch");
 
 fn autostart_command(exe: &std::path::Path) -> String {
@@ -476,8 +487,10 @@ mod tests {
 
     #[test]
     fn settings_file() {
-        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, english: true, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x1FF, sun_view: false, activity: false, glass: true, flat_glass: false });
+        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, english: true, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x1FF, sun_view: false, activity: false, glass: true, flat_glass: false, theme: crate::notch::Theme::System });
         assert!(!parse_settings("glass=0\n").glass && parse_settings("minimal=0\n").glass, "glass on unless turned off");
+        assert_eq!(parse_settings("theme=light\n").theme, crate::notch::Theme::Light);
+        assert_eq!(parse_settings("theme=nonsense\n").theme, crate::notch::Theme::System, "an unknown tone falls back to following Windows");
         assert!(parse_settings("flatglass=1\n").flat_glass && !parse_settings("minimal=0\n").flat_glass, "raised glass unless flat is chosen");
         assert_eq!(parse_settings("pages=5\n").pages, 5 | 1 << 8, "an old file shows the new Task page");
         assert_eq!(parse_settings("pages=0\n").pages, 0x1FF, "never none");

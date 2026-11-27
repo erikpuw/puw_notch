@@ -341,7 +341,7 @@ impl App {
     }
 
     fn settings(&self) -> system::Settings {
-        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, flat_glass: self.renderer.flat_glass }
+        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, flat_glass: self.renderer.flat_glass, theme: self.renderer.theme }
     }
 
     fn refresh_robot(&mut self) {
@@ -1466,6 +1466,11 @@ impl App {
                 system::save_settings(self.settings());
                 self.kick();
             }
+            Action::Theme(theme) => {
+                self.renderer.theme = theme;
+                system::save_settings(self.settings());
+                self.kick();
+            }
             Action::Approve => {
                 self.approve.set_enabled(!self.approve.is_enabled());
                 system::save_settings(self.settings());
@@ -1504,6 +1509,7 @@ impl App {
             robot: self.robot_on,
             glass: self.renderer.glass,
             flat_glass: self.renderer.flat_glass,
+            theme: self.renderer.theme,
             style: self.style,
             pages: render::pages_on(),
             approve: self.approve.is_enabled(),
@@ -1920,6 +1926,7 @@ impl App {
                 }
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
+                self.renderer.system_light = system::windows_light();
                 self.layout();
                 self.redraw();
             }
@@ -2577,7 +2584,7 @@ fn run() -> windows::core::Result<()> {
         let mut app = App {
             hwnd,
             notch: Notch::new(settings.minimal),
-            renderer: { let mut r = Renderer::new()?; r.style = settings.style; r.glass = settings.glass; r.flat_glass = settings.flat_glass; r },
+            renderer: { let mut r = Renderer::new()?; r.style = settings.style; r.glass = settings.glass; r.flat_glass = settings.flat_glass; r.theme = settings.theme; r.system_light = system::windows_light(); r },
             scale: 1.0,
             monitor: RECT::default(),
             win: (0, 0, 1, 1),

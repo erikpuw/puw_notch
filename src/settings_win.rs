@@ -6,7 +6,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TR
 use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, KillTimer, SetForegroundWindow, SetTimer, ShowWindow, SW_SHOW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP};
 
 use crate::i18n::{english, tr};
-use crate::notch::Style;
+use crate::notch::{Style, Theme};
 use crate::render::{Page, Renderer, SettingsView, PAGES};
 
 pub const CLASS: PCWSTR = w!("PuwNotchSettings");
@@ -113,6 +113,7 @@ pub enum Action {
     Robot,
     Glass,
     GlassFlat(bool),
+    Theme(Theme),
     NotchStyle(Style),
     Page(Page),
     Approve,
@@ -130,6 +131,7 @@ pub struct Model {
     pub robot: bool,
     pub glass: bool,
     pub flat_glass: bool,
+    pub theme: Theme,
     pub style: Style,
     pub pages: u16,
     pub approve: bool,
@@ -247,6 +249,16 @@ fn look(m: &Model) -> Vec<Item> {
         Item::Heading { text: tr("Kiểu kính", "Glass style"), aside: None },
         option(tr("Kính nổi", "Raised"), tr("Viền và ánh sáng ở mép", "A rim and edge light"), m.style == Style::Pill, true, !m.flat_glass, Action::GlassFlat(false)),
         option(tr("Kính phẳng", "Flat"), tr("Không viền, chỉ có nền mờ", "No rim, just the blurred backdrop"), m.style == Style::Pill, false, m.flat_glass, Action::GlassFlat(true)),
+        Item::Heading { text: tr("Màu kính", "Glass tone"), aside: None },
+        Item::Choice {
+            label: tr("Chế độ màu", "Color mode"),
+            note: None,
+            options: vec![
+                (tr("Theo Windows", "Windows"), m.theme == Theme::System, Action::Theme(Theme::System)),
+                (tr("Sáng", "Light"), m.theme == Theme::Light, Action::Theme(Theme::Light)),
+                (tr("Tối", "Dark"), m.theme == Theme::Dark, Action::Theme(Theme::Dark)),
+            ],
+        },
         Item::Heading { text: tr("Hiệu ứng", "Effects"), aside: None },
     ];
     items.extend(quick(m, true));
@@ -521,7 +533,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, flat_glass: false, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false }
+        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false }
     }
 
     #[test]
