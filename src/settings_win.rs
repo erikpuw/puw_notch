@@ -6,6 +6,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TR
 use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, KillTimer, SetForegroundWindow, SetTimer, ShowWindow, SW_SHOW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP};
 
 use crate::i18n::{english, tr};
+use crate::hooks::Hook;
 use crate::notch::{Style, Theme};
 use crate::render::{Page, Renderer, SettingsView, PAGES};
 
@@ -38,6 +39,7 @@ const HERO_H: f32 = 112.0;
 const STAT_H: f32 = 51.0;
 const GAP: f32 = 10.0;
 const ABOUT_H: f32 = 376.0;
+const NOTICE_H: f32 = 58.0;
 pub const DONATE_W: f32 = 150.0;
 pub const ABOUT_BUTTONS_TOP: f32 = 330.0;
 pub const ABOUT_LINES_TOP: f32 = 164.0;
@@ -118,6 +120,7 @@ pub enum Action {
     Glass,
     GlassFlat(bool),
     Theme(Theme),
+    Connect(Hook),
     NotchStyle(Style),
     Page(Page),
     Approve,
@@ -144,6 +147,8 @@ pub struct Model {
     pub activity: bool,
     pub autostart: bool,
     pub english: bool,
+    pub hooks: [bool; 4],
+    pub hook_error: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -162,6 +167,7 @@ pub enum Item {
     Stat { title: &'static str, value: String, go: Section },
     Switch { label: &'static str, note: Option<&'static str>, glyph: Option<&'static str>, on: bool, action: Action },
     Choice { label: &'static str, note: Option<&'static str>, options: Vec<(&'static str, bool, Action)> },
+    Notice { text: String },
     About { version: String },
 }
 
@@ -278,11 +284,27 @@ fn pages(m: &Model) -> Vec<Item> {
 }
 
 fn features(m: &Model) -> Vec<Item> {
-    vec![
+    let mut items = vec![
         Item::Switch { label: tr("Duyệt ngay trên notch", "Approve on the notch"), note: Some(tr("Trả lời yêu cầu của Claude và Antigravity ở banner", "Answer Claude and Antigravity requests on the banner")), glyph: Some("\u{E73E}"), on: m.approve, action: Action::Approve },
         Item::Switch { label: tr("Ẩn bảng âm lượng của Windows", "Hide Windows volume popup"), note: Some(tr("Chỉ hiện banner âm lượng của notch", "Only the notch shows the volume banner")), glyph: Some("\u{E767}"), on: m.volume_keys, action: Action::VolumeKeys },
         Item::Switch { label: tr("Tác vụ nền trực tiếp", "Live activities"), note: Some(tr("Tải file, sao chép và các việc đang chạy", "File downloads, copies and other running jobs")), glyph: Some("\u{E896}"), on: m.activity, action: Action::Activity },
-    ]
+    ];
+    items.extend([
+        Item::Heading { text: tr("Kết nối với app AI", "Connect AI apps"), aside: None },
+            connect(m, Hook::ClaudeApprove, tr("Claude Code: duyệt lệnh", "Claude Code: approvals"), tr("Thêm hook vào ~/.claude/settings.json", "Adds a hook to ~/.claude/settings.json")),
+            connect(m, Hook::ClaudeLimits, tr("Claude Code: hạn mức", "Claude Code: plan limits"), tr("Hiện số giới hạn khi dùng ở terminal (statusLine)", "Shows the plan limits when used in a terminal (statusLine)")),
+            connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it")),
+            connect(m, Hook::Antigravity, tr("Antigravity: duyệt lệnh", "Antigravity: approvals"), tr("Thêm hook vào ~/.gemini/config/hooks.json", "Adds a hook to ~/.gemini/config/hooks.json")),
+    ]);
+    if let Some(error) = &m.hook_error {
+        items.push(Item::Notice { text: error.clone() });
+    }
+    items
+}
+
+fn connect(m: &Model, hook: Hook, label: &'static str, note: &'static str) -> Item {
+    let index = crate::hooks::ALL.iter().position(|h| *h == hook).unwrap_or(0);
+    Item::Switch { label, note: Some(note), glyph: None, on: m.hooks[index], action: Action::Connect(hook) }
 }
 
 fn system(m: &Model) -> Vec<Item> {
@@ -328,6 +350,7 @@ fn height(item: &Item) -> f32 {
         Item::Stat { .. } => STAT_H,
         Item::Switch { note: Some(_), .. } | Item::Choice { note: Some(_), .. } => ROW_NOTE_H,
         Item::Switch { .. } | Item::Choice { .. } => ROW_H,
+        Item::Notice { .. } => NOTICE_H,
         Item::About { .. } => ABOUT_H,
     }
 }
@@ -372,7 +395,7 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
         let targets = match &item {
             Item::Hero { go, .. } | Item::Stat { go, .. } => vec![(rect, Action::Go(*go))],
             Item::Option { action, .. } | Item::Tile { action, .. } | Item::Switch { action, .. } => vec![(rect, *action)],
-            Item::Heading { .. } | Item::Stage { .. } => Vec::new(),
+            Item::Heading { .. } | Item::Stage { .. } | Item::Notice { .. } => Vec::new(),
             Item::Choice { options, .. } => {
                 let total = options.len() as f32 * SEG_W + 4.0;
                 let left = rect.x + rect.w - 14.0 - total + 2.0;
@@ -550,7 +573,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false }
+        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 4], hook_error: None }
     }
 
     #[test]

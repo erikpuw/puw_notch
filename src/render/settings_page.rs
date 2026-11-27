@@ -173,6 +173,9 @@ impl Renderer {
                             text(a, F_LABEL, rect(q.left, q.top + 22.0 * s, q.right, q.bottom), trail, grey(0.6, 1.0))?;
                         }
                     }
+                    Item::Notice { text: message } => {
+                        text(message, F_BODY_WRAP, rect(q.left + 2.0 * s, q.top + 6.0 * s, q.right, q.bottom), lead, color(1.0, 0.45, 0.42, 1.0))?;
+                    }
                     Item::Stage { pill, raised, glass } => {
                         fill(q, 14.0 * s, color(0.047, 0.043, 0.078, 1.0))?;
                         clipped(q, 14.0 * s, &|| {
@@ -366,11 +369,12 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (WIDTH as i32, HEIGHT as i32);
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Settings preview"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
-            let model = Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: crate::notch::Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false };
+            let model = Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: crate::notch::Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();
             shots.push((Section::Look, f32::MAX));
+            shots.push((Section::Features, f32::MAX));
             for (i, (section, scroll)) in shots.into_iter().enumerate() {
                 let (placed, max) = view_parts(section, &model);
                 let hovered = placed.iter().flat_map(|p| p.targets.iter()).nth(1).map(|(_, a)| *a);

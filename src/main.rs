@@ -19,6 +19,8 @@ mod notify;
 mod render;
 mod robot;
 mod screen;
+mod hooks;
+mod jsonedit;
 mod settings_win;
 mod status;
 mod system;
@@ -161,6 +163,7 @@ struct App {
     usage: usage::Monitor,
     approve: approve::Server,
     approval: Option<approve::Pending>,
+    hook_error: Option<String>,
     usage_watch: usage::Watch,
     usage_alerts: Vec<usage::Alert>,
     conn_queue: Vec<Toast>,
@@ -1467,6 +1470,14 @@ impl App {
                 system::save_settings(self.settings());
                 self.kick();
             }
+            Action::Connect(hook) => {
+                self.hook_error = match hooks::Env::real() {
+                    Some(env) => hooks::set(&env, hook, !hooks::is_on(&env, hook)).err(),
+                    None => Some(tr("Không tìm thấy thư mục người dùng", "The user folder was not found").to_string()),
+                }
+                .map(|e| format!("{}: {e}", hooks::app_name(hook)));
+                self.kick();
+            }
             Action::Theme(theme) => {
                 self.renderer.theme = theme;
                 system::save_settings(self.settings());
@@ -1522,6 +1533,8 @@ impl App {
             activity: self.activity.enabled,
             autostart: system::autostart_enabled(),
             english: i18n::english(),
+            hooks: hooks::Env::real().map_or([false; 4], |env| hooks::ALL.map(|h| hooks::is_on(&env, h))),
+            hook_error: self.hook_error.clone(),
         }
     }
 
@@ -1547,9 +1560,12 @@ impl App {
                 }
             }
             other => {
+                self.hook_error = None;
                 self.apply_setting(other);
-                if let Some(win) = &mut self.settings_win {
-                    win.flipped(other);
+                if self.hook_error.is_none() {
+                    if let Some(win) = &mut self.settings_win {
+                        win.flipped(other);
+                    }
                 }
             }
         }
@@ -2620,6 +2636,7 @@ fn run() -> windows::core::Result<()> {
                 server
             },
             approval: None,
+            hook_error: None,
             usage_watch: usage::Watch::default(),
             usage_alerts: Vec::new(),
             conn_queue: Vec::new(),
