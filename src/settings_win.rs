@@ -293,11 +293,11 @@ fn features(m: &Model) -> Vec<Item> {
     items.extend([
         Item::Heading { text: tr("Kết nối với app AI", "Connect AI apps"), aside: None },
             connect(m, Hook::ClaudeApprove, tr("Claude Code: duyệt lệnh", "Claude Code: approvals"), tr("Thêm hook vào ~/.claude/settings.json", "Adds a hook to ~/.claude/settings.json")),
-            connect(m, Hook::ClaudeLimits, tr("Claude Code: hạn mức", "Claude Code: plan limits"), tr("Hiện số giới hạn khi dùng ở terminal (statusLine)", "Shows the plan limits when used in a terminal (statusLine)")),
+            connect(m, Hook::ClaudeLimits, tr("Claude Code ở terminal: hạn mức", "Claude Code in a terminal: limits"), tr("Thêm statusLine, chỉ cần khi không dùng app Claude", "Adds a statusLine, only needed without the Claude app")),
             connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it")),
             connect(m, Hook::Antigravity, tr("Antigravity: duyệt lệnh", "Antigravity: approvals"), tr("Thêm hook vào ~/.gemini/config/hooks.json", "Adds a hook to ~/.gemini/config/hooks.json")),
     ]);
-    items.push(Item::Notice { text: tr("Hạn mức của Codex và Antigravity tự đọc được, không cần bật gì", "Codex and Antigravity limits are read on their own, nothing to turn on").into(), error: false });
+    items.push(Item::Notice { text: tr("Hạn mức của app Claude, Codex và Antigravity tự đọc được, không cần bật gì", "Limits from the Claude app, Codex and Antigravity are read on their own, nothing to turn on").into(), error: false });
     if let Some(error) = &m.hook_error {
         items.push(Item::Notice { text: error.clone(), error: true });
     }

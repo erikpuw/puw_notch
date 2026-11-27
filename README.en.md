@@ -168,7 +168,7 @@ Notifications are read from the Windows notification centre, so Windows notifica
 
 ## Setting up Claude Code (optional)
 
-**The quick way:** open **Settings → Features → Connect AI apps** and turn on the switch for Claude Code (approvals, plan limits), Codex or Antigravity. PUW Notch copies the scripts and adds the hook to that app's config file, backs the old file up as `.puw-notch.bak` and leaves your other hooks alone. Turning a switch off removes only the notch's part. If it can't (the app isn't installed, the file isn't plain JSON, a different `statusLine` is already there) the error shows right under the group. Claude Code and Antigravity pick the hook up in a new session; Codex still needs `/hooks` to trust it. The manual steps below still work.
+**The quick way:** open **Settings → Features → Connect AI apps** and turn on the switch for Claude Code (approvals; limits are only needed when you use Claude Code in a terminal, the notch reads the Claude app on its own), Codex or Antigravity. PUW Notch copies the scripts and adds the hook to that app's config file, backs the old file up as `.puw-notch.bak` and leaves your other hooks alone. Turning a switch off removes only the notch's part. If it can't (the app isn't installed, the file isn't plain JSON, a different `statusLine` is already there) the error shows right under the group. Claude Code and Antigravity pick the hook up in a new session; Codex still needs `/hooks` to trust it. The manual steps below still work.
 
 Approving on the notch and the limits of Claude Code in a terminal need two small scripts from `tools/`. Copy them to `~/.claude/` and add this to `~/.claude/settings.json` (replace `<name>` with your Windows user name):
 
