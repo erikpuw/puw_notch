@@ -37,7 +37,11 @@ const TILE_H: f32 = 84.0;
 const HERO_H: f32 = 112.0;
 const STAT_H: f32 = 51.0;
 const GAP: f32 = 10.0;
-const ABOUT_H: f32 = 230.0;
+const ABOUT_H: f32 = 376.0;
+pub const DONATE_W: f32 = 150.0;
+pub const ABOUT_BUTTONS_TOP: f32 = 330.0;
+pub const ABOUT_LINES_TOP: f32 = 164.0;
+pub const ABOUT_LINE_H: f32 = 21.0;
 const WHEEL_STEP: f32 = 48.0;
 const FLIP: Duration = Duration::from_millis(250);
 const PANE: Duration = Duration::from_millis(300);
@@ -122,6 +126,7 @@ pub enum Action {
     Autostart,
     English(bool),
     OpenRepo,
+    Donate,
     Quit,
 }
 
@@ -291,6 +296,17 @@ fn system(m: &Model) -> Vec<Item> {
     ]
 }
 
+pub fn about_lines() -> [&'static str; 6] {
+    [
+        tr("Notch hiện giờ, pin, nhạc và banner thông báo", "A notch with the time, battery, music and alert banners"),
+        tr("Chín trang: nhạc, ghi chú, task, thời tiết, lịch, giới hạn AI", "Nine pages: music, notes, tasks, weather, calendar, AI limits"),
+        tr("Duyệt lệnh Claude Code, Codex, Antigravity ngay trên notch", "Approve Claude Code, Codex and Antigravity right on the notch"),
+        tr("Banner cho sao chép, tải file và build đang chạy", "Banners for copies, downloads and builds in progress"),
+        tr("Kính mờ nổi hoặc phẳng, sáng hoặc tối theo Windows", "Raised or flat glass, light or dark with Windows"),
+        tr("Nhẹ, viết bằng Rust, không WebView", "Light, written in Rust, no WebView"),
+    ]
+}
+
 pub fn section_items(section: Section, m: &Model) -> Vec<Item> {
     match section {
         Section::Home => home(m),
@@ -364,12 +380,13 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
                 options.iter().enumerate().map(|(i, (_, _, a))| (Rect { x: left + i as f32 * SEG_W, y: top, w: SEG_W, h: SEG_H - 4.0 }, *a)).collect()
             }
             Item::About { .. } => {
-                let total = PRIMARY_W + GAP + SECONDARY_W;
+                let total = PRIMARY_W + DONATE_W + SECONDARY_W + 2.0 * GAP;
                 let left = rect.x + (rect.w - total) / 2.0;
-                let top = rect.y + 168.0;
+                let top = rect.y + ABOUT_BUTTONS_TOP;
                 vec![
                     (Rect { x: left, y: top, w: PRIMARY_W, h: BUTTON_H }, Action::OpenRepo),
-                    (Rect { x: left + PRIMARY_W + GAP, y: top, w: SECONDARY_W, h: BUTTON_H }, Action::Quit),
+                    (Rect { x: left + PRIMARY_W + GAP, y: top, w: DONATE_W, h: BUTTON_H }, Action::Donate),
+                    (Rect { x: left + PRIMARY_W + DONATE_W + 2.0 * GAP, y: top, w: SECONDARY_W, h: BUTTON_H }, Action::Quit),
                 ]
             }
         };
@@ -613,6 +630,18 @@ mod tests {
         assert_eq!(thumbs.len(), 4);
         assert!(!thumbs[0].pill && thumbs[1].pill, "the notch cards show both shapes");
         assert!(thumbs[2].pill && thumbs[3].pill && thumbs[2].rim && !thumbs[3].rim, "the glass cards use the current shape, raised with a rim and flat without");
+    }
+
+    #[test]
+    fn the_about_page_lists_the_features_and_offers_github_donate_and_quit() {
+        let m = model();
+        let placed = place(section_items(Section::About, &m));
+        let about = placed.iter().find(|p| matches!(p.item, Item::About { .. })).unwrap();
+        let actions: Vec<Action> = about.targets.iter().map(|t| t.1).collect();
+        assert_eq!(actions, vec![Action::OpenRepo, Action::Donate, Action::Quit]);
+        assert!(about_lines().iter().all(|l| !l.is_empty() && l.chars().count() <= 64), "short lines that fit the page");
+        let buttons_bottom = about.targets.iter().map(|t| t.0.y + t.0.h).fold(0.0, f32::max);
+        assert!(buttons_bottom <= about.rect.y + about.rect.h, "the buttons stay inside the About block");
     }
 
     #[test]

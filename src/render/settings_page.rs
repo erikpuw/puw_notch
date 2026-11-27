@@ -1,7 +1,7 @@
 use std::mem::ManuallyDrop;
 
 use super::*;
-use crate::settings_win::{nav_rects, Action, Item, Placed, Rect, Section, Thumb, CLOSE, CW, CX, DRAG_H, HEIGHT, NAV_W};
+use crate::settings_win::{about_lines, nav_rects, Action, Item, Placed, Rect, Section, Thumb, ABOUT_BUTTONS_TOP, ABOUT_LINES_TOP, ABOUT_LINE_H, CLOSE, CW, CX, DRAG_H, HEIGHT, NAV_W};
 
 const ICON_CLOSE: &str = "\u{E711}";
 const ICON_CHECK_MARK: &str = "\u{E73E}";
@@ -294,6 +294,12 @@ impl Renderer {
                         }
                         text("PUW Notch", F_BIG, rect(q.left, q.top + 92.0 * s, q.right, q.top + 126.0 * s), center, grey(1.0, 1.0))?;
                         text(&format!("{} {version}", crate::i18n::tr("Phiên bản", "Version")), F_BODY, rect(q.left, q.top + 126.0 * s, q.right, q.top + 148.0 * s), center, grey(0.6, 1.0))?;
+                        for (i, line) in about_lines().iter().enumerate() {
+                            let y = q.top + (ABOUT_LINES_TOP + i as f32 * ABOUT_LINE_H) * s;
+                            disc(q.left + 56.0 * s, y + 10.0 * s, 2.5 * s, green(1.0))?;
+                            text(line, F_BODY, rect(q.left + 68.0 * s, y, q.right - 20.0 * s, y + ABOUT_LINE_H * s), lead, grey(0.78, 1.0))?;
+                        }
+                        text(crate::i18n::tr("Thấy PUW Notch có ích thì mời tác giả một ly cà phê.", "If PUW Notch helps, buy the author a coffee."), F_LABEL, rect(q.left, q.top + (ABOUT_BUTTONS_TOP - 30.0) * s, q.right, q.top + (ABOUT_BUTTONS_TOP - 10.0) * s), center, grey(0.6, 1.0))?;
                         for (i, (b, action)) in p.targets.iter().enumerate() {
                             let r = scaled(*b, s);
                             let radius = (r.bottom - r.top) / 2.0;
@@ -306,7 +312,7 @@ impl Renderer {
                                     fill(r, radius, grey(1.0, 0.10))?;
                                 }
                                 outline(r, radius, 1.0, grey(1.0, 0.22))?;
-                                text(crate::i18n::tr("Thoát PUW Notch", "Quit PUW Notch"), F_BODY, r, center, grey(1.0, 1.0))?;
+                                text(if *action == Action::Donate { crate::i18n::tr("Ủng hộ PayPal", "Donate (PayPal)") } else { crate::i18n::tr("Thoát PUW Notch", "Quit PUW Notch") }, F_BODY, r, center, grey(1.0, 1.0))?;
                             }
                         }
                     }

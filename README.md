@@ -103,7 +103,7 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![](assets/screenshots/banner-approve-claude.png) | ![](assets/screenshots/banner-approve-antigravity.png) |
 
-**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** chọn **Kính nổi** (mặc định, có viền và ánh sáng ở mép) hoặc **Kính phẳng** (không viền, chỉ có nền mờ).
+**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** chọn **Kính nổi** (mặc định, có viền và ánh sáng ở mép) hoặc **Kính phẳng** (không viền, chỉ có nền mờ). Mục **Màu kính** có ba lựa chọn: **Theo Windows** (mặc định, đổi sáng hoặc tối cùng hệ thống), **Sáng** (kính trắng sữa, chữ đen) và **Tối** (thêm một lớp tối, vẫn trong suốt). Bảng Cài đặt luôn tối.
 
 | Tai thỏ | Viên thuốc |
 |---|---|
@@ -135,7 +135,7 @@ Task Manager ở ba trạng thái (đo trên một máy, số thay đổi theo m
 |---|---|---|
 | ![](assets/screenshots/task-manager.png)<br>0% CPU, 7,3 MB RAM | ![](assets/screenshots/task-manager-music-pill.png)<br>0,4% CPU, 14,5 MB RAM | ![](assets/screenshots/task-manager-music-page.png)<br>0,5% CPU, 21,6 MB RAM |
 
-Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài đặt…**, **Giới thiệu** và **Thoát**. Mọi tùy chọn nằm trong cửa sổ cài đặt, chia sáu mục: Tổng quan (thẻ tóm tắt và ba công tắc hay dùng), Giao diện, Trang hiển thị, Tính năng, Hệ thống và Giới thiệu. Thay đổi có hiệu lực ngay và tự lưu.
+Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài đặt…**, **Giới thiệu** và **Thoát**. Mọi tùy chọn nằm trong cửa sổ cài đặt, chia sáu mục: Tổng quan (thẻ tóm tắt và ba công tắc hay dùng), Giao diện, Trang hiển thị, Tính năng, Hệ thống và Giới thiệu. Thay đổi có hiệu lực ngay và tự lưu. Mục Giới thiệu tóm tắt tính năng và có nút ủng hộ PayPal.
 
 ![](assets/screenshots/settings.png)
 

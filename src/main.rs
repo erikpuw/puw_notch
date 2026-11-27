@@ -111,6 +111,7 @@ const MENU_SETTINGS: usize = 10;
 const MENU_QUIT: usize = 12;
 const MENU_ABOUT: usize = 16;
 const REPO_URL: &str = "https://github.com/erikpuw/puw_notch";
+const DONATE_URL: &str = "https://paypal.me/erikpuw";
 
 struct SeekDrag {
     track: music::Track,
@@ -1494,6 +1495,10 @@ impl App {
             }
             Action::OpenRepo => unsafe {
                 let url = windows::core::HSTRING::from(REPO_URL);
+                ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL);
+            },
+            Action::Donate => unsafe {
+                let url = windows::core::HSTRING::from(DONATE_URL);
                 ShellExecuteW(None, w!("open"), &url, None, None, SW_SHOWNORMAL);
             },
             Action::Quit => unsafe {
