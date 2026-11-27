@@ -46,7 +46,7 @@ impl Renderer {
         self.ensure_surface(hwnd, w, h)?;
         let shape = self.window_shape(w, h, s)?;
         if let Some(surface) = self.surface.as_mut() {
-            surface.sync_glass(&shape, 0.0, 1.0, false);
+            surface.sync_glass(&shape, 0.0, 1.0);
         }
         let fonts = self.fonts(s)?;
         let logo = self.logo();

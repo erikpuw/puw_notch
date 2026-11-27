@@ -41,10 +41,6 @@ pub(super) const PAGE_GLASS_ALPHA: f32 = 0.0;
 /// Dark theme: an extra black layer over the glass so it reads as dark while the backdrop still shows through.
 pub(super) const DARK_GLASS_ALPHA: f32 = 0.30;
 
-/// Light theme: a white veil whose strength falls as the backdrop gets brighter, so dark text stays readable on a dark desktop.
-const LIGHT_BASE: f32 = 0.70;
-const LIGHT_SLOPE: f32 = 0.45;
-
 /// Gaussian blur of the sharp desktop behind the window.
 const BLUR: f32 = 10.0;
 
@@ -95,9 +91,6 @@ pub(super) fn vibrant_text(c: D2D1_COLOR_F, on_glass: bool) -> D2D1_COLOR_F {
         return c;
     }
     let neutral = (c.r - c.g).abs() < 0.02 && (c.g - c.b).abs() < 0.02;
-    if neutral && super::light_ink() > 0.5 {
-        return if c.r > 0.01 && c.r <= 0.82 { D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: (0.42 + 0.58 * (1.0 - c.r)).min(1.0) * c.a } } else { c };
-    }
     if neutral && c.r >= 0.18 && c.r < 0.99 {
         D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: (0.42 + 0.58 * c.r).min(1.0) * c.a }
     } else {
@@ -182,18 +175,6 @@ struct ColorMatrixEffect {
 }
 
 impl ColorMatrixEffect {
-    fn light_veil(base: f32, slope: f32, source: IGraphicsEffectSource) -> Self {
-        let mut matrix = [0.0f32; 20];
-        matrix[3] = -slope * 0.2126;
-        matrix[7] = -slope * 0.7152;
-        matrix[11] = -slope * 0.0722;
-        matrix[16] = 1.0;
-        matrix[17] = 1.0;
-        matrix[18] = 1.0;
-        matrix[19] = base;
-        Self { name: RefCell::new(HSTRING::from("Luma")), matrix, source }
-    }
-
     fn luma_veil(slope: f32, threshold: f32, source: IGraphicsEffectSource) -> Self {
         let mut matrix = [0.0f32; 20];
         matrix[3] = slope * 0.2126;
@@ -348,9 +329,6 @@ pub(super) struct GlassSurface {
     root: ContainerVisual,
     backdrop: SpriteVisual,
     content: SpriteVisual,
-    dark_brush: CompositionEffectBrush,
-    light_brush: CompositionEffectBrush,
-    light: bool,
     active: bool,
 }
 
@@ -371,9 +349,8 @@ impl GlassSurface {
         let backdrop = compositor.CreateSpriteVisual()?;
         backdrop.SetSize(size)?;
         backdrop.SetOpacity(0.0)?;
-        let dark_brush = Self::make_backdrop_brush(&compositor, false)?;
-        let light_brush = Self::make_backdrop_brush(&compositor, true)?;
-        backdrop.SetBrush(&dark_brush)?;
+        let brush = Self::make_backdrop_brush(&compositor)?;
+        backdrop.SetBrush(&brush)?;
 
         let content = compositor.CreateSpriteVisual()?;
         content.SetSize(size)?;
@@ -386,7 +363,7 @@ impl GlassSurface {
         children.InsertAtTop(&content)?;
         target.SetRoot(&root)?;
 
-        Ok(Self { compositor, _target: target, root, backdrop, content, dark_brush, light_brush, light: false, active: false })
+        Ok(Self { compositor, _target: target, root, backdrop, content, active: false })
     }
 
     fn clip_for(&self, shape: &ID2D1PathGeometry, gy: f32) -> Result<CompositionGeometricClip> {
@@ -398,7 +375,7 @@ impl GlassSurface {
         Ok(clip)
     }
 
-    fn make_backdrop_brush(compositor: &Compositor, light: bool) -> Result<CompositionEffectBrush> {
+    fn make_backdrop_brush(compositor: &Compositor) -> Result<CompositionEffectBrush> {
         let backdrop_param = || -> Result<IGraphicsEffectSource> {
             CompositionEffectSourceParameter::Create(&HSTRING::from("Backdrop"))?.cast()
         };
@@ -414,11 +391,7 @@ impl GlassSurface {
             source: backdrop_param()?,
         }
         .into();
-        let luma: IGraphicsEffectSource = if light {
-            ColorMatrixEffect::light_veil(LIGHT_BASE, LIGHT_SLOPE, luma_blur).into()
-        } else {
-            ColorMatrixEffect::luma_veil(CONTRAST_SLOPE, CONTRAST_THRESHOLD, luma_blur).into()
-        };
+        let luma: IGraphicsEffectSource = ColorMatrixEffect::luma_veil(CONTRAST_SLOPE, CONTRAST_THRESHOLD, luma_blur).into();
         let adaptive: IGraphicsEffect = CompositeEffect {
             name: RefCell::new(HSTRING::from("Adaptive")),
             src0: blur.clone(),
@@ -445,7 +418,7 @@ impl GlassSurface {
         self.root.SetOffset(Vector3 { X: -(shift as f32), Y: 0.0, Z: 0.0 })
     }
 
-    pub(super) fn sync(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, light: bool) -> Result<()> {
+    pub(super) fn sync(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32) -> Result<()> {
         if opacity <= 0.001 {
             if self.active {
                 self.backdrop.SetOpacity(0.0)?;
@@ -453,10 +426,6 @@ impl GlassSurface {
                 self.active = false;
             }
             return Ok(());
-        }
-        if light != self.light {
-            self.backdrop.SetBrush(if light { &self.light_brush } else { &self.dark_brush })?;
-            self.light = light;
         }
         self.backdrop.SetClip(&self.clip_for(shape, gy)?)?;
         self.backdrop.SetOpacity(opacity.clamp(0.0, 1.0))?;
@@ -489,8 +458,5 @@ mod tests {
         assert_eq!(vibrant_text(dark, true).r, 0.05, "dark text on white pill stays dark");
         let blue = D2D1_COLOR_F { r: 0.3, g: 0.62, b: 1.0, a: 1.0 };
         assert_eq!(vibrant_text(blue, true).r, 0.3, "accent color stays intact");
-        let _ink = super::super::LightInk::set(1.0);
-        let dimmed = vibrant_text(D2D1_COLOR_F { r: 0.4, g: 0.4, b: 0.4, a: 1.0 }, true);
-        assert_eq!((dimmed.r, dimmed.g, dimmed.b), (0.0, 0.0, 0.0), "light glass turns muted grey ink to dark ink");
     }
 }

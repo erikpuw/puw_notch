@@ -103,7 +103,7 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![](assets/screenshots/banner-approve-claude.png) | ![](assets/screenshots/banner-approve-antigravity.png) |
 
-**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** chọn **Kính nổi** (mặc định, có viền và ánh sáng ở mép) hoặc **Kính phẳng** (không viền, chỉ có nền mờ). Mục **Màu kính** có ba lựa chọn: **Theo Windows** (mặc định, đổi sáng hoặc tối cùng hệ thống), **Sáng** (kính trắng sữa, chữ đen) và **Tối** (thêm một lớp tối, vẫn trong suốt). Bảng Cài đặt luôn tối.
+**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** chọn **Kính nổi** (mặc định, có viền và ánh sáng ở mép) hoặc **Kính phẳng** (không viền, chỉ có nền mờ). Mục **Màu kính** có ba lựa chọn: **Theo Windows** (mặc định, đổi sáng hoặc tối cùng hệ thống), **Sáng** (kính như thường) và **Tối** (thêm một lớp đen lên kính, vẫn trong suốt). Bảng Cài đặt luôn tối.
 
 | Tai thỏ | Viên thuốc |
 |---|---|

@@ -103,7 +103,7 @@ Turn on in **Settings → Features → Live activities** (off by default). One t
 |---|---|
 | ![](assets/screenshots/en/banner-approve-claude.png) | ![](assets/screenshots/en/banner-approve-antigravity.png) |
 
-**Frosted glass pages** (Settings, Look): expanded pages are see-through, with a lightly blurred backdrop and a light rim around the edge. The ears style leaves the top edge open, so no bright line sits against the screen edge. Under **Glass style** pick **Raised** (the default, with a rim and edge light) or **Flat** (no rim, just the blurred backdrop). **Glass tone** has three choices: **Windows** (the default, follows light or dark with the system), **Light** (milky glass, dark text) and **Dark** (an extra dark layer, still see-through). The settings window always stays dark.
+**Frosted glass pages** (Settings, Look): expanded pages are see-through, with a lightly blurred backdrop and a light rim around the edge. The ears style leaves the top edge open, so no bright line sits against the screen edge. Under **Glass style** pick **Raised** (the default, with a rim and edge light) or **Flat** (no rim, just the blurred backdrop). **Glass tone** has three choices: **Windows** (the default, follows light or dark with the system), **Light** (the glass as usual) and **Dark** (an extra black layer over the glass, still see-through). The settings window always stays dark.
 
 | Ears | Pill |
 |---|---|

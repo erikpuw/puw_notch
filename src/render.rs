@@ -847,11 +847,7 @@ fn dim_to_lum((r, g, b): (f32, f32, f32), max: f32) -> (f32, f32, f32) {
 }
 
 fn soft_text((r, g, b): (f32, f32, f32), level: f32, grey_v: f32, a: f32) -> D2D1_COLOR_F {
-    let k = light_ink();
-    let mix = |tinted: f32| {
-        let v = grey_v + (0.8 + 0.2 * tinted - grey_v) * level;
-        v + (1.0 - 2.0 * v) * k
-    };
+    let mix = |tinted: f32| grey_v + (0.8 + 0.2 * tinted - grey_v) * level;
     color(mix(r), mix(g), mix(b), a)
 }
 
@@ -1062,8 +1058,6 @@ pub struct Renderer {
     #[cfg(test)]
     grab: bool,
     #[cfg(test)]
-    preview_glass: bool,
-    #[cfg(test)]
     grabbed: Vec<u8>,
     fonts: Option<(f32, Vec<IDWriteTextFormat>)>,
     cover: Option<CoverCache>,
@@ -1087,32 +1081,7 @@ fn color(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r, g, b, a }
 }
 
-thread_local! {
-    static LIGHT_INK: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
-}
-
-struct LightInk;
-
-impl LightInk {
-    fn set(k: f32) -> LightInk {
-        LIGHT_INK.with(|c| c.set(k));
-        LightInk
-    }
-}
-
-impl Drop for LightInk {
-    fn drop(&mut self) {
-        LIGHT_INK.with(|c| c.set(0.0));
-    }
-}
-
-fn light_ink() -> f32 {
-    LIGHT_INK.with(|c| c.get())
-}
-
 fn grey(v: f32, a: f32) -> D2D1_COLOR_F {
-    let k = light_ink();
-    let v = v + (1.0 - 2.0 * v) * k;
     color(v, v, v, a)
 }
 
@@ -1183,9 +1152,9 @@ impl Surface {
         }
     }
 
-    fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, light: bool) {
+    fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32) {
         if let CompTarget::Glass(g) = &mut self.comp {
-            if let Err(e) = g.sync(shape, gy, opacity, light) {
+            if let Err(e) = g.sync(shape, gy, opacity) {
                 crate::system::log(&format!("glass sync failed: {e}"));
             }
         }
@@ -1228,7 +1197,7 @@ impl Renderer {
             }, None)?;
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, flat_glass: false, theme: notch::Theme::System, system_light: false,
                 owner: Owner::Pill,
-                #[cfg(test)] grab: false, #[cfg(test)] preview_glass: false, #[cfg(test)] grabbed: Vec::new(),
+                #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
         }
     }
@@ -2011,12 +1980,10 @@ impl Renderer {
         let cx = w as f32 / 2.0;
         let (l, r) = (cx - nw / 2.0, cx + nw / 2.0);
         let glass_active = self.glass && self.surface.as_ref().is_some_and(|s| s.has_glass());
-        #[cfg(test)]
-        let glass_active = glass_active || (self.glass && self.preview_glass);
+
         let open = ((nh - 39.0 * s) / (20.0 * s)).clamp(0.0, 1.0);
         let on_glass = panel_ok && glass_active && open > 0.0;
         let light = self.light();
-        let _ink = LightInk::set(if on_glass && light { open } else { 0.0 });
         unsafe {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
@@ -2148,7 +2115,7 @@ impl Renderer {
                 if raised_glass {
                     let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } };
                     let stops = |list: &[glass::Stop]| -> Vec<D2D1_GRADIENT_STOP> {
-                        list.iter().map(|&(position, white, alpha)| D2D1_GRADIENT_STOP { position, color: color(white, white, white, alpha * open) }).collect()
+                        list.iter().map(|&(position, white, alpha)| D2D1_GRADIENT_STOP { position, color: grey(white, alpha * open) }).collect()
                     };
                     let sheen_stops = rt.CreateGradientStopCollection(&stops(&glass::SHEEN), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
                     rt.FillGeometry(&shape, &rt.CreateLinearGradientBrush(&line, None, &sheen_stops)?, None);
@@ -2218,7 +2185,7 @@ impl Renderer {
                 self.grab_frame()?;
             }
             if let Some(surface) = self.surface.as_mut() {
-                surface.sync_glass(&shape, gy, glass_opacity, light && on_glass);
+                surface.sync_glass(&shape, gy, glass_opacity);
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(0, DXGI_PRESENT(0));
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
@@ -2249,18 +2216,6 @@ mod tests {
     fn preview_cover() -> Option<Arc<Vec<u8>>> {
         let bytes = std::env::var("PUW_PREVIEW_COVER").ok().and_then(|p| std::fs::read(p).ok()).unwrap_or_else(|| include_bytes!("../assets/sample-cover.jpg").to_vec());
         Some(Arc::new(bytes))
-    }
-
-    #[test]
-    fn light_ink_flips_greys_only_while_the_guard_is_alive() {
-        assert_eq!(grey(1.0, 0.5).r, 1.0);
-        {
-            let _ink = LightInk::set(1.0);
-            let flipped = grey(0.8, 0.5);
-            assert!((flipped.r - 0.2).abs() < 1e-6 && flipped.a == 0.5, "white-ish text becomes dark ink");
-            assert_eq!(color(1.0, 1.0, 1.0, 1.0).r, 1.0, "plain colors are untouched");
-        }
-        assert_eq!(grey(0.8, 1.0).r, 0.8, "the guard restores dark-theme ink when dropped");
     }
 
     #[test]
@@ -3548,8 +3503,7 @@ mod tests {
                 ("page-calendar-lunar", Mode::Expanded, None, Page::Calendar, false, &none, on_battery, "04:21", "T7, 7/11"),
                 ("page-task", Mode::Expanded, None, Page::Task, false, &none, on_battery, "10:00", "T7, 7/11"),
             ];
-            let light_shots = std::env::var("PUW_README_THEME").is_ok_and(|v| v == "light");
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if light_shots { "target/readme-light" } else if english { "target/readme-en" } else { "target/readme" });
+            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if english { "target/readme-en" } else { "target/readme" });
             std::fs::create_dir_all(&dir).unwrap();
             for (name, mode, music, page, lyrics, wx, battery, time, date) in shots {
                 let date = en_date(date);
@@ -3575,8 +3529,6 @@ mod tests {
                     focus: if name.ends_with("-focus") { &running_focus } else { &Focus::default() }, health: HealthView { h: &health, now: 1_000_000, minute_of_day: 840, settings: None } };
                 let mut renderer = Renderer::new().unwrap();
                 renderer.grab = true;
-                renderer.preview_glass = light_shots;
-                if light_shots { renderer.theme = notch::Theme::Light; }
                 for _ in 0..90 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
                     std::thread::sleep(std::time::Duration::from_millis(16));
@@ -3663,8 +3615,6 @@ mod tests {
                         focus: &Focus::default(), health: HealthView { h: &health, now: 1_000_000, minute_of_day: 840, settings: None } };
                     let mut renderer = Renderer::new().unwrap();
                     renderer.grab = true;
-                    renderer.preview_glass = light_shots;
-                    if light_shots { renderer.theme = notch::Theme::Light; }
                     (renderer.style, renderer.usage, renderer.usage_tab) = (style, snap.clone(), tab);
                     for _ in 0..90 {
                         renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
