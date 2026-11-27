@@ -148,7 +148,7 @@ pub struct Model {
     pub activity: bool,
     pub autostart: bool,
     pub english: bool,
-    pub hooks: [bool; 4],
+    pub hooks: [bool; 3],
     pub hook_error: Option<String>,
 }
 
@@ -293,8 +293,7 @@ fn features(m: &Model) -> Vec<Item> {
     items.extend([
         Item::Heading { text: tr("Kết nối với app AI", "Connect AI apps"), aside: None },
             connect(m, Hook::ClaudeApprove, tr("Claude Code: duyệt lệnh", "Claude Code: approvals"), tr("Thêm hook vào ~/.claude/settings.json", "Adds a hook to ~/.claude/settings.json")),
-            connect(m, Hook::ClaudeLimits, tr("Claude Code ở terminal: hạn mức", "Claude Code in a terminal: limits"), tr("Thêm statusLine, chỉ cần khi không dùng app Claude", "Adds a statusLine, only needed without the Claude app")),
-            connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it")),
+                connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it")),
             connect(m, Hook::Antigravity, tr("Antigravity: duyệt lệnh", "Antigravity: approvals"), tr("Thêm hook vào ~/.gemini/config/hooks.json", "Adds a hook to ~/.gemini/config/hooks.json")),
     ]);
     items.push(Item::Notice { text: tr("Hạn mức của app Claude, Codex và Antigravity tự đọc được, không cần bật gì", "Limits from the Claude app, Codex and Antigravity are read on their own, nothing to turn on").into(), error: false });
@@ -576,7 +575,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 4], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
     }
 
     #[test]

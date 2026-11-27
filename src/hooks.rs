@@ -6,17 +6,14 @@ use crate::jsonedit::{parse, pretty, J};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Hook {
     ClaudeApprove,
-    ClaudeLimits,
     Codex,
     Antigravity,
 }
 
-pub const ALL: [Hook; 4] = [Hook::ClaudeApprove, Hook::ClaudeLimits, Hook::Codex, Hook::Antigravity];
+pub const ALL: [Hook; 3] = [Hook::ClaudeApprove, Hook::Codex, Hook::Antigravity];
 
 const APPROVE_SCRIPT: &[u8] = include_bytes!("../tools/puw-notch-approve.ps1");
-const STATUS_SCRIPT: &[u8] = include_bytes!("../tools/puw-notch-statusline.ps1");
 const APPROVE_NAME: &str = "puw-notch-approve";
-const STATUS_NAME: &str = "puw-notch-statusline";
 const ANTIGRAVITY_KEY: &str = "puw-notch-approve";
 const BACKUP_EXT: &str = "puw-notch.bak";
 
@@ -32,7 +29,7 @@ impl Env {
 
     fn file(&self, hook: Hook) -> PathBuf {
         match hook {
-            Hook::ClaudeApprove | Hook::ClaudeLimits => self.home.join(".claude").join("settings.json"),
+            Hook::ClaudeApprove => self.home.join(".claude").join("settings.json"),
             Hook::Codex => self.home.join(".codex").join("hooks.json"),
             Hook::Antigravity => self.home.join(".gemini").join("config").join("hooks.json"),
         }
@@ -40,7 +37,7 @@ impl Env {
 
     fn app_dir(&self, hook: Hook) -> PathBuf {
         self.home.join(match hook {
-            Hook::ClaudeApprove | Hook::ClaudeLimits => ".claude",
+            Hook::ClaudeApprove => ".claude",
             Hook::Codex => ".codex",
             Hook::Antigravity => ".gemini",
         })
@@ -54,7 +51,7 @@ impl Env {
 
 pub fn app_name(hook: Hook) -> &'static str {
     match hook {
-        Hook::ClaudeApprove | Hook::ClaudeLimits => "Claude Code",
+        Hook::ClaudeApprove => "Claude Code",
         Hook::Codex => "Codex",
         Hook::Antigravity => "Antigravity",
     }
@@ -64,7 +61,6 @@ pub fn is_on(env: &Env, hook: Hook) -> bool {
     let Ok(Some(root)) = read(&env.file(hook)) else { return false };
     match hook {
         Hook::ClaudeApprove | Hook::Codex => permission_groups(&root).iter().any(|group| group_has_ours(group)),
-        Hook::ClaudeLimits => root.get("statusLine").and_then(|s| s.get("command")).and_then(J::str).is_some_and(|c| c.contains(STATUS_NAME)),
         Hook::Antigravity => root.get(ANTIGRAVITY_KEY).is_some(),
     }
 }
@@ -83,7 +79,6 @@ pub fn set(env: &Env, hook: Hook, on: bool) -> Result<(), String> {
         match hook {
             Hook::ClaudeApprove => permission_hook(root, on, group(Some("*"), &env.command(APPROVE_NAME, None), true)),
             Hook::Codex => permission_hook(root, on, group(None, &env.command(APPROVE_NAME, Some("Codex")), false)),
-            Hook::ClaudeLimits => status_line(root, on, &env.command(STATUS_NAME, None))?,
             Hook::Antigravity => antigravity(root, on, &env.command(APPROVE_NAME, Some("Antigravity"))),
         }
         Ok(())
@@ -92,10 +87,7 @@ pub fn set(env: &Env, hook: Hook, on: bool) -> Result<(), String> {
 
 fn write_scripts(env: &Env) -> Result<(), String> {
     std::fs::create_dir_all(&env.scripts).map_err(|e| format!("{}: {e}", tr("Không tạo được thư mục script", "Could not create the script folder")))?;
-    for (name, bytes) in [(APPROVE_NAME, APPROVE_SCRIPT), (STATUS_NAME, STATUS_SCRIPT)] {
-        std::fs::write(env.scripts.join(format!("{name}.ps1")), bytes).map_err(|e| format!("{}: {e}", tr("Không ghi được script", "Could not write the script")))?;
-    }
-    Ok(())
+    std::fs::write(env.scripts.join(format!("{APPROVE_NAME}.ps1")), APPROVE_SCRIPT).map_err(|e| format!("{}: {e}", tr("Không ghi được script", "Could not write the script")))
 }
 
 fn read(path: &Path) -> Result<Option<J>, String> {
@@ -197,20 +189,6 @@ fn permission_hook(root: &mut J, on: bool, new_group: J) {
     }
 }
 
-fn status_line(root: &mut J, on: bool, command: &str) -> Result<(), String> {
-    let existing = root.get("statusLine").map(|s| s.get("command").and_then(J::str).unwrap_or("").to_string());
-    let ours = existing.as_deref().is_some_and(|c| c.contains(STATUS_NAME));
-    if on {
-        if existing.is_some() && !ours {
-            return Err(tr("đã có một statusLine khác; gỡ nó trước để tránh ghi đè", "already has a different statusLine; remove it first so it is not overwritten").into());
-        }
-        root.set("statusLine", J::Obj(vec![("type".to_string(), J::Str("command".into())), ("command".to_string(), J::Str(command.into()))]));
-    } else if ours {
-        root.remove("statusLine");
-    }
-    Ok(())
-}
-
 fn antigravity(root: &mut J, on: bool, command: &str) {
     if on {
         if root.get(ANTIGRAVITY_KEY).is_none() {
@@ -254,7 +232,7 @@ mod tests {
         assert!(is_on(&env, Hook::ClaudeApprove));
         let after = text(&env, Hook::ClaudeApprove);
         assert!(after.contains("mine.ps1") && after.contains("\"Stop\"") && after.contains("puw-notch-approve.ps1"), "{after}");
-        assert!(env.scripts.join("puw-notch-approve.ps1").exists() && env.scripts.join("puw-notch-statusline.ps1").exists(), "the scripts are written");
+        assert!(env.scripts.join("puw-notch-approve.ps1").exists(), "the script is written");
         set(&env, Hook::ClaudeApprove, true).unwrap();
         assert_eq!(text(&env, Hook::ClaudeApprove), after, "turning it on twice changes nothing");
         set(&env, Hook::ClaudeApprove, false).unwrap();
@@ -301,21 +279,6 @@ mod tests {
         assert!(is_on(&env, Hook::Antigravity) && grav.contains("PreToolUse") && grav.contains("run_command") && grav.contains("-App Antigravity"), "{grav}");
         set(&env, Hook::Antigravity, false).unwrap();
         assert!(!is_on(&env, Hook::Antigravity) && !text(&env, Hook::Antigravity).contains("puw-notch"));
-    }
-
-    #[test]
-    fn the_limits_hook_never_overwrites_a_status_line_the_user_already_has() {
-        let env = sandbox("status");
-        std::fs::write(env.file(Hook::ClaudeLimits), r#"{"statusLine": {"type": "command", "command": "other.ps1"}}"#).unwrap();
-        assert!(set(&env, Hook::ClaudeLimits, true).is_err());
-        assert!(text(&env, Hook::ClaudeLimits).contains("other.ps1") && !is_on(&env, Hook::ClaudeLimits));
-        set(&env, Hook::ClaudeLimits, false).unwrap();
-        assert!(text(&env, Hook::ClaudeLimits).contains("other.ps1"), "off leaves a status line that is not ours");
-        std::fs::write(env.file(Hook::ClaudeLimits), "{}").unwrap();
-        set(&env, Hook::ClaudeLimits, true).unwrap();
-        assert!(is_on(&env, Hook::ClaudeLimits));
-        set(&env, Hook::ClaudeLimits, false).unwrap();
-        assert!(!is_on(&env, Hook::ClaudeLimits));
     }
 
     #[test]

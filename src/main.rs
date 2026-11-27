@@ -1533,7 +1533,7 @@ impl App {
             activity: self.activity.enabled,
             autostart: system::autostart_enabled(),
             english: i18n::english(),
-            hooks: hooks::Env::real().map_or([false; 4], |env| hooks::ALL.map(|h| hooks::is_on(&env, h))),
+            hooks: hooks::Env::real().map_or([false; 3], |env| hooks::ALL.map(|h| hooks::is_on(&env, h))),
             hook_error: self.hook_error.clone(),
         }
     }

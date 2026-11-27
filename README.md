@@ -168,7 +168,7 @@ Thông báo đọc từ trung tâm thông báo Windows, nên phải bật thông
 
 ## Thiết lập cho Claude Code (tuỳ chọn)
 
-**Cách nhanh:** vào **Cài đặt → Tính năng → Kết nối với app AI** và bật công tắc cho Claude Code (duyệt lệnh; hạn mức chỉ cần khi dùng Claude Code ở terminal, app Claude thì notch tự đọc), Codex hoặc Antigravity. PUW Notch tự chép script và thêm hook vào file cấu hình của app đó, sao lưu file cũ thành `.puw-notch.bak` và không đụng các hook khác. Tắt công tắc thì chỉ gỡ phần của notch. Không làm được (app chưa cài, file không phải JSON thường, đã có `statusLine` khác) thì hiện lỗi ngay dưới nhóm. Claude Code và Antigravity nhận hook ở phiên mới; Codex vẫn cần gõ `/hooks` để tin cậy. Cách làm tay bên dưới vẫn dùng được.
+**Cách nhanh:** vào **Cài đặt → Tính năng → Kết nối với app AI** và bật công tắc duyệt lệnh cho Claude Code, Codex hoặc Antigravity. Hạn mức thì notch tự đọc từ app Claude, Codex và Antigravity, không cần công tắc nào (riêng Claude Code ở terminal cần `statusLine`, làm tay theo phần dưới). PUW Notch tự chép script và thêm hook vào file cấu hình của app đó, sao lưu file cũ thành `.puw-notch.bak` và không đụng các hook khác. Tắt công tắc thì chỉ gỡ phần của notch. Không làm được (app chưa cài, file không phải JSON thường, đã có `statusLine` khác) thì hiện lỗi ngay dưới nhóm. Claude Code và Antigravity nhận hook ở phiên mới; Codex vẫn cần gõ `/hooks` để tin cậy. Cách làm tay bên dưới vẫn dùng được.
 
 Phần duyệt ngay trên notch và số giới hạn của Claude Code ở terminal cần hai script nhỏ trong `tools/`. Chép chúng vào `~/.claude/` rồi thêm vào `~/.claude/settings.json` (thay `<tên>` bằng tên người dùng Windows):
 
