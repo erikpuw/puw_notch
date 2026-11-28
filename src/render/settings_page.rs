@@ -379,7 +379,7 @@ mod tests {
             for (i, (section, scroll)) in shots.into_iter().enumerate() {
                 let (placed, max) = view_parts(section, &model);
                 let hovered = placed.iter().flat_map(|p| p.targets.iter()).nth(1).map(|(_, a)| *a);
-                let hint = section.hint(env!("CARGO_PKG_VERSION"));
+                let hint = section.hint();
                 let view = SettingsView { section, placed: &placed, scroll: scroll.min(max), max_scroll: max, hovered: if i == 1 { hovered } else { None }, title: section.title(), hint: &hint, version: env!("CARGO_PKG_VERSION"), pane: 1.0, flips: &[] };
                 renderer.present_settings(hwnd, w, h, 1.0, &view).unwrap();
                 let pixels = &renderer.grabbed[..];

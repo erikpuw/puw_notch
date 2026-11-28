@@ -100,14 +100,14 @@ impl Section {
         }
     }
 
-    pub fn hint(self, version: &str) -> String {
+    pub fn hint(self) -> String {
         match self {
             Section::Home => tr("Tình trạng hiện tại của notch. Bấm một thẻ để chỉnh phần đó.", "How the notch is set up now. Click a card to change that part.").into(),
             Section::Look => tr("Hình dạng notch và nền kính của các trang. Xem thay đổi ngay bên dưới.", "The notch shape and the glass behind pages. See the change right below.").into(),
             Section::Pages => tr("Chọn các trang xuất hiện khi mở notch. Luôn giữ lại ít nhất một trang.", "Pick the pages that show when the notch opens. At least one always stays.").into(),
             Section::Features => tr("Những việc chạy thêm ngoài các trang.", "Extras that run outside the pages.").into(),
             Section::System => tr("Cách PUW Notch chạy trên máy.", "How PUW Notch runs on this PC.").into(),
-            Section::About => format!("{} {version}", tr("Phiên bản", "Version")),
+            Section::About => String::new(),
         }
     }
 }
@@ -514,7 +514,7 @@ impl SettingsWin {
         let pane_raw = self.pane_since.elapsed().as_secs_f32() / PANE.as_secs_f32();
         let animating = !flips.is_empty() || pane_raw < 1.0;
         let version = env!("CARGO_PKG_VERSION");
-        let (title, hint) = (self.section.title(), self.section.hint(version));
+        let (title, hint) = (self.section.title(), self.section.hint());
         let view = SettingsView { section: self.section, placed: &placed, scroll: self.scroll, max_scroll: max, hovered: self.hovered, title, hint: &hint, version, pane: ease_out(pane_raw), flips: &flips };
         let _ = self.renderer.present_settings(self.hwnd, self.size.0, self.size.1, self.scale, &view);
         self.set_timer(animating);
