@@ -1541,9 +1541,14 @@ impl App {
     fn open_settings(&mut self) {
         if let Some(win) = &self.settings_win {
             unsafe {
-                let _ = SetForegroundWindow(win.hwnd);
+                if IsWindow(Some(win.hwnd)).as_bool() {
+                    let _ = ShowWindow(win.hwnd, SW_SHOW);
+                    let _ = BringWindowToTop(win.hwnd);
+                    let _ = SetForegroundWindow(win.hwnd);
+                    return;
+                }
             }
-            return;
+            self.settings_win = None;
         }
         self.settings_win = settings_win::SettingsWin::open(self.monitor, self.scale, self.settings_model());
     }
@@ -1623,6 +1628,7 @@ impl App {
                 }
             }
             WM_KEYDOWN if wp.0 == 0x1B => self.settings_win = None,
+            WM_CLOSE => self.settings_win = None,
             _ => return None,
         }
         Some(LRESULT(0))
