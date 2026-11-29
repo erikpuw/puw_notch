@@ -400,15 +400,23 @@ fn set_run_entry(on: bool) {
     }
 }
 
-pub fn set_autostart(on: bool) {
+pub fn set_autostart(on: bool, on_done: impl FnOnce() + Send + 'static) {
     if !on {
         set_run_entry(false);
         if task_file().exists() {
-            spawn("autostart", || schtasks_as_admin(&format!("/delete /tn {TASK_NAME} /f")));
+            spawn("autostart", move || {
+                let _ = schtasks_as_admin(&format!("/delete /tn {TASK_NAME} /f"));
+                on_done();
+            });
+        } else {
+            on_done();
         }
         return;
     }
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        on_done();
+        return;
+    };
     spawn("autostart", move || {
         let user = format!("{}\\{}", std::env::var("USERDOMAIN").unwrap_or_default(), std::env::var("USERNAME").unwrap_or_default());
         let file = std::env::temp_dir().join("puw_notch_task.xml");
@@ -419,6 +427,7 @@ pub fn set_autostart(on: bool) {
         if made {
             set_run_entry(false);
         }
+        on_done();
     });
 }
 

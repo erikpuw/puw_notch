@@ -64,6 +64,7 @@ use render::{Button, Card, HealthView, ListView, Page, Renderer, View, LIST_ROWS
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_FRAME: u32 = WM_APP + 7;
+const WM_AUTOSTART_DONE: u32 = WM_APP + 16;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const T_CHECK: usize = 2;
 const T_DWELL: usize = 3;
@@ -1488,7 +1489,12 @@ impl App {
                 system::save_settings(self.settings());
                 self.finish_approval(approve::Answer::Ask);
             }
-            Action::Autostart => system::set_autostart(!system::autostart_enabled()),
+            Action::Autostart => {
+                let target = self.hwnd.0 as isize;
+                system::set_autostart(!system::autostart_enabled(), move || unsafe {
+                    let _ = PostMessageW(Some(HWND(target as _)), WM_AUTOSTART_DONE, WPARAM(0), LPARAM(0));
+                });
+            }
             Action::Robot => {
                 self.robot_on = !self.robot_on;
                 system::save_settings(self.settings());
@@ -1567,7 +1573,7 @@ impl App {
             other => {
                 self.hook_error = None;
                 self.apply_setting(other);
-                if self.hook_error.is_none() {
+                if self.hook_error.is_none() && other != settings_win::Action::Autostart {
                     if let Some(win) = &mut self.settings_win {
                         win.flipped(other);
                     }
@@ -1640,6 +1646,16 @@ impl App {
                 FRAME_PENDING.store(false, Ordering::Relaxed);
                 if self.vsync_on {
                     self.frame();
+                }
+            }
+            WM_AUTOSTART_DONE => {
+                let model = self.settings_model();
+                if let Some(win) = &mut self.settings_win {
+                    if win.model.autostart != model.autostart {
+                        win.flipped(settings_win::Action::Autostart);
+                    }
+                    win.model = model;
+                    win.draw();
                 }
             }
             WM_TIMER => match wp.0 {
