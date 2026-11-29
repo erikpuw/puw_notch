@@ -137,6 +137,8 @@ Task Manager ở ba trạng thái (đo trên một máy, số thay đổi theo m
 
 Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài đặt…**, **Giới thiệu** và **Thoát**. Mọi tùy chọn nằm trong cửa sổ cài đặt, chia sáu mục: Tổng quan (thẻ tóm tắt và ba công tắc hay dùng), Giao diện, Trang hiển thị, Tính năng, Hệ thống và Giới thiệu. Thay đổi có hiệu lực ngay và tự lưu. Mục Giới thiệu tóm tắt tính năng và có nút ủng hộ PayPal.
 
+![](assets/screenshots/tray-vi.png)
+
 ![](assets/screenshots/settings.png)
 
 ## Tải về và chạy

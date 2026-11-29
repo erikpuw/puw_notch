@@ -137,6 +137,8 @@ Task Manager in three states (measured on one PC, the figures vary by PC):
 
 Right-click the tray icon for three items: **Settings…**, **About** and **Quit**. Every option lives in the settings window, split into six sections: Overview (summary cards and three quick switches), Look, Pages, Features, System and About. Changes apply right away and are saved. The About section sums up the features and has a PayPal donate button.
 
+![](assets/screenshots/tray-en.png)
+
 ![](assets/screenshots/en/settings.png)
 
 ## Download and run
