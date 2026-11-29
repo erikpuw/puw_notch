@@ -1,9 +1,14 @@
 use std::time::{Duration, Instant};
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{HINSTANCE, HWND, RECT};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
-use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, KillTimer, SetForegroundWindow, SetTimer, ShowWindow, SW_SHOW, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP};
+use windows::Win32::UI::WindowsAndMessaging::{
+    BringWindowToTop, CreateWindowExW, DestroyWindow, KillTimer, SetForegroundWindow, SetTimer,
+    SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW,
+    WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
+};
 
 use crate::i18n::{english, tr};
 use crate::hooks::Hook;
@@ -469,19 +474,44 @@ pub struct SettingsWin {
 
 impl SettingsWin {
     pub fn open(monitor: RECT, scale: f32, model: Model) -> Option<Self> {
+        let scale = scale.max(1.0);
         let size = ((WIDTH * scale).round() as i32, (HEIGHT * scale).round() as i32);
         let x = monitor.left + (monitor.right - monitor.left - size.0) / 2;
         let y = monitor.top + (monitor.bottom - monitor.top - size.1) / 2;
         unsafe {
-            let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW, CLASS, w!("PUW Notch settings"), WS_POPUP, x, y, size.0, size.1, None, None, None, None).ok()?;
+            let instance: Option<HINSTANCE> = GetModuleHandleW(None).ok().map(Into::into);
+            let hwnd = match CreateWindowExW(
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW,
+                CLASS,
+                w!("PUW Notch settings"),
+                WS_POPUP,
+                x,
+                y,
+                size.0,
+                size.1,
+                None,
+                None,
+                instance,
+                None,
+            ) {
+                Ok(h) => h,
+                Err(e) => {
+                    crate::system::log(&format!("settings: CreateWindowExW failed: {e}"));
+                    return None;
+                }
+            };
             let renderer = match Renderer::new() {
                 Ok(r) => r,
-                Err(_) => {
+                Err(e) => {
+                    crate::system::log(&format!("settings: Renderer::new failed: {e}"));
                     let _ = DestroyWindow(hwnd);
                     return None;
                 }
             };
             let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
             let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
             win.draw();
@@ -516,7 +546,9 @@ impl SettingsWin {
         let version = env!("CARGO_PKG_VERSION");
         let (title, hint) = (self.section.title(), self.section.hint());
         let view = SettingsView { section: self.section, placed: &placed, scroll: self.scroll, max_scroll: max, hovered: self.hovered, title, hint: &hint, version, pane: ease_out(pane_raw), flips: &flips };
-        let _ = self.renderer.present_settings(self.hwnd, self.size.0, self.size.1, self.scale, &view);
+        if let Err(e) = self.renderer.present_settings(self.hwnd, self.size.0, self.size.1, self.scale, &view) {
+            crate::system::log(&format!("settings: present_settings failed: {e}"));
+        }
         self.set_timer(animating);
     }
 
