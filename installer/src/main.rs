@@ -36,7 +36,9 @@ use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_D
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
 use windows_numerics::Vector2;
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, GetSystemMetricsForDpi,
@@ -89,6 +91,7 @@ enum PrimaryAction {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Lang,
+    PathInput,
     Browse,
     ChkStartup,
     ChkStartMenu,
@@ -494,6 +497,8 @@ struct App {
     dark: bool,
     elevated: bool,
     install_dir: PathBuf,
+    path_text: String,
+    editing_path: bool,
     enable_startup_task: bool,
     create_start_menu: bool,
     create_desktop: bool,
@@ -530,7 +535,8 @@ impl App {
         }
         let mut out = vec![(Hit::Lang, rect(WIN_W - 22.0 - 44.0, 22.0, WIN_W - 22.0, 48.0))];
         if self.mode == Mode::Install {
-            out.push((Hit::Browse, rect(36.0, 114.0, WIN_W - 36.0, 144.0)));
+            out.push((Hit::PathInput, rect(36.0, 114.0, WIN_W - 160.0, 144.0)));
+            out.push((Hit::Browse, rect(WIN_W - 152.0, 114.0, WIN_W - 36.0, 144.0)));
             out.push((Hit::ChkStartup, rect(36.0, 154.0, WIN_W - 36.0, 178.0)));
             out.push((Hit::ChkStartMenu, rect(36.0, 180.0, WIN_W - 36.0, 204.0)));
             out.push((Hit::ChkDesktop, rect(36.0, 206.0, WIN_W - 36.0, 230.0)));
@@ -638,11 +644,22 @@ impl App {
             // Path display + Browse button
             let path_r = rect(36.0, 114.0, WIN_W - 160.0, 144.0);
             g.fill_rrect(path_r, 6.0, input_bg);
-            g.stroke_rrect(path_r, 6.0, if self.hovered == Some(Hit::Browse) { accent } else { border }, 1.0);
+            let path_border = if self.editing_path || self.hovered == Some(Hit::PathInput) {
+                accent
+            } else {
+                border
+            };
+            let path_bw = if self.editing_path { 1.5 } else { 1.0 };
+            g.stroke_rrect(path_r, 6.0, path_border, path_bw);
+            let shown_path = if self.editing_path {
+                format!("{}|", self.path_text)
+            } else {
+                self.path_text.clone()
+            };
             g.text(
-                &self.install_dir.display().to_string(),
+                &shown_path,
                 TextStyle::Body,
-                rect(path_r.left + 10.0, path_r.top + 7.0, path_r.right - 8.0, path_r.bottom - 4.0),
+                rect(path_r.left + 10.0, path_r.top + 6.5, path_r.right - 8.0, path_r.bottom - 4.0),
                 text_pri,
             );
             let browse_r = rect(WIN_W - 152.0, 114.0, WIN_W - 36.0, 144.0);
@@ -918,9 +935,78 @@ impl App {
         self.repaint();
     }
 
+    fn set_path_from_text(&mut self) {
+        let trimmed = self.path_text.trim();
+        if !trimmed.is_empty() {
+            self.install_dir = PathBuf::from(trimmed);
+        }
+    }
+
+    fn on_char(&mut self, ch: char) {
+        if !self.editing_path || self.status == Status::Busy || self.status == Status::Done {
+            return;
+        }
+        match ch {
+            '\u{08}' => {
+                self.path_text.pop();
+                self.set_path_from_text();
+            }
+            '\u{7F}' => {
+                // Ctrl+Backspace: clear entire path
+                self.path_text.clear();
+            }
+            '\r' | '\u{1B}' => {
+                self.editing_path = false;
+                if self.path_text.trim().is_empty() {
+                    self.path_text = self.install_dir.display().to_string();
+                } else {
+                    self.set_path_from_text();
+                    self.path_text = self.install_dir.display().to_string();
+                }
+            }
+            '\u{16}' => {
+                // Ctrl+V paste
+                if let Some(clip) = read_clipboard_text(self.hwnd) {
+                    let clean: String = clip
+                        .chars()
+                        .filter(|c| !c.is_control() && *c != '"')
+                        .collect();
+                    if !clean.is_empty() {
+                        if self.path_text == self.install_dir.display().to_string() {
+                            self.path_text = clean;
+                        } else {
+                            self.path_text.push_str(&clean);
+                        }
+                        self.set_path_from_text();
+                    }
+                }
+            }
+            c if !c.is_control() && c != '"' => {
+                self.path_text.push(c);
+                self.set_path_from_text();
+            }
+            _ => return,
+        }
+        self.repaint();
+    }
+
     fn on_click(&mut self, hit: Hit) -> PrimaryAction {
+        if hit != Hit::PathInput && self.editing_path {
+            self.editing_path = false;
+            if self.path_text.trim().is_empty() {
+                self.path_text = self.install_dir.display().to_string();
+            } else {
+                self.set_path_from_text();
+                self.path_text = self.install_dir.display().to_string();
+            }
+        }
         match hit {
             Hit::Lang => self.is_vi = !self.is_vi,
+            Hit::PathInput => {
+                if self.status != Status::Done && self.status != Status::Busy {
+                    self.editing_path = true;
+                }
+            }
             Hit::Browse => return PrimaryAction::None,
             Hit::ChkStartup => self.enable_startup_task = !self.enable_startup_task,
             Hit::ChkStartMenu => self.create_start_menu = !self.create_start_menu,
@@ -934,6 +1020,33 @@ impl App {
         }
         self.repaint();
         PrimaryAction::None
+    }
+}
+
+fn read_clipboard_text(hwnd: HWND) -> Option<String> {
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return None;
+        }
+        let result = (|| {
+            let handle = GetClipboardData(CF_UNICODETEXT).ok()?;
+            let hglobal = windows::Win32::Foundation::HGLOBAL(handle.0);
+            let ptr = GlobalLock(hglobal) as *const u16;
+            if ptr.is_null() {
+                return None;
+            }
+            let mut len = 0usize;
+            while len < 4096 && *ptr.add(len) != 0 {
+                len += 1;
+            }
+            let slice = std::slice::from_raw_parts(ptr, len);
+            let s = String::from_utf16_lossy(slice);
+            let _ = GlobalUnlock(hglobal);
+            Some(s)
+        })();
+        let _ = CloseClipboard();
+        result
     }
 }
 
@@ -1062,17 +1175,19 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             LRESULT(0)
         }
         WM_SETCURSOR => {
-            let hand = APP.with(|a| {
+            let hov = APP.with(|a| {
                 a.try_borrow()
                     .ok()
-                    .and_then(|g| g.as_ref().map(|app| app.hovered.is_some()))
-                    .unwrap_or(false)
+                    .and_then(|g| g.as_ref().and_then(|app| app.hovered))
             });
-            if hand && (lp.0 & 0xFFFF) as u32 == HTCLIENT {
-                unsafe {
-                    if let Ok(cur) = LoadCursorW(None, IDC_HAND) {
-                        SetCursor(Some(cur));
-                        return LRESULT(1);
+            if let Some(h) = hov {
+                if (lp.0 & 0xFFFF) as u32 == HTCLIENT {
+                    let cur_id = if h == Hit::PathInput { IDC_IBEAM } else { IDC_HAND };
+                    unsafe {
+                        if let Ok(cur) = LoadCursorW(None, cur_id) {
+                            SetCursor(Some(cur));
+                            return LRESULT(1);
+                        }
                     }
                 }
             }
@@ -1089,9 +1204,12 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             if let Some(h) = hit {
                 if h == Hit::Browse {
                     let info = APP.with(|a| {
-                        a.try_borrow()
-                            .ok()
-                            .and_then(|g| g.as_ref().map(|app| (app.hwnd, app.install_dir.clone(), app.is_vi)))
+                        a.try_borrow_mut().ok().and_then(|mut g| {
+                            g.as_mut().map(|app| {
+                                app.editing_path = false;
+                                (app.hwnd, app.install_dir.clone(), app.is_vi)
+                            })
+                        })
                     });
                     if let Some((owner, cur_dir, is_vi)) = info {
                         let title = if is_vi {
@@ -1103,6 +1221,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                             APP.with(|a| {
                                 if let Ok(mut guard) = a.try_borrow_mut() {
                                     if let Some(app) = guard.as_mut() {
+                                        app.path_text = chosen.display().to_string();
                                         app.install_dir = chosen;
                                         app.repaint();
                                     }
@@ -1119,6 +1238,35 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                     });
                     execute_primary_action(hwnd, action);
                 }
+            } else {
+                APP.with(|a| {
+                    if let Ok(mut guard) = a.try_borrow_mut() {
+                        if let Some(app) = guard.as_mut() {
+                            if app.editing_path {
+                                app.editing_path = false;
+                                if app.path_text.trim().is_empty() {
+                                    app.path_text = app.install_dir.display().to_string();
+                                } else {
+                                    app.set_path_from_text();
+                                    app.path_text = app.install_dir.display().to_string();
+                                }
+                                app.repaint();
+                            }
+                        }
+                    }
+                });
+            }
+            LRESULT(0)
+        }
+        WM_CHAR => {
+            if let Some(ch) = char::from_u32(wp.0 as u32) {
+                APP.with(|a| {
+                    if let Ok(mut guard) = a.try_borrow_mut() {
+                        if let Some(app) = guard.as_mut() {
+                            app.on_char(ch);
+                        }
+                    }
+                });
             }
             LRESULT(0)
         }
@@ -1276,6 +1424,7 @@ fn main() {
             }
         });
 
+        let path_text = initial_dir.display().to_string();
         let app = App {
             hwnd,
             dpi,
@@ -1287,6 +1436,8 @@ fn main() {
             dark,
             elevated: is_elevated(),
             install_dir: initial_dir,
+            path_text,
+            editing_path: false,
             enable_startup_task: cli.startup,
             create_start_menu: cli.start_menu,
             create_desktop: cli.desktop,
