@@ -46,7 +46,7 @@ impl Renderer {
         self.ensure_surface(hwnd, w, h)?;
         let shape = self.window_shape(w, h, s)?;
         if let Some(surface) = self.surface.as_mut() {
-            surface.sync_glass(&shape, 0.0, 1.0);
+            surface.sync_glass(&shape, 0.0, 1.0, glass::glass_blur_sigma(glass::DEFAULT_GLASS_BLUR));
         }
         let fonts = self.fonts(s)?;
         let logo = self.logo();
@@ -177,7 +177,7 @@ impl Renderer {
                         let ink = if *error { color(1.0, 0.45, 0.42, 1.0) } else { grey(0.6, 1.0) };
                         text(message, F_BODY_WRAP, rect(q.left + 2.0 * s, q.top + 6.0 * s, q.right, q.bottom), lead, ink)?;
                     }
-                    Item::Stage { pill, raised, glass } => {
+                    Item::Stage { pill, raised, glass, veil } => {
                         fill(q, 14.0 * s, color(0.047, 0.043, 0.078, 1.0))?;
                         clipped(q, 14.0 * s, &|| {
                             let blob = |cx: f32, cy: f32, rx: f32, ry: f32, c: (f32, f32, f32), a: f32| -> Result<()> {
@@ -194,7 +194,7 @@ impl Renderer {
                             let top = q.top + if *pill { 16.0 * s } else { 0.0 };
                             let shape = if *pill { self.pill_shape(nl, nr, nh, 22.0 * s)? } else { self.notch_shape(nl, nr, nh, 22.0 * s, 16.0 * s, true)? };
                             rt.SetTransform(&(Matrix3x2::translation(0.0, top) * Matrix3x2::translation(0.0, (-v.scroll + (1.0 - v.pane) * SLIDE) * s)));
-                            rt.FillGeometry(&shape, &self.brush(grey(0.0, if *glass { 0.62 } else { 1.0 }))?, None);
+                            rt.FillGeometry(&shape, &self.brush(grey(0.0, if *glass { *veil } else { 1.0 }))?, None);
                             if *raised && *glass {
                                 rt.DrawGeometry(&shape, &self.brush(grey(1.0, 0.22))?, 1.0, &self.round);
                             }
@@ -291,6 +291,29 @@ impl Renderer {
                         }
                         first_row = false;
                     }
+                    Item::Slider { kind, label, value } => {
+                        if !first_row {
+                            line(q.left + 14.0 * s, q.right, q.top, grey(1.0, 0.08))?;
+                        }
+                        let trk = scaled(crate::settings_win::slider_track(p.rect), s);
+                        let cy = (trk.top + trk.bottom) / 2.0;
+                        let t = ((*value).min(100) as f32) / 100.0;
+                        let knob_x = trk.left + (trk.right - trk.left) * t;
+                        let active = match (kind, v.hovered) {
+                            (crate::settings_win::SliderKind::Tint, Some(Action::GlassTint(_)))
+                            | (crate::settings_win::SliderKind::Blur, Some(Action::GlassBlur(_))) => true,
+                            _ => false,
+                        };
+                        text(label, F_BODY, rect(q.left + 14.0 * s, q.top, trk.left - 12.0 * s, q.bottom), lead, grey(1.0, 1.0))?;
+                        fill(rect(trk.left, cy - 2.5 * s, trk.right, cy + 2.5 * s), 2.5 * s, grey(1.0, 0.18))?;
+                        if knob_x > trk.left + 1.0 * s {
+                            fill(rect(trk.left, cy - 2.5 * s, knob_x, cy + 2.5 * s), 2.5 * s, green(1.0))?;
+                        }
+                        disc(knob_x, cy, if active { 8.0 * s } else { 7.0 * s }, grey(1.0, 1.0))?;
+                        let pct = format!("{value}%");
+                        text(&pct, F_LABEL, rect(trk.right + 6.0 * s, q.top, q.right - 14.0 * s, q.bottom), trail, grey(0.72, 1.0))?;
+                        first_row = false;
+                    }
                     Item::About { version } => {
                         let cx = (q.left + q.right) / 2.0;
                         if let Some(logo) = &logo {
@@ -370,7 +393,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (WIDTH as i32, HEIGHT as i32);
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Settings preview"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
-            let model = Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: crate::notch::Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
+            let model = Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();

@@ -44,6 +44,7 @@ mod music_page;
 mod pill;
 mod banner;
 mod glass;
+pub(crate) use glass::{glass_alpha, DEFAULT_GLASS_BLUR, DEFAULT_GLASS_TINT};
 mod header;
 mod nav;
 mod pages;
@@ -1054,6 +1055,8 @@ pub struct Renderer {
     pub glass: bool,
     pub flat_glass: bool,
     pub theme: notch::Theme,
+    pub glass_tint: u8,
+    pub glass_blur: u8,
     pub system_light: bool,
     #[cfg(test)]
     grab: bool,
@@ -1152,8 +1155,11 @@ impl Surface {
         }
     }
 
-    fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32) {
+    fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, blur_sigma: f32) {
         if let CompTarget::Glass(g) = &mut self.comp {
+            if let Err(e) = g.set_blur(blur_sigma) {
+                crate::system::log(&format!("glass blur failed: {e}"));
+            }
             if let Err(e) = g.sync(shape, gy, opacity) {
                 crate::system::log(&format!("glass sync failed: {e}"));
             }
@@ -1195,7 +1201,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, flat_glass: false, theme: notch::Theme::System, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, flat_glass: false, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -1982,7 +1988,7 @@ impl Renderer {
         let glass_active = self.glass && self.surface.as_ref().is_some_and(|s| s.has_glass());
 
         let open = ((nh - 39.0 * s) / (20.0 * s)).clamp(0.0, 1.0);
-        let on_glass = panel_ok && glass_active && open > 0.0;
+        let on_glass = glass_active;
         let light = self.light();
         unsafe {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
@@ -2096,8 +2102,8 @@ impl Renderer {
             let prep = Prep { weather_line: &weather_line, weather_empty: &weather_empty, hour_lines: &hour_lines, focus_icons: &focus_icons, figure_icons: &figure_icons, player_icons: &player_icons,
                 note_icons: &note_icons, lyric_heights: &lyric_heights, lyric_tops: &lyric_tops, moon_line: &moon_line, tint, level, fonts: &fonts };
             let ctx = Ctx { v, s, l, r, cx, nh, gy, shape: &shape, text: &text, width: &width, micon: &micon, wx_icon: &draw_wx_icon, cover: &draw_cover };
-            let glass_opacity = if panel_ok && self.glass { open } else { 0.0 };
-            let bg_alpha = glass::page_bg_alpha(panel_ok, open, glass_active, if light { glass::PAGE_GLASS_ALPHA } else { glass::DARK_GLASS_ALPHA });
+            let glass_opacity = if glass_active { 1.0 } else { 0.0 };
+            let bg_alpha = glass::bg_alpha(glass_active, glass::glass_alpha(light, self.glass_tint));
             let raised_glass = bg_alpha < 0.999 && !self.flat_glass;
             if open > 0.0 {
                 let shadow_k = if raised_glass { 0.55 } else if bg_alpha < 0.999 { 0.35 } else { 1.0 };
@@ -2115,11 +2121,16 @@ impl Renderer {
                 if raised_glass {
                     let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } };
                     let stops = |list: &[glass::Stop]| -> Vec<D2D1_GRADIENT_STOP> {
-                        list.iter().map(|&(position, white, alpha)| D2D1_GRADIENT_STOP { position, color: grey(white, alpha * open) }).collect()
+                        list.iter().map(|&(position, white, alpha)| D2D1_GRADIENT_STOP { position, color: grey(white, alpha) }).collect()
                     };
-                    let sheen_stops = rt.CreateGradientStopCollection(&stops(&glass::SHEEN), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                    let (sheen_list, rim_list) = if self.style == notch::Style::Pill {
+                        (&glass::SHEEN, &glass::RIM)
+                    } else {
+                        (&glass::SHEEN_EARS, &glass::RIM_EARS)
+                    };
+                    let sheen_stops = rt.CreateGradientStopCollection(&stops(sheen_list), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
                     rt.FillGeometry(&shape, &rt.CreateLinearGradientBrush(&line, None, &sheen_stops)?, None);
-                    let rim_stops = rt.CreateGradientStopCollection(&stops(&glass::RIM), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                    let rim_stops = rt.CreateGradientStopCollection(&stops(rim_list), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
                     let params = D2D1_LAYER_PARAMETERS {
                         contentBounds: rect(l - ear, 0.0, r + ear, nh),
                         geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
@@ -2185,7 +2196,7 @@ impl Renderer {
                 self.grab_frame()?;
             }
             if let Some(surface) = self.surface.as_mut() {
-                surface.sync_glass(&shape, gy, glass_opacity);
+                surface.sync_glass(&shape, gy, glass_opacity, glass::glass_blur_sigma(self.glass_blur));
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(0, DXGI_PRESENT(0));
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
@@ -2269,6 +2280,7 @@ mod tests {
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Shrink"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let toast = Toast { app: "Claude".into(), title: "x".into(), body: "y".into(), level: None, icon: None, image: None, open: None, badge: None, choices: Vec::new(), app_id: None, rows: Vec::new() };
             let (wx, health, idle_focus) = (weather::State::default(), Health::default(), Focus::default());
             macro_rules! view { ($mode:expr, $banner:expr) => { View { mode: $mode, size: [520.0, 139.0, 24.0], time: "20:49", date: "T2, 26/10",
@@ -2321,20 +2333,23 @@ mod tests {
             let px = &renderer.grabbed[(sy * w as usize + sx) * 4..][..4];
             if renderer.surface.as_ref().is_some_and(|s| s.has_glass()) {
                 assert!(px[0] <= 12 && px[1] <= 12 && px[2] <= 12, "keeps dark neutral glass base, got {px:?}");
-                let expected = (glass::DARK_GLASS_ALPHA * 255.0).round() as i32;
-                assert!((px[3] as i32 - expected).abs() <= 24, "page interior alpha should be ~{expected} plus the lit bottom bounce, got {}", px[3]);
+                let expected_dark = (glass::glass_alpha(false, renderer.glass_tint) * 255.0).round() as i32;
+                assert!((px[3] as i32 - expected_dark).abs() <= 24, "page interior alpha should be ~{expected_dark} plus the lit bottom bounce, got {}", px[3]);
                 renderer.flat_glass = true;
                 for _ in 0..3 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
                 }
                 let flat_px = &renderer.grabbed[(sy * w as usize + sx) * 4..][..4];
-                assert!((flat_px[3] as i32 - expected).abs() <= 2, "flat glass has no lit bottom bounce, got {flat_px:?}");
+                let flat_a = flat_px[3];
+                assert!((flat_a as i32 - expected_dark).abs() <= 2, "flat glass has no lit bottom bounce, got {flat_px:?}");
                 renderer.theme = notch::Theme::Light;
                 for _ in 0..3 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
                 }
                 let light_px = &renderer.grabbed[(sy * w as usize + sx) * 4..][..4];
-                assert!(light_px[3] <= 2, "light theme adds no dark layer, got {light_px:?}");
+                let expected_light = (glass::glass_alpha(true, renderer.glass_tint) * 255.0).round() as i32;
+                assert!(light_px[0] <= 12 && light_px[1] <= 12 && light_px[2] <= 12, "light mode uses a soft dark veil, never a white wash, got {light_px:?}");
+                assert!((light_px[3] as i32 - expected_light).abs() <= 2 && light_px[3] < flat_a, "light veil (~{expected_light}) is softer than dark ({expected_dark}), got {}", light_px[3]);
                 renderer.theme = notch::Theme::Dark;
                 renderer.flat_glass = false;
                 renderer.glass = false;
@@ -2477,6 +2492,7 @@ mod tests {
             let sizes = [notch::alert_size(0)[1], notch::alert_size(1)[1], notch::alert_size(2)[1], notch::alert_size(4)[1], notch::alert_size_choice(1)[1], notch::alert_size_choice(3)[1]];
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             for height in sizes {
                 renderer.set_moving(true);
                 renderer.present(hwnd, 0, 0, w, h, 1.0, &view!(height)).unwrap();
@@ -2978,6 +2994,7 @@ mod tests {
                 focus: &Focus::default(), health: HealthView { h: &Health::default(), now: 0, minute_of_day: 0, settings: None } };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let frames = std::env::var("PUW_PREVIEW_FRAMES").ok().and_then(|f| f.parse().ok()).unwrap_or(120);
             for _ in 0..(if track.art.is_some() { frames } else { 1 }) {
                 renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
@@ -3057,6 +3074,7 @@ mod tests {
             let frames = [(&empty, None, ""), (&full, None, ""), (&full, Some(Card::TaskEdit), ""), (&full, Some(Card::TaskEdit), "Nộp tờ khai VAT"), (&full, Some(Card::TaskDate), "")];
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             for (tasks, settings, typed) in frames {
                 let view = View { mode: Mode::Expanded, size: target(Mode::Expanded, false), time: "10:00", date: "T6, 13/11", battery: Some(Battery { percent: 82, charging: false, saver: false }),
@@ -3105,6 +3123,7 @@ mod tests {
             let frames: Vec<Vec<usize>> = vec![vec![0], vec![1], vec![0, 1, 2], vec![0, 1, 2, 3, 4, 5]];
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             for shown in &frames {
                 let rows = crate::task_alert::alert_rows(&t, shown, now);
@@ -3146,6 +3165,7 @@ mod tests {
             let frames: Vec<(Vec<Item>, (usize, usize), &str)> = vec![(vec![], (0, 0), ""), (tasks.clone(), (3, 1), ""), (tasks, (3, 1), "Họp 20:00 mai")];
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             for (items, counts, typed) in &frames {
                 let view = View { mode: Mode::Expanded, size: target(Mode::Expanded, false), time: "02:05", date: "T5, 29/10", battery: Some(Battery { percent: 76, charging: false, saver: false }),
@@ -3185,6 +3205,7 @@ mod tests {
             let state = |sky, day, temp: f32| State { place: place.clone(), now: Some(Now { temp, feels: temp + 3.0, humidity: 82.0, wind: 11.0, sky, day }), updated: Some(202610290140), ..State::default() };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             let frames: Vec<(Mode, bool, Page, State, &str, weather::Unit)> = vec![
                 (Mode::Collapsed, false, Page::Music, state(Sky::Clear, true, 31.0), "", weather::Unit::F),
@@ -3275,6 +3296,7 @@ mod tests {
                 icon: Some(ICON_PLUG), image: None, open: None, badge: Some("70%".into()), choices: Vec::new(), app_id: None, rows: Vec::new() };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             let approve = Toast { app: "Claude".into(), title: "Bash".into(), body: "Cho phép chạy list_projects của codebase-memory-mcp để liệt kê các project đã được index trong đồ thị mã nguồn (chỉ đọc, không thay đổi gì)?".into(), level: None, icon: Some(ICON_WARN), image: None, open: None, badge: None, choices: vec!["Đồng ý".into(), "Không đồng ý".into(), "Trong app".into()] , app_id: None, rows: Vec::new() };
             let downloading = Toast { app: "Tải xuống".into(), title: "Đang tải xuống: model.gguf".into(), body: "196.6 MB · 86.5 MB/s".into(), level: None,
@@ -3323,6 +3345,7 @@ mod tests {
                 art: preview_cover(), art_key: 1, ..Default::default() };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             for (i, t) in [0.0f32, 1.5, 3.0, 4.5].into_iter().enumerate() {
                 let view = View { mode: Mode::Expanded, size: target(Mode::Expanded, false), time: "23:16", date: "T5, 29/10",
@@ -3645,6 +3668,7 @@ mod tests {
             let states = [(79, true, false), (90, false, false), (50, false, false), (25, false, false), (15, false, false), (8, false, false), (40, false, true)];
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             let mut sheet = Vec::new();
             for (percent, charging, saver) in states {
                 let view = View { mode: Mode::Collapsed, size: target(Mode::Collapsed, false), time: "16:00", date: "", battery: Some(Battery { percent, charging, saver }),
@@ -3688,6 +3712,7 @@ mod tests {
                 focus: &Focus::default(), health: HealthView { h: &Health::default(), now: 0, minute_of_day: 0, settings: None } };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
             let pixels = &renderer.grabbed[..];
             let mut bytes = Vec::new(); bytes.extend_from_slice(b"BM");
@@ -3720,6 +3745,7 @@ mod tests {
                 focus: &Focus::default(), health: HealthView { h: &Health::default(), now: 0, minute_of_day: 0, settings: None } };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             renderer.present(hwnd, 0, 0, 530, 210, 1.0, &view).unwrap();
             let pixels = &renderer.grabbed[..];
             let mut bytes = Vec::new(); bytes.extend_from_slice(b"BM");
@@ -3821,6 +3847,7 @@ mod tests {
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Promo"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
+            renderer.glass = false;
             (renderer.style, renderer.usage, renderer.usage_tab) = (Style::Pill, snap, 0);
             let mut notch = Notch::new(false);
             let mut robot = Robot::default();

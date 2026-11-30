@@ -346,7 +346,7 @@ impl App {
     }
 
     fn settings(&self) -> system::Settings {
-        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, flat_glass: self.renderer.flat_glass, theme: self.renderer.theme }
+        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, flat_glass: self.renderer.flat_glass, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
     }
 
     fn refresh_robot(&mut self) {
@@ -1484,6 +1484,16 @@ impl App {
                 system::save_settings(self.settings());
                 self.kick();
             }
+            Action::GlassTint(tint) => {
+                self.renderer.glass_tint = tint.min(100);
+                system::save_settings(self.settings());
+                self.kick();
+            }
+            Action::GlassBlur(blur) => {
+                self.renderer.glass_blur = blur.min(100);
+                system::save_settings(self.settings());
+                self.kick();
+            }
             Action::Approve => {
                 self.approve.set_enabled(!self.approve.is_enabled());
                 system::save_settings(self.settings());
@@ -1532,6 +1542,9 @@ impl App {
             glass: self.renderer.glass,
             flat_glass: self.renderer.flat_glass,
             theme: self.renderer.theme,
+            glass_tint: self.renderer.glass_tint,
+            glass_blur: self.renderer.glass_blur,
+            glass_alpha: render::glass_alpha(self.renderer.light(), self.renderer.glass_tint),
             style: self.style,
             pages: render::pages_on(),
             approve: self.approve.is_enabled(),
@@ -1606,15 +1619,39 @@ impl App {
             WM_MOUSEMOVE => {
                 win.track_leave();
                 let (x, y) = point(lp);
-                let hit = win.hit(x, y);
-                if hit != win.hovered {
-                    win.hovered = hit;
-                    win.draw();
+                if let Some(kind) = win.dragging_slider {
+                    if let Some(v) = win.slider_drag(kind, x) {
+                        let hov = match kind {
+                            settings_win::SliderKind::Tint => {
+                                self.renderer.glass_tint = v;
+                                settings_win::Action::GlassTint(v)
+                            }
+                            settings_win::SliderKind::Blur => {
+                                self.renderer.glass_blur = v;
+                                settings_win::Action::GlassBlur(v)
+                            }
+                        };
+                        self.kick();
+                        let model = self.settings_model();
+                        if let Some(w) = &mut self.settings_win {
+                            w.hovered = Some(hov);
+                            w.model = model;
+                            w.draw();
+                        }
+                    }
+                } else {
+                    let hit = win.hit(x, y);
+                    if hit != win.hovered {
+                        win.hovered = hit;
+                        win.draw();
+                    }
                 }
             }
             WM_MOUSELEAVE => {
-                win.left();
-                win.draw();
+                if win.dragging_slider.is_none() {
+                    win.left();
+                    win.draw();
+                }
             }
             WM_MOUSEWHEEL => {
                 win.wheel(((wp.0 >> 16) & 0xffff) as i16 as f32 / 120.0);
@@ -1627,10 +1664,57 @@ impl App {
                 win.draw();
             }
             WM_TIMER if win.is_timer(wp.0) => win.draw(),
+            WM_LBUTTONDOWN => {
+                let (x, y) = point(lp);
+                if let Some((kind, v)) = win.slider_hit(x, y) {
+                    win.dragging_slider = Some(kind);
+                    unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetCapture(win.hwnd); }
+                    let hov = match kind {
+                        settings_win::SliderKind::Tint => {
+                            self.renderer.glass_tint = v;
+                            settings_win::Action::GlassTint(v)
+                        }
+                        settings_win::SliderKind::Blur => {
+                            self.renderer.glass_blur = v;
+                            settings_win::Action::GlassBlur(v)
+                        }
+                    };
+                    self.kick();
+                    let model = self.settings_model();
+                    if let Some(w) = &mut self.settings_win {
+                        w.hovered = Some(hov);
+                        w.model = model;
+                        w.draw();
+                    }
+                }
+            }
             WM_LBUTTONUP => {
                 let (x, y) = point(lp);
-                if let Some(action) = win.hit(x, y) {
-                    self.settings_action(action);
+                if let Some(kind) = win.dragging_slider.take() {
+                    unsafe { let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture(); }
+                    if let Some(v) = win.slider_drag(kind, x) {
+                        match kind {
+                            settings_win::SliderKind::Tint => self.renderer.glass_tint = v,
+                            settings_win::SliderKind::Blur => self.renderer.glass_blur = v,
+                        }
+                        self.kick();
+                    }
+                    system::save_settings(self.settings());
+                    let model = self.settings_model();
+                    if let Some(w) = &mut self.settings_win {
+                        w.model = model;
+                        w.hovered = w.hit(x, y);
+                        w.draw();
+                    }
+                } else if let Some(action) = win.hit(x, y) {
+                    if !matches!(action, settings_win::Action::GlassTint(_) | settings_win::Action::GlassBlur(_)) {
+                        self.settings_action(action);
+                    }
+                }
+            }
+            WM_CAPTURECHANGED => {
+                if win.dragging_slider.take().is_some() {
+                    system::save_settings(self.settings());
                 }
             }
             WM_KEYDOWN if wp.0 == 0x1B => self.settings_win = None,
@@ -2627,7 +2711,7 @@ fn run() -> windows::core::Result<()> {
         let mut app = App {
             hwnd,
             notch: Notch::new(settings.minimal),
-            renderer: { let mut r = Renderer::new()?; r.style = settings.style; r.glass = settings.glass; r.flat_glass = settings.flat_glass; r.theme = settings.theme; r.system_light = system::windows_light(); r },
+            renderer: { let mut r = Renderer::new()?; r.style = settings.style; r.glass = settings.glass; r.flat_glass = settings.flat_glass; r.theme = settings.theme; r.glass_tint = settings.glass_tint; r.glass_blur = settings.glass_blur; r.system_light = system::windows_light(); r },
             scale: 1.0,
             monitor: RECT::default(),
             win: (0, 0, 1, 1),

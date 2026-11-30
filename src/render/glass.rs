@@ -11,17 +11,11 @@ use windows::UI::Composition::{
     Compositor, ContainerVisual, SpriteVisual,
 };
 use windows::Win32::Foundation::{E_INVALIDARG, HWND};
-use windows::Win32::Graphics::Direct2D::Common::{
-    D2D1_BORDER_MODE_HARD, D2D1_COLOR_F, D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED,
-    D2D1_COMPOSITE_MODE_SOURCE_OVER,
-};
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_BORDER_MODE_HARD, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    CLSID_D2D1ColorMatrix, CLSID_D2D1Composite, CLSID_D2D1GaussianBlur,
-    D2D1_COLORMATRIX_PROP_ALPHA_MODE, D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT,
-    D2D1_COLORMATRIX_PROP_COLOR_MATRIX, D2D1_COMPOSITE_PROP_MODE,
-    D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED, D2D1_GAUSSIANBLUR_PROP_BORDER_MODE,
-    D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION, D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION,
-    ID2D1Factory, ID2D1Geometry, ID2D1PathGeometry,
+    CLSID_D2D1GaussianBlur, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
+    D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
+    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, ID2D1Factory, ID2D1Geometry, ID2D1PathGeometry,
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain1;
 use windows::Win32::System::WinRT::Composition::{ICompositorDesktopInterop, ICompositorInterop};
@@ -35,24 +29,35 @@ use windows::Win32::System::WinRT::{
 };
 use windows_numerics::{Vector2, Vector3};
 
-/// No fixed dark veil over the frosted backdrop (matches the puwbar Frosted taskbar pill, which is lit instead of smoked).
-pub(super) const PAGE_GLASS_ALPHA: f32 = 0.0;
+/// Default dark-veil and blur slider positions (0..=100).
+pub(crate) const DEFAULT_GLASS_TINT: u8 = 50;
+pub(crate) const DEFAULT_GLASS_BLUR: u8 = 50;
 
-/// Dark theme: an extra black layer over the glass so it reads as dark while the backdrop still shows through.
-pub(super) const DARK_GLASS_ALPHA: f32 = 0.30;
+/// Light mode keeps a soft dark veil over the blur (never a white wash); Dark mode sits darker.
+const LIGHT_GLASS_MIN: f32 = 0.06;
+const LIGHT_GLASS_MAX: f32 = 0.44;
+const DARK_GLASS_BOOST: f32 = 0.16;
 
-/// Gaussian blur of the sharp desktop behind the window.
-const BLUR: f32 = 10.0;
+/// Maximum Gaussian blur sigma at 100% (50% = 10.0, matching the original default).
+const MAX_BLUR: f32 = 20.0;
 
-/// Auto-contrast: the veil is 0 below the threshold luma and deepens above it so white text stays crisp.
-const CONTRAST_SLOPE: f32 = 0.95;
-const CONTRAST_THRESHOLD: f32 = 0.30;
+pub(crate) fn glass_alpha(light: bool, tint: u8) -> f32 {
+    let t = (tint.min(100) as f32) / 100.0;
+    let base = LIGHT_GLASS_MIN + (LIGHT_GLASS_MAX - LIGHT_GLASS_MIN) * t;
+    if light { base } else { (base + DARK_GLASS_BOOST).min(0.85) }
+}
+
+pub(crate) fn glass_blur_sigma(blur: u8) -> f32 {
+    (blur.min(100) as f32 / 100.0) * MAX_BLUR
+}
 
 /// One gradient stop: position along the line, white (1.0) or black (0.0), and alpha.
 pub(super) type Stop = (f32, f32, f32);
 
 pub(super) const SHEEN: [Stop; 6] = [(0.00, 1.0, 0.12), (0.07, 1.0, 0.03), (0.18, 1.0, 0.0), (0.55, 0.0, 0.039), (0.85, 0.0, 0.031), (1.00, 1.0, 0.078)];
+pub(super) const SHEEN_EARS: [Stop; 6] = [(0.00, 0.0, 0.0), (0.07, 0.0, 0.0), (0.18, 0.0, 0.0), (0.55, 0.0, 0.039), (0.85, 0.0, 0.031), (1.00, 1.0, 0.078)];
 pub(super) const RIM: [Stop; 6] = [(0.00, 1.0, 0.25), (0.12, 1.0, 0.12), (0.40, 0.0, 0.141), (0.75, 0.0, 0.110), (0.92, 1.0, 0.10), (1.00, 1.0, 0.20)];
+pub(super) const RIM_EARS: [Stop; 6] = [(0.00, 0.0, 0.0), (0.12, 0.0, 0.0), (0.40, 0.0, 0.141), (0.75, 0.0, 0.110), (0.92, 1.0, 0.10), (1.00, 1.0, 0.20)];
 pub(super) const RIM_WIDTH: f32 = 1.0;
 thread_local! {
     static DISPATCHER: RefCell<Option<DispatcherQueueController>> = const { RefCell::new(None) };
@@ -76,11 +81,8 @@ fn ensure_dispatcher() -> Result<()> {
     })
 }
 
-pub(super) fn page_bg_alpha(panel_ok: bool, open: f32, glass_active: bool, glass_alpha: f32) -> f32 {
-    if !panel_ok || !glass_active || open <= 0.0 {
-        return 1.0;
-    }
-    1.0 - (1.0 - glass_alpha) * open.clamp(0.0, 1.0)
+pub(super) fn bg_alpha(glass_active: bool, glass_alpha: f32) -> f32 {
+    if glass_active { glass_alpha } else { 1.0 }
 }
 
 /// Lifts muted neutral grey text (`0.18..0.99`) to translucent white over frosted glass so
@@ -167,147 +169,6 @@ impl IGraphicsEffectD2D1Interop_Impl for GaussianBlurEffect_Impl {
     }
 }
 
-#[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct ColorMatrixEffect {
-    name: RefCell<HSTRING>,
-    matrix: [f32; 20],
-    source: IGraphicsEffectSource,
-}
-
-impl ColorMatrixEffect {
-    fn luma_veil(slope: f32, threshold: f32, source: IGraphicsEffectSource) -> Self {
-        let mut matrix = [0.0f32; 20];
-        matrix[3] = slope * 0.2126;
-        matrix[7] = slope * 0.7152;
-        matrix[11] = slope * 0.0722;
-        matrix[19] = -slope * threshold;
-        Self { name: RefCell::new(HSTRING::from("Luma")), matrix, source }
-    }
-}
-
-impl IGraphicsEffectSource_Impl for ColorMatrixEffect_Impl {}
-
-impl IGraphicsEffect_Impl for ColorMatrixEffect_Impl {
-    fn Name(&self) -> Result<HSTRING> {
-        Ok(self.name.borrow().clone())
-    }
-    fn SetName(&self, name: &HSTRING) -> Result<()> {
-        *self.name.borrow_mut() = name.clone();
-        Ok(())
-    }
-}
-
-impl IGraphicsEffectD2D1Interop_Impl for ColorMatrixEffect_Impl {
-    fn GetEffectId(&self) -> Result<windows::core::GUID> {
-        Ok(CLSID_D2D1ColorMatrix)
-    }
-
-    fn GetNamedPropertyMapping(
-        &self,
-        _name: &PCWSTR,
-        _index: *mut u32,
-        mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
-    ) -> Result<()> {
-        if !mapping.is_null() {
-            unsafe { *mapping = GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT };
-        }
-        Err(E_INVALIDARG.into())
-    }
-
-    fn GetPropertyCount(&self) -> Result<u32> {
-        Ok(3)
-    }
-
-    fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
-        let val = match index {
-            i if i == D2D1_COLORMATRIX_PROP_COLOR_MATRIX.0 as u32 => {
-                PropertyValue::CreateSingleArray(&self.matrix)?
-            }
-            i if i == D2D1_COLORMATRIX_PROP_ALPHA_MODE.0 as u32 => {
-                PropertyValue::CreateUInt32(D2D1_COLORMATRIX_ALPHA_MODE_PREMULTIPLIED.0 as u32)?
-            }
-            i if i == D2D1_COLORMATRIX_PROP_CLAMP_OUTPUT.0 as u32 => {
-                PropertyValue::CreateBoolean(true)?
-            }
-            _ => return Err(E_INVALIDARG.into()),
-        };
-        val.cast()
-    }
-
-    fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
-        if index == 0 {
-            Ok(self.source.clone())
-        } else {
-            Err(E_INVALIDARG.into())
-        }
-    }
-
-    fn GetSourceCount(&self) -> Result<u32> {
-        Ok(1)
-    }
-}
-
-#[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
-struct CompositeEffect {
-    name: RefCell<HSTRING>,
-    src0: IGraphicsEffectSource,
-    src1: IGraphicsEffectSource,
-}
-
-impl IGraphicsEffectSource_Impl for CompositeEffect_Impl {}
-
-impl IGraphicsEffect_Impl for CompositeEffect_Impl {
-    fn Name(&self) -> Result<HSTRING> {
-        Ok(self.name.borrow().clone())
-    }
-    fn SetName(&self, name: &HSTRING) -> Result<()> {
-        *self.name.borrow_mut() = name.clone();
-        Ok(())
-    }
-}
-
-impl IGraphicsEffectD2D1Interop_Impl for CompositeEffect_Impl {
-    fn GetEffectId(&self) -> Result<windows::core::GUID> {
-        Ok(CLSID_D2D1Composite)
-    }
-
-    fn GetNamedPropertyMapping(
-        &self,
-        _name: &PCWSTR,
-        _index: *mut u32,
-        mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
-    ) -> Result<()> {
-        if !mapping.is_null() {
-            unsafe { *mapping = GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT };
-        }
-        Err(E_INVALIDARG.into())
-    }
-
-    fn GetPropertyCount(&self) -> Result<u32> {
-        Ok(1)
-    }
-
-    fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
-        if index == D2D1_COMPOSITE_PROP_MODE.0 as u32 {
-            PropertyValue::CreateUInt32(D2D1_COMPOSITE_MODE_SOURCE_OVER.0 as u32)?.cast()
-        } else {
-            Err(E_INVALIDARG.into())
-        }
-    }
-
-    fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
-        match index {
-            0 => Ok(self.src0.clone()),
-            1 => Ok(self.src1.clone()),
-            _ => Err(E_INVALIDARG.into()),
-        }
-    }
-
-    fn GetSourceCount(&self) -> Result<u32> {
-        Ok(2)
-    }
-}
-
 #[implement(IGeometrySource2D, IGeometrySource2DInterop)]
 struct PathSource(ID2D1PathGeometry);
 
@@ -329,6 +190,7 @@ pub(super) struct GlassSurface {
     root: ContainerVisual,
     backdrop: SpriteVisual,
     content: SpriteVisual,
+    blur_sigma: f32,
     active: bool,
 }
 
@@ -346,10 +208,11 @@ impl GlassSurface {
         root.SetSize(size)?;
         root.SetOffset(Vector3 { X: -(shift as f32), Y: 0.0, Z: 0.0 })?;
 
+        let blur_sigma = glass_blur_sigma(DEFAULT_GLASS_BLUR);
         let backdrop = compositor.CreateSpriteVisual()?;
         backdrop.SetSize(size)?;
         backdrop.SetOpacity(0.0)?;
-        let brush = Self::make_backdrop_brush(&compositor)?;
+        let brush = Self::make_backdrop_brush(&compositor, blur_sigma)?;
         backdrop.SetBrush(&brush)?;
 
         let content = compositor.CreateSpriteVisual()?;
@@ -363,7 +226,7 @@ impl GlassSurface {
         children.InsertAtTop(&content)?;
         target.SetRoot(&root)?;
 
-        Ok(Self { compositor, _target: target, root, backdrop, content, active: false })
+        Ok(Self { compositor, _target: target, root, backdrop, content, blur_sigma, active: false })
     }
 
     fn clip_for(&self, shape: &ID2D1PathGeometry, gy: f32) -> Result<CompositionGeometricClip> {
@@ -375,36 +238,31 @@ impl GlassSurface {
         Ok(clip)
     }
 
-    fn make_backdrop_brush(compositor: &Compositor) -> Result<CompositionEffectBrush> {
-        let backdrop_param = || -> Result<IGraphicsEffectSource> {
-            CompositionEffectSourceParameter::Create(&HSTRING::from("Backdrop"))?.cast()
-        };
-        let blur: IGraphicsEffectSource = GaussianBlurEffect {
+    fn make_backdrop_brush(compositor: &Compositor, blur_sigma: f32) -> Result<CompositionEffectBrush> {
+        let backdrop_param: IGraphicsEffectSource =
+            CompositionEffectSourceParameter::Create(&HSTRING::from("Backdrop"))?.cast()?;
+        let blur: IGraphicsEffect = GaussianBlurEffect {
             name: RefCell::new(HSTRING::from("Blur")),
-            blur: BLUR,
-            source: backdrop_param()?,
+            blur: blur_sigma.max(0.0),
+            source: backdrop_param,
         }
         .into();
-        let luma_blur: IGraphicsEffectSource = GaussianBlurEffect {
-            name: RefCell::new(HSTRING::from("LumaBlur")),
-            blur: BLUR,
-            source: backdrop_param()?,
-        }
-        .into();
-        let luma: IGraphicsEffectSource = ColorMatrixEffect::luma_veil(CONTRAST_SLOPE, CONTRAST_THRESHOLD, luma_blur).into();
-        let adaptive: IGraphicsEffect = CompositeEffect {
-            name: RefCell::new(HSTRING::from("Adaptive")),
-            src0: blur.clone(),
-            src1: luma,
-        }
-        .into();
-        let factory = compositor
-            .CreateEffectFactory(&adaptive)
-            .or_else(|_| compositor.CreateEffectFactory(&blur.cast::<IGraphicsEffect>()?))?;
+        let factory = compositor.CreateEffectFactory(&blur)?;
         let brush = factory.CreateBrush()?;
         let backdrop = compositor.CreateBackdropBrush()?;
         brush.SetSourceParameter(&HSTRING::from("Backdrop"), &backdrop)?;
         Ok(brush)
+    }
+
+    pub(super) fn set_blur(&mut self, blur_sigma: f32) -> Result<()> {
+        let sigma = blur_sigma.clamp(0.0, MAX_BLUR);
+        if (self.blur_sigma - sigma).abs() <= 0.05 {
+            return Ok(());
+        }
+        let brush = Self::make_backdrop_brush(&self.compositor, sigma)?;
+        self.backdrop.SetBrush(&brush)?;
+        self.blur_sigma = sigma;
+        Ok(())
     }
     pub(super) fn resize(&self, w: i32, h: i32) -> Result<()> {
         let size = Vector2 { X: w as f32, Y: h as f32 };
@@ -438,13 +296,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_glass_only_softens_expanded_pages_and_keeps_pill_and_alert_solid() {
-        assert_eq!(page_bg_alpha(false, 1.0, true, PAGE_GLASS_ALPHA), 1.0, "alerts stay solid black");
-        assert_eq!(page_bg_alpha(true, 0.0, true, PAGE_GLASS_ALPHA), 1.0, "closed pill stays solid black");
-        assert_eq!(page_bg_alpha(true, 1.0, false, PAGE_GLASS_ALPHA), 1.0, "fallback without glass stays solid black");
-        assert!((page_bg_alpha(true, 1.0, true, PAGE_GLASS_ALPHA) - PAGE_GLASS_ALPHA).abs() < 1e-5, "open page uses frosted alpha");
-        let mid = page_bg_alpha(true, 0.5, true, PAGE_GLASS_ALPHA);
-        assert!(mid > PAGE_GLASS_ALPHA && mid < 1.0, "opening animates smoothly: {mid}");
+    fn glass_applies_to_whole_notch_when_on_and_solid_black_when_off() {
+        let a = glass_alpha(true, DEFAULT_GLASS_TINT);
+        assert!((bg_alpha(true, a) - a).abs() < 1e-5, "glass on uses translucent veil");
+        assert_eq!(bg_alpha(false, a), 1.0, "glass off restores solid black");
+    }
+
+    #[test]
+    fn glass_alpha_light_has_soft_dark_veil_and_dark_is_darker_across_slider() {
+        let l0 = glass_alpha(true, 0);
+        let l50 = glass_alpha(true, 50);
+        let l100 = glass_alpha(true, 100);
+        let d50 = glass_alpha(false, 50);
+        assert!(l0 > 0.0 && l0 < l50 && l50 < l100, "light veil scales smoothly: {l0}, {l50}, {l100}");
+        assert!(d50 > l50 && d50 < 0.85, "dark mode is darker than light mode while staying translucent: {d50} vs {l50}");
     }
 
     #[test]

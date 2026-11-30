@@ -4,7 +4,7 @@ default-members = ["."]
 
 [package]
 name = "puw_notch"
-version = "1.0.48"
+version = "1.0.49"
 edition = "2021"
 description = "PUW Notch: a living notch for Windows"
 

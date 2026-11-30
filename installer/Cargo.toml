@@ -1,6 +1,6 @@
 [package]
 name = "puw_notch_setup"
-version = "1.0.48"
+version = "1.0.49"
 edition = "2021"
 description = "PUW Notch Setup: installer & uninstaller for Windows"
 

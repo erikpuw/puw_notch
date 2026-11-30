@@ -108,7 +108,7 @@ impl Section {
     pub fn hint(self) -> String {
         match self {
             Section::Home => tr("Tình trạng hiện tại của notch. Bấm một thẻ để chỉnh phần đó.", "How the notch is set up now. Click a card to change that part.").into(),
-            Section::Look => tr("Hình dạng notch và nền kính của các trang. Xem thay đổi ngay bên dưới.", "The notch shape and the glass behind pages. See the change right below.").into(),
+            Section::Look => tr("Hình dạng notch và hiệu ứng kính mờ. Xem thay đổi ngay bên dưới.", "The notch shape and frosted glass effect. See the change right below.").into(),
             Section::Pages => tr("Chọn các trang xuất hiện khi mở notch. Luôn giữ lại ít nhất một trang.", "Pick the pages that show when the notch opens. At least one always stays.").into(),
             Section::Features => tr("Những việc chạy thêm ngoài các trang.", "Extras that run outside the pages.").into(),
             Section::System => tr("Cách PUW Notch chạy trên máy.", "How PUW Notch runs on this PC.").into(),
@@ -126,6 +126,8 @@ pub enum Action {
     Glass,
     GlassFlat(bool),
     Theme(Theme),
+    GlassTint(u8),
+    GlassBlur(u8),
     Connect(Hook),
     NotchStyle(Style),
     Page(Page),
@@ -139,6 +141,12 @@ pub enum Action {
     Quit,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SliderKind {
+    Tint,
+    Blur,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Model {
     pub minimal: bool,
@@ -146,6 +154,9 @@ pub struct Model {
     pub glass: bool,
     pub flat_glass: bool,
     pub theme: Theme,
+    pub glass_tint: u8,
+    pub glass_blur: u8,
+    pub glass_alpha: f32,
     pub style: Style,
     pub pages: u16,
     pub approve: bool,
@@ -166,21 +177,35 @@ pub struct Thumb {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Heading { text: &'static str, aside: Option<String> },
-    Stage { pill: bool, raised: bool, glass: bool },
+    Stage { pill: bool, raised: bool, glass: bool, veil: f32 },
     Option { title: &'static str, note: &'static str, thumb: Thumb, on: bool, action: Action },
     Tile { label: &'static str, glyph: &'static str, on: bool, action: Action },
     Hero { title: &'static str, value: String, note: String, go: Section },
     Stat { title: &'static str, value: String, go: Section },
     Switch { label: &'static str, note: Option<&'static str>, glyph: Option<&'static str>, on: bool, action: Action },
     Choice { label: &'static str, note: Option<&'static str>, options: Vec<(&'static str, bool, Action)> },
+    Slider { kind: SliderKind, label: &'static str, value: u8 },
     Notice { text: String, error: bool },
     About { version: String },
 }
 
 impl Item {
     pub fn is_row(&self) -> bool {
-        matches!(self, Item::Switch { .. } | Item::Choice { .. })
+        matches!(self, Item::Switch { .. } | Item::Choice { .. } | Item::Slider { .. })
     }
+}
+
+pub const SLIDER_W: f32 = 216.0;
+pub const SLIDER_PCT_W: f32 = 40.0;
+
+pub fn slider_track(row: Rect) -> Rect {
+    let right = row.x + row.w - 14.0 - SLIDER_PCT_W;
+    Rect { x: right - SLIDER_W, y: row.y + (row.h - 24.0) / 2.0, w: SLIDER_W, h: 24.0 }
+}
+
+pub fn slider_value_at(track: Rect, x: f32) -> u8 {
+    let t = ((x - track.x) / track.w).clamp(0.0, 1.0);
+    (t * 100.0).round() as u8
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -238,7 +263,7 @@ fn count_text(shown: usize) -> String {
 fn quick(m: &Model, notes: bool) -> Vec<Item> {
     let note = |vi: &'static str, en: &'static str| notes.then_some(tr(vi, en));
     vec![
-        Item::Switch { label: tr("Kính mờ cho trang", "Frosted glass pages"), note: note("Tắt thì trang quay về nền đen đặc", "Off brings back the solid black page"), glyph: None, on: m.glass, action: Action::Glass },
+        Item::Switch { label: tr("Hiệu ứng kính mờ", "Frosted glass effect"), note: note("Tắt để quay về nền đen đặc", "Turn off for solid black"), glyph: None, on: m.glass, action: Action::Glass },
         Item::Switch { label: tr("Notch tối giản", "Minimal notch"), note: note("Chỉ một vạch mảnh khi nghỉ", "Just a thin line at rest"), glyph: None, on: m.minimal, action: Action::Minimal },
         Item::Switch { label: tr("Robot khi để yên", "Idle robot"), note: note("Robot hiện trên viên thuốc khi không có gì", "A robot shows on the pill when nothing is going on"), glyph: None, on: m.robot, action: Action::Robot },
     ]
@@ -259,7 +284,7 @@ fn home(m: &Model) -> Vec<Item> {
 fn look(m: &Model) -> Vec<Item> {
     let option = |title, note, pill: bool, rim: bool, on: bool, action| Item::Option { title, note, thumb: Thumb { pill, rim }, on, action };
     let mut items = vec![
-        Item::Stage { pill: m.style == Style::Pill, raised: !m.flat_glass, glass: m.glass },
+        Item::Stage { pill: m.style == Style::Pill, raised: !m.flat_glass, glass: m.glass, veil: m.glass_alpha },
         Item::Heading { text: tr("Kiểu notch", "Notch style"), aside: None },
         option(style_name(Style::Ears), tr("Dính mép trên màn hình", "Flush with the top edge"), false, true, m.style == Style::Ears, Action::NotchStyle(Style::Ears)),
         option(style_name(Style::Pill), tr("Nổi cách mép trên", "Floats below the top edge"), true, true, m.style == Style::Pill, Action::NotchStyle(Style::Pill)),
@@ -276,6 +301,8 @@ fn look(m: &Model) -> Vec<Item> {
                 (tr("Tối", "Dark"), m.theme == Theme::Dark, Action::Theme(Theme::Dark)),
             ],
         },
+        Item::Slider { kind: SliderKind::Tint, label: tr("Độ tối lớp phủ", "Dark veil"), value: m.glass_tint },
+        Item::Slider { kind: SliderKind::Blur, label: tr("Độ mờ kính", "Glass blur"), value: m.glass_blur },
         Item::Heading { text: tr("Hiệu ứng", "Effects"), aside: None },
     ];
     items.extend(quick(m, true));
@@ -355,7 +382,7 @@ fn height(item: &Item) -> f32 {
         Item::Hero { .. } => HERO_H,
         Item::Stat { .. } => STAT_H,
         Item::Switch { note: Some(_), .. } | Item::Choice { note: Some(_), .. } => ROW_NOTE_H,
-        Item::Switch { .. } | Item::Choice { .. } => ROW_H,
+        Item::Switch { .. } | Item::Choice { .. } | Item::Slider { .. } => ROW_H,
         Item::Notice { error: true, .. } => NOTICE_H,
         Item::Notice { .. } => HINT_H,
         Item::About { .. } => ABOUT_H,
@@ -408,6 +435,13 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
                 let left = rect.x + rect.w - 14.0 - total + 2.0;
                 let top = rect.y + (rect.h - SEG_H) / 2.0 + 2.0;
                 options.iter().enumerate().map(|(i, (_, _, a))| (Rect { x: left + i as f32 * SEG_W, y: top, w: SEG_W, h: SEG_H - 4.0 }, *a)).collect()
+            }
+            Item::Slider { kind, value, .. } => {
+                let action = match kind {
+                    SliderKind::Tint => Action::GlassTint(*value),
+                    SliderKind::Blur => Action::GlassBlur(*value),
+                };
+                vec![(slider_track(rect), action)]
             }
             Item::About { .. } => {
                 let total = PRIMARY_W + DONATE_W + SECONDARY_W + 2.0 * GAP;
@@ -466,6 +500,7 @@ pub struct SettingsWin {
     pub hovered: Option<Action>,
     pub model: Model,
     pub scroll: f32,
+    pub dragging_slider: Option<SliderKind>,
     pane_since: Instant,
     flips: Vec<(Action, Instant)>,
     tracking: bool,
@@ -513,7 +548,7 @@ impl SettingsWin {
             let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
-            let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
+            let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, dragging_slider: None, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
             win.draw();
             Some(win)
         }
@@ -573,6 +608,31 @@ impl SettingsWin {
         hit_at(self.section, &self.model, px / self.scale, py / self.scale, self.scroll)
     }
 
+    pub fn slider_hit(&self, px: f32, py: f32) -> Option<(SliderKind, u8)> {
+        let (x, y) = (px / self.scale, py / self.scale + self.scroll);
+        if x < NAV_W || py / self.scale < DRAG_H {
+            return None;
+        }
+        place(section_items(self.section, &self.model))
+            .into_iter()
+            .find_map(|p| match p.item {
+                Item::Slider { kind, .. } => {
+                    let track = slider_track(p.rect);
+                    let pad = Rect { x: track.x - 10.0, y: p.rect.y, w: track.w + 20.0, h: p.rect.h };
+                    pad.contains(x, y).then(|| (kind, slider_value_at(track, x)))
+                }
+                _ => None,
+            })
+    }
+
+    pub fn slider_drag(&self, kind: SliderKind, px: f32) -> Option<u8> {
+        let x = px / self.scale;
+        place(section_items(self.section, &self.model))
+            .into_iter()
+            .find(|p| matches!(p.item, Item::Slider { kind: k, .. } if k == kind))
+            .map(|p| slider_value_at(slider_track(p.rect), x))
+    }
+
     pub fn caption(&self, px: f32, py: f32) -> bool {
         caption_at(px / self.scale, py / self.scale)
     }
@@ -607,7 +667,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
     }
 
     #[test]
@@ -638,6 +698,11 @@ mod tests {
         let seg = language.iter().find_map(|p| matches!(&p.item, Item::Choice { .. }).then(|| p.targets[1])).unwrap();
         assert_eq!(seg.1, Action::English(true));
         assert_eq!(hit_at(Section::System, &m, seg.0.x + 5.0, seg.0.y + 5.0, 0.0), Some(Action::English(true)));
+        let slider = placed.iter().find(|p| matches!(&p.item, Item::Slider { .. })).expect("Look has dark veil slider");
+        let track = slider_track(slider.rect);
+        assert_eq!(slider_value_at(track, track.x - 10.0), 0);
+        assert_eq!(slider_value_at(track, track.x + track.w / 2.0), 50);
+        assert_eq!(slider_value_at(track, track.x + track.w + 10.0), 100);
         assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0), None, "empty corner");
     }
 
@@ -682,7 +747,7 @@ mod tests {
         let mut m = model();
         m.style = Style::Pill;
         let items = section_items(Section::Look, &m);
-        assert!(matches!(&items[0], Item::Stage { pill: true, raised: true, glass: true }));
+        assert!(matches!(&items[0], Item::Stage { pill: true, raised: true, glass: true, .. }));
         let thumbs: Vec<Thumb> = items.iter().filter_map(|i| match i { Item::Option { thumb, .. } => Some(*thumb), _ => None }).collect();
         assert_eq!(thumbs.len(), 4);
         assert!(!thumbs[0].pill && thumbs[1].pill, "the notch cards show both shapes");
