@@ -52,7 +52,7 @@ impl Renderer {
             for (row, n) in v.notes.iter().enumerate().skip(first).take(NOTE_ROWS + 1) {
                 let y = (NOTE_Y + (row as f32 - pos) * NOTE_H) * s;
                 if hovered == Some(Button::NoteOpen(row)) {
-                    rt.FillRoundedRectangle(&rounded(rect(x0 - 6.0 * s, y - 1.0 * s, xr + 2.0 * s, y + (NOTE_H - 3.0) * s), 8.0 * s), &self.brush(grey(0.08, a))?);
+                    rt.FillRoundedRectangle(&rounded(rect(x0 - 4.0 * s, y, xr + 4.0 * s, y + (NOTE_H - 1.0) * s), 8.0 * s), &self.brush(grey(0.08, a))?);
                 }
                 let day = (n.at / 10_000) as u32;
                 let when = if day == today { format!("{:02}:{:02}", n.at / 100 % 100, n.at % 100) }
