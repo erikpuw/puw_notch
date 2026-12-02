@@ -462,8 +462,8 @@ pub fn set_usage_apps(mask: u8) {
     USAGE_APPS.store(mask, Ordering::Relaxed);
 }
 
-const USAGE_CHIP_W: f32 = 110.0;
 const USAGE_TAB_H: f32 = 22.0;
+const USAGE_TAB_GAP: f32 = 4.0;
 const SET_ROW: f32 = 18.0;
 const SET_Y: f32 = 62.0;
 
@@ -573,8 +573,9 @@ pub fn page_buttons(cx: f32, scale: f32, page: Page, rows: usize, scroll: usize,
         }
         Page::Usage => {
             let shown: Vec<usize> = (0..3).filter(|i| USAGE_APPS.load(Ordering::Relaxed) >> i & 1 == 1).collect();
+            let chip_w = (cw - USAGE_TAB_GAP * (shown.len().max(1) - 1) as f32) / shown.len().max(1) as f32;
             for (place, &i) in shown.iter().enumerate() {
-                out.push((Button::UsageTab(i), r(cl + place as f32 * (USAGE_CHIP_W + 4.0), CARD_TOP, USAGE_CHIP_W, USAGE_TAB_H)));
+                out.push((Button::UsageTab(i), r(cl + place as f32 * (chip_w + USAGE_TAB_GAP), CARD_TOP, chip_w, USAGE_TAB_H)));
             }
         }
         Page::Focus => {
@@ -3254,6 +3255,18 @@ mod tests {
             bytes.extend_from_slice(&[0; 24]); bytes.extend_from_slice(&sheet);
             std::fs::write(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/weather-preview.bmp"), bytes).unwrap();
             DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_usage_tabs_share_the_content_width_evenly() {
+        for mask in [0b111, 0b101, 0b010] {
+            set_usage_apps(mask);
+            let tabs: Vec<D2D_RECT_F> = page_buttons(410.0, 1.0, Page::Usage, 0, 0, None, false).into_iter().filter(|(b, _)| matches!(b, Button::UsageTab(_))).map(|(_, r)| r).collect();
+            set_usage_apps(0b111);
+            let (first, last) = (tabs[0], tabs[tabs.len() - 1]);
+            assert!((last.right - first.left - (panel_size(Page::Usage)[0] - 2.0 * SIDE)).abs() < 0.01, "row spans the content width");
+            assert!(tabs.iter().all(|r| ((r.right - r.left) - (first.right - first.left)).abs() < 0.01), "every tab is as wide as the first");
         }
     }
 

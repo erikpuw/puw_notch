@@ -79,12 +79,15 @@ impl Renderer {
                 let shade = match (i == tab, counted) { (true, true) => 1.0, (true, false) => 0.7, (false, true) => 0.55, (false, false) => 0.35 };
                 let dot = app_accent(*app);
                 let mid = (b.top + b.bottom) / 2.0;
-                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: b.left + 11.0 * s, Y: mid }, radiusX: 3.5 * s, radiusY: 3.5 * s }, &self.brush(solid(dot, a * if counted { 1.0 } else { 0.5 }))?);
                 let name = match self.usage.plan(*app) {
                     Some(plan) => format!("{} · {}", app.name(), plan),
                     None => app.name().to_string(),
                 };
-                text(&name, F_LABEL, rect(b.left + 22.0 * s, b.top, b.right, b.bottom), lead, grey(shade, a))?;
+                let (dot_d, dot_gap) = (7.0 * s, 6.0 * s);
+                let group = dot_d + dot_gap + width(&name, F_LABEL);
+                let start = (b.left + ((b.right - b.left) - group) / 2.0).max(b.left + 6.0 * s);
+                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: start + dot_d / 2.0, Y: mid }, radiusX: dot_d / 2.0, radiusY: dot_d / 2.0 }, &self.brush(solid(dot, a * if counted { 1.0 } else { 0.5 }))?);
+                text(&name, F_LABEL, rect(start + dot_d + dot_gap, b.top, b.right, b.bottom), lead, grey(shade, a))?;
             }
 
             let top = CARDS_TOP * s;
