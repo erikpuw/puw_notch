@@ -257,7 +257,12 @@ impl App {
         self.win = (m.left + (m.right - m.left - w) / 2, m.top, w, h);
     }
 
+    fn liquid_active(&self) -> bool {
+        !self.hidden && self.renderer.glass && self.renderer.glass_style == notch::GlassStyle::Liquid
+    }
+
     fn sync_page_work(&mut self) {
+        self.set_vsync(self.animating || self.liquid_active());
         let page = render::visible_page(self.notch.mode, self.hidden, self.page);
         self.music.set_pill_visible(!self.hidden && matches!(self.notch.mode, Mode::Collapsed | Mode::Peek));
         if self.active_page != page {
@@ -346,7 +351,7 @@ impl App {
     }
 
     fn settings(&self) -> system::Settings {
-        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, flat_glass: self.renderer.flat_glass, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
+        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
     }
 
     fn refresh_robot(&mut self) {
@@ -401,7 +406,7 @@ impl App {
             unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); }
             self.renderer.set_moving(false);
             self.animating = false;
-            self.set_vsync(false);
+            self.set_vsync(self.liquid_active());
             return;
         }
         let goal = self.note_scroll as f32;
@@ -434,7 +439,7 @@ impl App {
             self.set_vsync(true);
         } else {
             self.animating = false;
-            self.set_vsync(false);
+            self.set_vsync(self.liquid_active());
             if self.notch.mode != Mode::Alert && self.banner.is_some() {
                 self.banner = None;
                 self.renderer.forget_morph("banner");
@@ -1466,8 +1471,8 @@ impl App {
                 system::save_settings(self.settings());
                 self.kick();
             }
-            Action::GlassFlat(flat) => {
-                self.renderer.flat_glass = flat;
+            Action::GlassStyle(gs) => {
+                self.renderer.glass_style = gs;
                 system::save_settings(self.settings());
                 self.kick();
             }
@@ -1540,7 +1545,7 @@ impl App {
             minimal: self.notch.minimal,
             robot: self.robot_on,
             glass: self.renderer.glass,
-            flat_glass: self.renderer.flat_glass,
+            glass_style: self.renderer.glass_style,
             theme: self.renderer.theme,
             glass_tint: self.renderer.glass_tint,
             glass_blur: self.renderer.glass_blur,
@@ -1728,8 +1733,14 @@ impl App {
         match msg {
             WM_FRAME => {
                 FRAME_PENDING.store(false, Ordering::Relaxed);
-                if self.vsync_on {
+                if self.animating {
                     self.frame();
+                } else if self.liquid_active() {
+                    if self.renderer.poll_liquid_backdrop() {
+                        self.redraw();
+                    }
+                } else if self.vsync_on {
+                    self.set_vsync(false);
                 }
             }
             WM_AUTOSTART_DONE => {
@@ -2711,7 +2722,7 @@ fn run() -> windows::core::Result<()> {
         let mut app = App {
             hwnd,
             notch: Notch::new(settings.minimal),
-            renderer: { let mut r = Renderer::new()?; r.style = settings.style; r.glass = settings.glass; r.flat_glass = settings.flat_glass; r.theme = settings.theme; r.glass_tint = settings.glass_tint; r.glass_blur = settings.glass_blur; r.system_light = system::windows_light(); r },
+            renderer: { let mut r = Renderer::new()?; r.style = settings.style; r.glass = settings.glass; r.glass_style = settings.glass_style; r.theme = settings.theme; r.glass_tint = settings.glass_tint; r.glass_blur = settings.glass_blur; r.system_light = system::windows_light(); r },
             scale: 1.0,
             monitor: RECT::default(),
             win: (0, 0, 1, 1),

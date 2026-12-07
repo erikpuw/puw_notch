@@ -46,7 +46,7 @@ impl Renderer {
         self.ensure_surface(hwnd, w, h)?;
         let shape = self.window_shape(w, h, s)?;
         if let Some(surface) = self.surface.as_mut() {
-            surface.sync_glass(&shape, 0.0, 1.0, glass::glass_blur_sigma(glass::DEFAULT_GLASS_BLUR));
+            surface.sync_glass(&shape, 0.0, 1.0, glass::glass_blur_sigma(glass::DEFAULT_GLASS_BLUR), 1.0);
         }
         let fonts = self.fonts(s)?;
         let logo = self.logo();
@@ -177,7 +177,7 @@ impl Renderer {
                         let ink = if *error { color(1.0, 0.45, 0.42, 1.0) } else { grey(0.6, 1.0) };
                         text(message, F_BODY_WRAP, rect(q.left + 2.0 * s, q.top + 6.0 * s, q.right, q.bottom), lead, ink)?;
                     }
-                    Item::Stage { pill, raised, glass, veil } => {
+                    Item::Stage { pill, glass_style, glass, veil } => {
                         fill(q, 14.0 * s, color(0.047, 0.043, 0.078, 1.0))?;
                         clipped(q, 14.0 * s, &|| {
                             let blob = |cx: f32, cy: f32, rx: f32, ry: f32, c: (f32, f32, f32), a: f32| -> Result<()> {
@@ -195,8 +195,28 @@ impl Renderer {
                             let shape = if *pill { self.pill_shape(nl, nr, nh, 22.0 * s)? } else { self.notch_shape(nl, nr, nh, 22.0 * s, 16.0 * s, true)? };
                             rt.SetTransform(&(Matrix3x2::translation(0.0, top) * Matrix3x2::translation(0.0, (-v.scroll + (1.0 - v.pane) * SLIDE) * s)));
                             rt.FillGeometry(&shape, &self.brush(grey(0.0, if *glass { *veil } else { 1.0 }))?, None);
-                            if *raised && *glass {
-                                rt.DrawGeometry(&shape, &self.brush(grey(1.0, 0.22))?, 1.0, &self.round);
+                            if *glass {
+                                match glass_style {
+                                    notch::GlassStyle::Flat => {}
+                                    notch::GlassStyle::Raised => {
+                                        let rim_shape = if *pill { shape.clone() } else { self.notch_shape(nl, nr, nh, 22.0 * s, 16.0 * s, false)? };
+                                        rt.DrawGeometry(&rim_shape, &self.brush(grey(1.0, 0.22))?, 1.0, &self.round);
+                                    }
+                                    notch::GlassStyle::Liquid => {
+                                        let rim_shape = if *pill { shape.clone() } else { self.notch_shape(nl, nr, nh, 22.0 * s, 16.0 * s, false)? };
+                                        let stops = rt.CreateGradientStopCollection(&[
+                                            D2D1_GRADIENT_STOP { position: 0.0, color: if *pill { color(1.0, 1.0, 1.0, 0.38) } else { color(0.0, 0.0, 0.0, 0.0) } },
+                                            D2D1_GRADIENT_STOP { position: 0.48, color: color(1.0, 1.0, 1.0, 0.07) },
+                                            D2D1_GRADIENT_STOP { position: 1.0, color: color(1.0, 1.0, 1.0, 0.25) },
+                                        ], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                                        let line_p = if *pill {
+                                            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: nl, Y: 0.0 }, endPoint: Vector2 { X: nr, Y: nh } }
+                                        } else {
+                                            D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } }
+                                        };
+                                        rt.DrawGeometry(&rim_shape, &rt.CreateLinearGradientBrush(&line_p, None, &stops)?, 1.0, &self.round);
+                                    }
+                                }
                             }
                             rt.SetTransform(&Matrix3x2::translation(0.0, (-v.scroll + (1.0 - v.pane) * SLIDE) * s));
                             text("21:24", F_TITLE, rect(nl + 18.0 * s, top, nl + 120.0 * s, top + nh), lead, grey(1.0, 1.0))?;
@@ -205,7 +225,7 @@ impl Renderer {
                         })?;
                         outline(q, 14.0 * s, 1.0, grey(1.0, 0.08))?;
                     }
-                    Item::Option { title, note, thumb, on, action } => {
+                    Item::Option { title, note, thumb, on, action, .. } => {
                         let over = hot(*action);
                         fill(q, GROUP_RADIUS * s, if *on { green(0.14) } else { grey(1.0, if over { 0.085 } else { 0.055 }) })?;
                         if *on {
@@ -370,9 +390,24 @@ fn draw_thumb(rt: &ID2D1RenderTarget, r: &Renderer, tb: D2D_RECT_F, thumb: Thumb
     let (top, bottom) = if thumb.pill { (tb.top + 9.0 * s, tb.top + 26.0 * s) } else { (tb.top - 9.0 * s, tb.top + 17.0 * s) };
     let body = rounded(rect(cx - 35.0 * s, top, cx + 35.0 * s, bottom), 9.0 * s);
     unsafe {
-        rt.FillRoundedRectangle(&body, &r.brush(grey(0.0, 1.0))?);
-        if thumb.rim {
-            rt.DrawRoundedRectangle(&body, &r.brush(grey(1.0, 0.4))?, 1.0, None);
+        match thumb.glass_style {
+            notch::GlassStyle::Raised => {
+                rt.FillRoundedRectangle(&body, &r.brush(grey(0.0, 1.0))?);
+                rt.DrawRoundedRectangle(&body, &r.brush(grey(1.0, 0.4))?, 1.0, None);
+            }
+            notch::GlassStyle::Flat => {
+                rt.FillRoundedRectangle(&body, &r.brush(grey(0.0, 0.72))?);
+            }
+            notch::GlassStyle::Liquid => {
+                rt.FillRoundedRectangle(&body, &r.brush(color(0.11, 0.12, 0.15, 0.60))?);
+                let stops = rt.CreateGradientStopCollection(&[
+                    D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.42) },
+                    D2D1_GRADIENT_STOP { position: 0.48, color: color(1.0, 1.0, 1.0, 0.08) },
+                    D2D1_GRADIENT_STOP { position: 1.0, color: color(1.0, 1.0, 1.0, 0.28) },
+                ], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: cx - 35.0 * s, Y: top }, endPoint: Vector2 { X: cx + 35.0 * s, Y: bottom } };
+                rt.DrawRoundedRectangle(&body, &rt.CreateLinearGradientBrush(&line, None, &stops)?, 1.0, None);
+            }
         }
     }
     Ok(())
@@ -393,7 +428,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (WIDTH as i32, HEIGHT as i32);
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Settings preview"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
-            let model = Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
+            let model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();

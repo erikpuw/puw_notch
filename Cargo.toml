@@ -4,7 +4,7 @@ default-members = ["."]
 
 [package]
 name = "puw_notch"
-version = "1.0.50"
+version = "1.0.51"
 edition = "2021"
 description = "PUW Notch: a living notch for Windows"
 
@@ -30,6 +30,7 @@ features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc",
     "Win32_Graphics_DirectComposition",
     "Win32_System_LibraryLoader",
     "Win32_Security",

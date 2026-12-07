@@ -10,12 +10,18 @@ fn main() {
     let root = manifest_dir.parent().unwrap();
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
+    let target_root = env::var("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .ok()
+        .or_else(|| out_dir.ancestors().nth(4).map(PathBuf::from))
+        .unwrap_or_else(|| root.join("target"));
+    let release_exe = target_root.join("release").join("puw_notch.exe");
+
     println!("cargo:rerun-if-changed=../assets/puw.res");
-    println!("cargo:rerun-if-changed=../target/release/puw_notch.exe");
+    println!("cargo:rerun-if-changed={}", release_exe.display());
     println!("cargo:rerun-if-changed=Cargo.toml");
 
     // 1. Compress target/release/puw_notch.exe into OUT_DIR/puw_notch_payload.gz
-    let release_exe = root.join("target").join("release").join("puw_notch.exe");
     let payload_path = out_dir.join("puw_notch_payload.gz");
     let mut encoder = GzEncoder::new(
         File::create(&payload_path).expect("failed to create payload file"),

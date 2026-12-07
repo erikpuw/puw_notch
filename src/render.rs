@@ -44,6 +44,7 @@ mod music_page;
 mod pill;
 mod banner;
 mod glass;
+mod liquid;
 pub(crate) use glass::{glass_alpha, DEFAULT_GLASS_BLUR, DEFAULT_GLASS_TINT};
 mod header;
 mod nav;
@@ -1043,6 +1044,10 @@ pub struct Renderer {
     dw: IDWriteFactory,
     wic: Option<IWICImagingFactory>,
     surface: Option<Surface>,
+    liquid: Option<liquid::LiquidPass>,
+    liquid_failed: bool,
+    capture_excluded: bool,
+    last_canvas: (i32, i32, i32, i32),
     w: i32,
     h: i32,
     placed: (i32, i32, i32, i32),
@@ -1054,7 +1059,7 @@ pub struct Renderer {
     pub close_hot: bool,
     pub style: notch::Style,
     pub glass: bool,
-    pub flat_glass: bool,
+    pub glass_style: notch::GlassStyle,
     pub theme: notch::Theme,
     pub glass_tint: u8,
     pub glass_blur: u8,
@@ -1156,10 +1161,10 @@ impl Surface {
         }
     }
 
-    fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, blur_sigma: f32) {
+    fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, blur_sigma: f32, saturation: f32) {
         if let CompTarget::Glass(g) = &mut self.comp {
-            if let Err(e) = g.set_blur(blur_sigma) {
-                crate::system::log(&format!("glass blur failed: {e}"));
+            if let Err(e) = g.set_params(blur_sigma, saturation) {
+                crate::system::log(&format!("glass params failed: {e}"));
             }
             if let Err(e) = g.sync(shape, gy, opacity) {
                 crate::system::log(&format!("glass sync failed: {e}"));
@@ -1202,7 +1207,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, flat_glass: false, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, capture_excluded: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -1212,6 +1217,8 @@ impl Renderer {
     fn lose_device(&mut self) -> Result<()> {
         (self.d3d, self.ctx, self.rt) = gpu_device(&self.factory)?;
         self.surface = None;
+        self.liquid = None;
+        self.liquid_failed = false;
         self.cover = None;
         self.cover_shadow = None;
         self.cover_fade = None;
@@ -1279,6 +1286,20 @@ impl Renderer {
         self.w = w;
         self.h = h;
         Ok(())
+    }
+
+    pub fn poll_liquid_backdrop(&mut self) -> bool {
+        if !self.glass || self.glass_style != notch::GlassStyle::Liquid {
+            return false;
+        }
+        let (x, y, w, h) = self.last_canvas;
+        if w <= 0 || h <= 0 {
+            return false;
+        }
+        let Some(pass) = self.liquid.as_mut() else {
+            return false;
+        };
+        pass.capture_region(&self.d3d, x, y, w, h, true) == liquid::CaptureStatus::Updated
     }
 
     pub fn set_moving(&mut self, moving: bool) {
@@ -1991,6 +2012,54 @@ impl Renderer {
         let open = ((nh - 39.0 * s) / (20.0 * s)).clamp(0.0, 1.0);
         let on_glass = glass_active;
         let light = self.light();
+        let gy = (self.style.gap_at(v.size[1]) * s).round();
+        let ear = if self.style == notch::Style::Pill { 0.0 } else { notch::ear(v.size[1]) * s };
+        let bg_alpha = glass::bg_alpha(glass_active, glass::glass_alpha(light, self.glass_tint));
+        self.last_canvas = (x, y, w, h);
+
+        let want_exclude = self.glass && self.glass_style == notch::GlassStyle::Liquid;
+        if want_exclude != self.capture_excluded {
+            let affinity = if want_exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+            unsafe { let _ = SetWindowDisplayAffinity(hwnd, affinity); }
+            self.capture_excluded = want_exclude;
+        }
+
+        let mut liquid_rendered = false;
+        if glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999 {
+            if self.liquid.is_none() && !self.liquid_failed {
+                match liquid::LiquidPass::new(&self.d3d) {
+                    Ok(pass) => self.liquid = Some(pass),
+                    Err(e) => {
+                        crate::system::log(&format!("liquid shader init failed: {e}"));
+                        self.liquid_failed = true;
+                    }
+                }
+            }
+            if let (Some(pass), Some(surface)) = (self.liquid.as_mut(), self.surface.as_ref()) {
+                let lp = liquid::LiquidParams {
+                    screen_x: x,
+                    screen_y: y,
+                    canvas_w: w,
+                    canvas_h: h,
+                    notch_l: l,
+                    notch_gy: gy,
+                    notch_w: nw,
+                    notch_h: nh,
+                    radius: nr,
+                    ear,
+                    scale: s,
+                    blur_sigma: glass::glass_blur_sigma(self.glass_blur),
+                    tint_alpha: bg_alpha,
+                    is_pill: self.style == notch::Style::Pill,
+                    is_light: light,
+                    open,
+                };
+                match pass.render(&self.d3d, &surface.swap, lp) {
+                    Ok(ok) => liquid_rendered = ok,
+                    Err(e) => crate::system::log(&format!("liquid render failed: {e}")),
+                }
+            }
+        }
         unsafe {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
@@ -2094,20 +2163,19 @@ impl Renderer {
             };
 
             rt.BeginDraw();
-            rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+            if !liquid_rendered {
+                rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+            }
 
-            let gy = (self.style.gap_at(v.size[1]) * s).round();
             rt.SetTransform(&Matrix3x2::translation(0.0, gy));
-            let ear = if self.style == notch::Style::Pill { 0.0 } else { notch::ear(v.size[1]) * s };
             let shape = self.notch_shape(l, r, nh, nr, ear, true)?;
             let prep = Prep { weather_line: &weather_line, weather_empty: &weather_empty, hour_lines: &hour_lines, focus_icons: &focus_icons, figure_icons: &figure_icons, player_icons: &player_icons,
                 note_icons: &note_icons, lyric_heights: &lyric_heights, lyric_tops: &lyric_tops, moon_line: &moon_line, tint, level, fonts: &fonts };
             let ctx = Ctx { v, s, l, r, cx, nh, gy, shape: &shape, text: &text, width: &width, micon: &micon, wx_icon: &draw_wx_icon, cover: &draw_cover };
-            let glass_opacity = if glass_active { 1.0 } else { 0.0 };
-            let bg_alpha = glass::bg_alpha(glass_active, glass::glass_alpha(light, self.glass_tint));
-            let raised_glass = bg_alpha < 0.999 && !self.flat_glass;
-            if open > 0.0 {
-                let shadow_k = if raised_glass { 0.55 } else if bg_alpha < 0.999 { 0.35 } else { 1.0 };
+            let glass_opacity = if glass_active && !liquid_rendered { 1.0 } else { 0.0 };
+            let has_glass_fx = bg_alpha < 0.999 && self.glass_style != notch::GlassStyle::Flat;
+            if open > 0.0 && !liquid_rendered {
+                let shadow_k = if has_glass_fx { 0.55 } else if bg_alpha < 0.999 { 0.35 } else { 1.0 };
                 let base = { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
                 rt.SetTransform(&(Matrix3x2::translation(0.0, SHADOW_DY * s) * base));
                 for k in (1..=SHADOW_STEPS).rev() {
@@ -2115,37 +2183,111 @@ impl Renderer {
                 }
                 rt.SetTransform(&base);
             }
-            if bg_alpha < 0.999 {
+            if liquid_rendered {
+                // Real optical-refraction liquid glass already rendered to backbuffer by D3D11 HLSL pass
+            } else if bg_alpha < 0.999 {
                 self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
                 rt.FillGeometry(&shape, &self.brush(color(0.0, 0.0, 0.0, bg_alpha))?, None);
                 self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-                if raised_glass {
-                    let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } };
-                    let stops = |list: &[glass::Stop]| -> Vec<D2D1_GRADIENT_STOP> {
-                        list.iter().map(|&(position, white, alpha)| D2D1_GRADIENT_STOP { position, color: grey(white, alpha) }).collect()
-                    };
-                    let (sheen_list, rim_list) = if self.style == notch::Style::Pill {
-                        (&glass::SHEEN, &glass::RIM)
-                    } else {
-                        (&glass::SHEEN_EARS, &glass::RIM_EARS)
-                    };
-                    let sheen_stops = rt.CreateGradientStopCollection(&stops(sheen_list), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-                    rt.FillGeometry(&shape, &rt.CreateLinearGradientBrush(&line, None, &sheen_stops)?, None);
-                    let rim_stops = rt.CreateGradientStopCollection(&stops(rim_list), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-                    let params = D2D1_LAYER_PARAMETERS {
-                        contentBounds: rect(l - ear, 0.0, r + ear, nh),
-                        geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
-                        maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                        maskTransform: Matrix3x2::identity(),
-                        opacity: 1.0,
-                        opacityBrush: std::mem::ManuallyDrop::new(None),
-                        layerOptions: D2D1_LAYER_OPTIONS_NONE,
-                    };
-                    rt.PushLayer(&params, None);
-                    let rim_shape = if self.style == notch::Style::Pill { shape.clone() } else { self.notch_shape(l, r, nh, nr, ear, false)? };
-                    rt.DrawGeometry(&rim_shape, &rt.CreateLinearGradientBrush(&line, None, &rim_stops)?, glass::RIM_WIDTH * s, &self.round);
-                    rt.PopLayer();
-                    drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
+                match self.glass_style {
+                    notch::GlassStyle::Flat => {}
+                    notch::GlassStyle::Raised => {
+                        let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } };
+                        let stops = |list: &[glass::Stop]| -> Vec<D2D1_GRADIENT_STOP> {
+                            list.iter().map(|&(position, white, alpha)| D2D1_GRADIENT_STOP { position, color: grey(white, alpha) }).collect()
+                        };
+                        let (sheen_list, rim_list) = if self.style == notch::Style::Pill {
+                            (&glass::SHEEN, &glass::RIM)
+                        } else {
+                            (&glass::SHEEN_EARS, &glass::RIM_EARS)
+                        };
+                        let sheen_stops = rt.CreateGradientStopCollection(&stops(sheen_list), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                        rt.FillGeometry(&shape, &rt.CreateLinearGradientBrush(&line, None, &sheen_stops)?, None);
+                        let rim_stops = rt.CreateGradientStopCollection(&stops(rim_list), D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                        let params = D2D1_LAYER_PARAMETERS {
+                            contentBounds: rect(l - ear, 0.0, r + ear, nh),
+                            geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
+                            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                            maskTransform: Matrix3x2::identity(),
+                            opacity: 1.0,
+                            opacityBrush: std::mem::ManuallyDrop::new(None),
+                            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+                        };
+                        rt.PushLayer(&params, None);
+                        let rim_shape = if self.style == notch::Style::Pill { shape.clone() } else { self.notch_shape(l, r, nh, nr, ear, false)? };
+                        rt.DrawGeometry(&rim_shape, &rt.CreateLinearGradientBrush(&line, None, &rim_stops)?, glass::RIM_WIDTH * s, &self.round);
+                        rt.PopLayer();
+                        drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
+                    }
+                    notch::GlassStyle::Liquid => {
+                        let is_pill = self.style == notch::Style::Pill;
+                        // Fallback when Desktop Duplication is unavailable: uses the exact bg_alpha already filled above.
+                        if is_pill {
+                            // Subtle top specular gleam (Pill only — never brightens the top screen edge on Ears)
+                            let sheen_a = if light { 0.14 } else { 0.08 };
+                            let coll = rt.CreateGradientStopCollection(
+                                &[
+                                    D2D1_GRADIENT_STOP { position: 0.00, color: color(1.0, 1.0, 1.0, sheen_a) },
+                                    D2D1_GRADIENT_STOP { position: 0.50, color: color(1.0, 1.0, 1.0, sheen_a * 0.22) },
+                                    D2D1_GRADIENT_STOP { position: 1.00, color: color(1.0, 1.0, 1.0, 0.0) },
+                                ],
+                                D2D1_GAMMA_2_2,
+                                D2D1_EXTEND_MODE_CLAMP,
+                            )?;
+                            let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
+                                center: Vector2 { X: cx, Y: -nh * 0.04 },
+                                gradientOriginOffset: Vector2 { X: 0.0, Y: 0.0 },
+                                radiusX: nw * 0.50,
+                                radiusY: (nh * 0.14).max(6.0 * s),
+                            };
+                            let br = rt.CreateRadialGradientBrush(&props, None, &coll)?;
+                            rt.FillGeometry(&shape, &br, None);
+                        }
+
+                        // Thin 1.0px opposite-corner diagonal specular rim (gentle in Dark, crisp with micro-hairline in Light)
+                        let rim_shape = if is_pill { shape.clone() } else { self.notch_shape(l, r, nh, nr, ear, false)? };
+                        if light {
+                            rt.DrawGeometry(&rim_shape, &self.brush(color(0.0, 0.0, 0.0, 0.13))?, 0.75 * s, &self.round);
+                        }
+
+                        let params = D2D1_LAYER_PARAMETERS {
+                            contentBounds: rect(l - ear, 0.0, r + ear, nh),
+                            geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
+                            maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                            maskTransform: Matrix3x2::identity(),
+                            opacity: 1.0,
+                            opacityBrush: std::mem::ManuallyDrop::new(None),
+                            layerOptions: D2D1_LAYER_OPTIONS_NONE,
+                        };
+                        rt.PushLayer(&params, None);
+                        let (rim_line, rim_stops_arr) = if is_pill {
+                            let (hi, mid, lo) = if light { (0.44, 0.10, 0.28) } else { (0.36, 0.07, 0.24) };
+                            (
+                                D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: l, Y: 0.0 }, endPoint: Vector2 { X: r, Y: nh } },
+                                [
+                                    D2D1_GRADIENT_STOP { position: 0.00, color: color(1.0, 1.0, 1.0, hi) },
+                                    D2D1_GRADIENT_STOP { position: 0.36, color: color(1.0, 1.0, 1.0, mid) },
+                                    D2D1_GRADIENT_STOP { position: 0.68, color: color(1.0, 1.0, 1.0, mid) },
+                                    D2D1_GRADIENT_STOP { position: 1.00, color: color(1.0, 1.0, 1.0, lo) },
+                                ],
+                            )
+                        } else {
+                            let (mid, bot) = if light { (0.08, 0.28) } else { (0.06, 0.22) };
+                            (
+                                D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } },
+                                [
+                                    D2D1_GRADIENT_STOP { position: 0.00, color: color(0.0, 0.0, 0.0, 0.0) },
+                                    D2D1_GRADIENT_STOP { position: 0.30, color: color(0.0, 0.0, 0.0, 0.0) },
+                                    D2D1_GRADIENT_STOP { position: 0.62, color: color(1.0, 1.0, 1.0, mid) },
+                                    D2D1_GRADIENT_STOP { position: 1.00, color: color(1.0, 1.0, 1.0, bot) },
+                                ],
+                            )
+                        };
+                        let rim_coll = rt.CreateGradientStopCollection(&rim_stops_arr, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
+                        rt.DrawGeometry(&rim_shape, &rt.CreateLinearGradientBrush(&rim_line, None, &rim_coll)?, glass::RIM_WIDTH * s, &self.round);
+                        rt.PopLayer();
+                        drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
+                    }
                 }
             } else {
                 rt.FillGeometry(&shape, &self.brush(grey(0.0, 1.0))?, None);
@@ -2197,9 +2339,15 @@ impl Renderer {
                 self.grab_frame()?;
             }
             if let Some(surface) = self.surface.as_mut() {
-                surface.sync_glass(&shape, gy, glass_opacity, glass::glass_blur_sigma(self.glass_blur));
+                let sat = if self.glass_style == notch::GlassStyle::Liquid { glass::LIQUID_SATURATION } else { 1.0 };
+                surface.sync_glass(&shape, gy, glass_opacity, glass::glass_blur_sigma(self.glass_blur), sat);
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(0, DXGI_PRESENT(0));
+            if liquid_rendered {
+                if let Some(pass) = self.liquid.as_mut() {
+                    pass.note_presented();
+                }
+            }
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
                 self.lose_device()?;
                 return Ok(true);
@@ -2336,7 +2484,7 @@ mod tests {
                 assert!(px[0] <= 12 && px[1] <= 12 && px[2] <= 12, "keeps dark neutral glass base, got {px:?}");
                 let expected_dark = (glass::glass_alpha(false, renderer.glass_tint) * 255.0).round() as i32;
                 assert!((px[3] as i32 - expected_dark).abs() <= 24, "page interior alpha should be ~{expected_dark} plus the lit bottom bounce, got {}", px[3]);
-                renderer.flat_glass = true;
+                renderer.glass_style = notch::GlassStyle::Flat;
                 for _ in 0..3 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
                 }
@@ -2352,7 +2500,7 @@ mod tests {
                 assert!(light_px[0] <= 12 && light_px[1] <= 12 && light_px[2] <= 12, "light mode uses a soft dark veil, never a white wash, got {light_px:?}");
                 assert!((light_px[3] as i32 - expected_light).abs() <= 2 && light_px[3] < flat_a, "light veil (~{expected_light}) is softer than dark ({expected_dark}), got {}", light_px[3]);
                 renderer.theme = notch::Theme::Dark;
-                renderer.flat_glass = false;
+                renderer.glass_style = notch::GlassStyle::Raised;
                 renderer.glass = false;
                 for _ in 0..3 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();

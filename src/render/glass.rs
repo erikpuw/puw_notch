@@ -13,9 +13,10 @@ use windows::UI::Composition::{
 use windows::Win32::Foundation::{E_INVALIDARG, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{D2D1_BORDER_MODE_HARD, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::{
-    CLSID_D2D1GaussianBlur, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
+    CLSID_D2D1GaussianBlur, CLSID_D2D1Saturation, D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED,
     D2D1_GAUSSIANBLUR_PROP_BORDER_MODE, D2D1_GAUSSIANBLUR_PROP_OPTIMIZATION,
-    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, ID2D1Factory, ID2D1Geometry, ID2D1PathGeometry,
+    D2D1_GAUSSIANBLUR_PROP_STANDARD_DEVIATION, D2D1_SATURATION_PROP_SATURATION, ID2D1Factory,
+    ID2D1Geometry, ID2D1PathGeometry,
 };
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain1;
 use windows::Win32::System::WinRT::Composition::{ICompositorDesktopInterop, ICompositorInterop};
@@ -40,6 +41,9 @@ const DARK_GLASS_BOOST: f32 = 0.16;
 
 /// Maximum Gaussian blur sigma at 100% (50% = 10.0, matching the original default).
 const MAX_BLUR: f32 = 20.0;
+
+/// Saturation boost for Liquid Glass so the desktop behind stays clear and luminous.
+pub(super) const LIQUID_SATURATION: f32 = 1.55;
 
 pub(crate) fn glass_alpha(light: bool, tint: u8) -> f32 {
     let t = (tint.min(100) as f32) / 100.0;
@@ -169,6 +173,67 @@ impl IGraphicsEffectD2D1Interop_Impl for GaussianBlurEffect_Impl {
     }
 }
 
+#[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
+struct SaturationEffect {
+    name: RefCell<HSTRING>,
+    saturation: f32,
+    source: IGraphicsEffectSource,
+}
+
+impl IGraphicsEffectSource_Impl for SaturationEffect_Impl {}
+
+impl IGraphicsEffect_Impl for SaturationEffect_Impl {
+    fn Name(&self) -> Result<HSTRING> {
+        Ok(self.name.borrow().clone())
+    }
+    fn SetName(&self, name: &HSTRING) -> Result<()> {
+        *self.name.borrow_mut() = name.clone();
+        Ok(())
+    }
+}
+
+impl IGraphicsEffectD2D1Interop_Impl for SaturationEffect_Impl {
+    fn GetEffectId(&self) -> Result<windows::core::GUID> {
+        Ok(CLSID_D2D1Saturation)
+    }
+
+    fn GetNamedPropertyMapping(
+        &self,
+        _name: &PCWSTR,
+        _index: *mut u32,
+        mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING,
+    ) -> Result<()> {
+        if !mapping.is_null() {
+            unsafe { *mapping = GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT };
+        }
+        Err(E_INVALIDARG.into())
+    }
+
+    fn GetPropertyCount(&self) -> Result<u32> {
+        Ok(1)
+    }
+
+    fn GetProperty(&self, index: u32) -> Result<IPropertyValue> {
+        if index == D2D1_SATURATION_PROP_SATURATION.0 as u32 {
+            PropertyValue::CreateSingle(self.saturation)?.cast()
+        } else {
+            Err(E_INVALIDARG.into())
+        }
+    }
+
+    fn GetSource(&self, index: u32) -> Result<IGraphicsEffectSource> {
+        if index == 0 {
+            Ok(self.source.clone())
+        } else {
+            Err(E_INVALIDARG.into())
+        }
+    }
+
+    fn GetSourceCount(&self) -> Result<u32> {
+        Ok(1)
+    }
+}
+
 #[implement(IGeometrySource2D, IGeometrySource2DInterop)]
 struct PathSource(ID2D1PathGeometry);
 
@@ -191,6 +256,7 @@ pub(super) struct GlassSurface {
     backdrop: SpriteVisual,
     content: SpriteVisual,
     blur_sigma: f32,
+    saturation: f32,
     active: bool,
 }
 
@@ -209,10 +275,11 @@ impl GlassSurface {
         root.SetOffset(Vector3 { X: -(shift as f32), Y: 0.0, Z: 0.0 })?;
 
         let blur_sigma = glass_blur_sigma(DEFAULT_GLASS_BLUR);
+        let saturation = 1.0;
         let backdrop = compositor.CreateSpriteVisual()?;
         backdrop.SetSize(size)?;
         backdrop.SetOpacity(0.0)?;
-        let brush = Self::make_backdrop_brush(&compositor, blur_sigma)?;
+        let brush = Self::make_backdrop_brush(&compositor, blur_sigma, saturation)?;
         backdrop.SetBrush(&brush)?;
 
         let content = compositor.CreateSpriteVisual()?;
@@ -226,7 +293,7 @@ impl GlassSurface {
         children.InsertAtTop(&content)?;
         target.SetRoot(&root)?;
 
-        Ok(Self { compositor, _target: target, root, backdrop, content, blur_sigma, active: false })
+        Ok(Self { compositor, _target: target, root, backdrop, content, blur_sigma, saturation, active: false })
     }
 
     fn clip_for(&self, shape: &ID2D1PathGeometry, gy: f32) -> Result<CompositionGeometricClip> {
@@ -238,30 +305,45 @@ impl GlassSurface {
         Ok(clip)
     }
 
-    fn make_backdrop_brush(compositor: &Compositor, blur_sigma: f32) -> Result<CompositionEffectBrush> {
+    fn make_backdrop_brush(compositor: &Compositor, blur_sigma: f32, saturation: f32) -> Result<CompositionEffectBrush> {
         let backdrop_param: IGraphicsEffectSource =
             CompositionEffectSourceParameter::Create(&HSTRING::from("Backdrop"))?.cast()?;
-        let blur: IGraphicsEffect = GaussianBlurEffect {
+        let blur_src: IGraphicsEffectSource = GaussianBlurEffect {
             name: RefCell::new(HSTRING::from("Blur")),
             blur: blur_sigma.max(0.0),
             source: backdrop_param,
         }
         .into();
-        let factory = compositor.CreateEffectFactory(&blur)?;
+        let effect: IGraphicsEffect = if saturation > 1.01 {
+            SaturationEffect {
+                name: RefCell::new(HSTRING::from("Sat")),
+                saturation,
+                source: blur_src.clone(),
+            }
+            .into()
+        } else {
+            blur_src.cast()?
+        };
+        let factory = compositor.CreateEffectFactory(&effect).or_else(|e| {
+            crate::system::log(&format!("glass saturation effect fallback: {e}"));
+            compositor.CreateEffectFactory(&blur_src.cast::<IGraphicsEffect>()?)
+        })?;
         let brush = factory.CreateBrush()?;
         let backdrop = compositor.CreateBackdropBrush()?;
         brush.SetSourceParameter(&HSTRING::from("Backdrop"), &backdrop)?;
         Ok(brush)
     }
 
-    pub(super) fn set_blur(&mut self, blur_sigma: f32) -> Result<()> {
+    pub(super) fn set_params(&mut self, blur_sigma: f32, saturation: f32) -> Result<()> {
         let sigma = blur_sigma.clamp(0.0, MAX_BLUR);
-        if (self.blur_sigma - sigma).abs() <= 0.05 {
+        let sat = saturation.clamp(1.0, 2.0);
+        if (self.blur_sigma - sigma).abs() <= 0.05 && (self.saturation - sat).abs() <= 0.02 {
             return Ok(());
         }
-        let brush = Self::make_backdrop_brush(&self.compositor, sigma)?;
+        let brush = Self::make_backdrop_brush(&self.compositor, sigma, sat)?;
         self.backdrop.SetBrush(&brush)?;
         self.blur_sigma = sigma;
+        self.saturation = sat;
         Ok(())
     }
     pub(super) fn resize(&self, w: i32, h: i32) -> Result<()> {

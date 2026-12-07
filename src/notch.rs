@@ -90,6 +90,33 @@ impl Theme {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum GlassStyle {
+    #[default]
+    Raised,
+    Flat,
+    Liquid,
+}
+
+impl GlassStyle {
+    pub fn tag(self) -> &'static str {
+        match self {
+            GlassStyle::Raised => "raised",
+            GlassStyle::Flat => "flat",
+            GlassStyle::Liquid => "liquid",
+        }
+    }
+
+    pub fn from_tag(tag: &str) -> Option<GlassStyle> {
+        match tag {
+            "raised" => Some(GlassStyle::Raised),
+            "flat" => Some(GlassStyle::Flat),
+            "liquid" => Some(GlassStyle::Liquid),
+            _ => None,
+        }
+    }
+}
+
 const PILL_GAP: f32 = 6.0;
 
 impl Style {

@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::i18n::{english, tr};
 use crate::hooks::Hook;
-use crate::notch::{Style, Theme};
+use crate::notch::{GlassStyle, Style, Theme};
 use crate::render::{Page, Renderer, SettingsView, PAGES};
 
 pub const CLASS: PCWSTR = w!("PuwNotchSettings");
@@ -124,7 +124,7 @@ pub enum Action {
     Minimal,
     Robot,
     Glass,
-    GlassFlat(bool),
+    GlassStyle(GlassStyle),
     Theme(Theme),
     GlassTint(u8),
     GlassBlur(u8),
@@ -152,7 +152,7 @@ pub struct Model {
     pub minimal: bool,
     pub robot: bool,
     pub glass: bool,
-    pub flat_glass: bool,
+    pub glass_style: GlassStyle,
     pub theme: Theme,
     pub glass_tint: u8,
     pub glass_blur: u8,
@@ -171,14 +171,14 @@ pub struct Model {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Thumb {
     pub pill: bool,
-    pub rim: bool,
+    pub glass_style: GlassStyle,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Heading { text: &'static str, aside: Option<String> },
-    Stage { pill: bool, raised: bool, glass: bool, veil: f32 },
-    Option { title: &'static str, note: &'static str, thumb: Thumb, on: bool, action: Action },
+    Stage { pill: bool, glass_style: GlassStyle, glass: bool, veil: f32 },
+    Option { title: &'static str, note: &'static str, thumb: Thumb, cols: usize, on: bool, action: Action },
     Tile { label: &'static str, glyph: &'static str, on: bool, action: Action },
     Hero { title: &'static str, value: String, note: String, go: Section },
     Stat { title: &'static str, value: String, go: Section },
@@ -249,10 +249,13 @@ fn style_name(style: Style) -> &'static str {
 }
 
 fn glass_note(m: &Model) -> String {
-    match (m.glass, m.flat_glass) {
-        (false, _) => tr("Kính tắt", "Glass off").into(),
-        (true, true) => tr("Kính phẳng, đang bật", "Flat glass, on").into(),
-        (true, false) => tr("Kính nổi, đang bật", "Raised glass, on").into(),
+    if !m.glass {
+        return tr("Kính tắt", "Glass off").into();
+    }
+    match m.glass_style {
+        GlassStyle::Raised => tr("Kính nổi, đang bật", "Raised glass, on").into(),
+        GlassStyle::Flat => tr("Kính phẳng, đang bật", "Flat glass, on").into(),
+        GlassStyle::Liquid => tr("Liquid Glass, đang bật", "Liquid Glass, on").into(),
     }
 }
 
@@ -282,15 +285,23 @@ fn home(m: &Model) -> Vec<Item> {
 }
 
 fn look(m: &Model) -> Vec<Item> {
-    let option = |title, note, pill: bool, rim: bool, on: bool, action| Item::Option { title, note, thumb: Thumb { pill, rim }, on, action };
+    let option = |title, note, pill: bool, glass_style: GlassStyle, cols: usize, on: bool, action| Item::Option {
+        title,
+        note,
+        thumb: Thumb { pill, glass_style },
+        cols,
+        on,
+        action,
+    };
     let mut items = vec![
-        Item::Stage { pill: m.style == Style::Pill, raised: !m.flat_glass, glass: m.glass, veil: m.glass_alpha },
+        Item::Stage { pill: m.style == Style::Pill, glass_style: m.glass_style, glass: m.glass, veil: m.glass_alpha },
         Item::Heading { text: tr("Kiểu notch", "Notch style"), aside: None },
-        option(style_name(Style::Ears), tr("Dính mép trên màn hình", "Flush with the top edge"), false, true, m.style == Style::Ears, Action::NotchStyle(Style::Ears)),
-        option(style_name(Style::Pill), tr("Nổi cách mép trên", "Floats below the top edge"), true, true, m.style == Style::Pill, Action::NotchStyle(Style::Pill)),
+        option(style_name(Style::Ears), tr("Dính mép trên màn hình", "Flush with the top edge"), false, GlassStyle::Raised, 2, m.style == Style::Ears, Action::NotchStyle(Style::Ears)),
+        option(style_name(Style::Pill), tr("Nổi cách mép trên", "Floats below the top edge"), true, GlassStyle::Raised, 2, m.style == Style::Pill, Action::NotchStyle(Style::Pill)),
         Item::Heading { text: tr("Kiểu kính", "Glass style"), aside: None },
-        option(tr("Kính nổi", "Raised"), tr("Viền và ánh sáng ở mép", "A rim and edge light"), m.style == Style::Pill, true, !m.flat_glass, Action::GlassFlat(false)),
-        option(tr("Kính phẳng", "Flat"), tr("Không viền, chỉ có nền mờ", "No rim, just the blurred backdrop"), m.style == Style::Pill, false, m.flat_glass, Action::GlassFlat(true)),
+        option(tr("Kính nổi", "Raised"), tr("Viền và ánh sáng ở mép", "Rim and edge light"), m.style == Style::Pill, GlassStyle::Raised, 3, m.glass_style == GlassStyle::Raised, Action::GlassStyle(GlassStyle::Raised)),
+        option(tr("Kính phẳng", "Flat"), tr("Không viền, chỉ nền mờ", "No rim, blurred only"), m.style == Style::Pill, GlassStyle::Flat, 3, m.glass_style == GlassStyle::Flat, Action::GlassStyle(GlassStyle::Flat)),
+        option(tr("Liquid Glass", "Liquid Glass"), tr("Thấu kính viền mỏng", "Thin prism lens glass"), m.style == Style::Pill, GlassStyle::Liquid, 3, m.glass_style == GlassStyle::Liquid, Action::GlassStyle(GlassStyle::Liquid)),
         Item::Heading { text: tr("Màu kính", "Glass tone"), aside: None },
         Item::Choice {
             label: tr("Chế độ màu", "Color mode"),
@@ -398,7 +409,10 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
         let h = height(&item);
         let rect = match &item {
             Item::Option { .. } | Item::Tile { .. } => {
-                let (k, cols) = if matches!(item, Item::Option { .. }) { (1, 2) } else { (2, 3) };
+                let (k, cols) = match &item {
+                    Item::Option { cols, .. } => (if *cols == 3 { 4 } else { 1 }, *cols),
+                    _ => (2, 3),
+                };
                 if k != kind {
                     (kind, count, start) = (k, 0, y);
                 }
@@ -667,7 +681,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, flat_glass: false, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
     }
 
     #[test]
@@ -692,8 +706,10 @@ mod tests {
         assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0, 0.0), Some(Action::Glass));
         let scroll = 60.0;
         assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0 - scroll, scroll), Some(Action::Glass), "the click is measured after the scroll offset");
-        let card = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassFlat(true), .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, card.rect.x + 8.0, card.rect.y + 8.0, 0.0), Some(Action::GlassFlat(true)));
+        let card = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassStyle(GlassStyle::Flat), .. })).unwrap();
+        assert_eq!(hit_at(Section::Look, &m, card.rect.x + 8.0, card.rect.y + 8.0, 0.0), Some(Action::GlassStyle(GlassStyle::Flat)));
+        let liquid = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassStyle(GlassStyle::Liquid), .. })).unwrap();
+        assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0), Some(Action::GlassStyle(GlassStyle::Liquid)));
         let language = place(section_items(Section::System, &m));
         let seg = language.iter().find_map(|p| matches!(&p.item, Item::Choice { .. }).then(|| p.targets[1])).unwrap();
         assert_eq!(seg.1, Action::English(true));
@@ -747,11 +763,14 @@ mod tests {
         let mut m = model();
         m.style = Style::Pill;
         let items = section_items(Section::Look, &m);
-        assert!(matches!(&items[0], Item::Stage { pill: true, raised: true, glass: true, .. }));
+        assert!(matches!(&items[0], Item::Stage { pill: true, glass_style: GlassStyle::Raised, glass: true, .. }));
         let thumbs: Vec<Thumb> = items.iter().filter_map(|i| match i { Item::Option { thumb, .. } => Some(*thumb), _ => None }).collect();
-        assert_eq!(thumbs.len(), 4);
+        assert_eq!(thumbs.len(), 5);
         assert!(!thumbs[0].pill && thumbs[1].pill, "the notch cards show both shapes");
-        assert!(thumbs[2].pill && thumbs[3].pill && thumbs[2].rim && !thumbs[3].rim, "the glass cards use the current shape, raised with a rim and flat without");
+        assert!(thumbs[2].pill && thumbs[3].pill && thumbs[4].pill);
+        assert_eq!(thumbs[2].glass_style, GlassStyle::Raised);
+        assert_eq!(thumbs[3].glass_style, GlassStyle::Flat);
+        assert_eq!(thumbs[4].glass_style, GlassStyle::Liquid);
     }
 
     #[test]
