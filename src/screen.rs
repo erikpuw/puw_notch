@@ -47,7 +47,7 @@ pub fn watch(hwnd: HWND) {
         }
     });
     let _ = SHELL_THREAD.set(shell.thread().clone());
-    for event in [0x0003, 0x000B, 0x0016, 0x0017] {
+    for event in [0x0003, 0x000B] {
         unsafe { SetWinEventHook(event, event, None, Some(on_event), 0, 0, 2) };
     }
     for event in [EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW] {

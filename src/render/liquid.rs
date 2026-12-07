@@ -24,7 +24,6 @@ use windows::Win32::Graphics::Dxgi::{
 
 const HLSL_SRC: &str = r#"
 Texture2D bgTex : register(t0);
-Texture2D prevTex : register(t1);
 SamplerState bgSamp : register(s0);
 
 cbuffer Params : register(b0) {
@@ -40,9 +39,8 @@ cbuffer Params : register(b0) {
     float is_light;
     float open_amt;
     float2 blur_dir;
-    float fade;
     float reveal;
-    float2 pad_;
+    float3 pad_;
 };
 
 struct VSOut {
@@ -70,12 +68,6 @@ float4 ps_blur(VSOut inp) : SV_TARGET {
         acc += bgTex.SampleLevel(bgSamp, clamp(inp.uv - d, 0.001, 0.999), 0).rgb * W[i];
     }
     return float4(acc, 1.0);
-}
-
-float4 ps_mix(VSOut inp) : SV_TARGET {
-    float3 a = prevTex.SampleLevel(bgSamp, inp.uv, 0).rgb;
-    float3 b = bgTex.SampleLevel(bgSamp, inp.uv, 0).rgb;
-    return float4(lerp(a, b, fade), 1.0);
 }
 
 float sdNotch(float2 lp) {
@@ -213,14 +205,26 @@ struct ShaderParams {
     is_light: f32,
     open_amt: f32,
     blur_dir: [f32; 2],
-    fade: f32,
     reveal: f32,
-    pad: [f32; 2],
+    pad: [f32; 3],
 }
 
-const BACKDROP_FADE: Duration = Duration::from_millis(160);
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
-const WINDOW_CHANGE_SETTLE: Duration = Duration::from_millis(400);
+const UNDER_NOTCH_REFRESH: Duration = Duration::from_millis(500);
+
+fn frame_dirty_rects<'a>(dup: &IDXGIOutputDuplication, info: &DXGI_OUTDUPL_FRAME_INFO, buf: &'a mut Vec<RECT>) -> Option<&'a [RECT]> {
+    if info.TotalMetadataBufferSize == 0 {
+        return None;
+    }
+    let max_rects = (info.TotalMetadataBufferSize as usize / std::mem::size_of::<RECT>()).max(1);
+    if buf.len() < max_rects {
+        buf.resize(max_rects, RECT::default());
+    }
+    let mut req_bytes = 0u32;
+    unsafe { dup.GetFrameDirtyRects((buf.len() * std::mem::size_of::<RECT>()) as u32, buf.as_mut_ptr(), &mut req_bytes) }.ok()?;
+    let count = req_bytes as usize / std::mem::size_of::<RECT>();
+    Some(&buf[..count])
+}
 
 fn eased_progress(start: Option<Instant>, span: Duration) -> f32 {
     let t = start.map_or(1.0, |at| (at.elapsed().as_secs_f32() / span.as_secs_f32()).min(1.0));
@@ -230,6 +234,7 @@ fn eased_progress(start: Option<Instant>, span: Duration) -> f32 {
 #[derive(Clone, Copy)]
 pub(super) struct LiquidParams {
     pub hwnd: HWND,
+    pub own_window: (i32, i32, i32, i32),
     pub screen_x: i32,
     pub screen_y: i32,
     pub canvas_w: i32,
@@ -262,7 +267,7 @@ struct OutputDup {
 }
 
 struct BlurTarget {
-    tex: ID3D11Texture2D,
+    _tex: ID3D11Texture2D,
     rtv: ID3D11RenderTargetView,
     srv: ID3D11ShaderResourceView,
 }
@@ -270,7 +275,6 @@ struct BlurTarget {
 pub(super) struct LiquidPass {
     vs: ID3D11VertexShader,
     ps_blur: ID3D11PixelShader,
-    ps_mix: ID3D11PixelShader,
     ps: ID3D11PixelShader,
     cbuf: ID3D11Buffer,
     sampler: ID3D11SamplerState,
@@ -279,9 +283,6 @@ pub(super) struct LiquidPass {
     bg_tex: Option<ID3D11Texture2D>,
     bg_srv: Option<ID3D11ShaderResourceView>,
     bg_size: (u32, u32),
-    prev: Option<BlurTarget>,
-    mixed: Option<BlurTarget>,
-    fade_start: Option<Instant>,
     reveal_start: Option<Instant>,
     blur_a: Option<BlurTarget>,
     blur_b: Option<BlurTarget>,
@@ -291,9 +292,8 @@ pub(super) struct LiquidPass {
     has_frame: bool,
     last_rect: (i32, i32, i32, i32),
     excluded_since: Option<Instant>,
-    echo_until: Instant,
+    last_copy: Instant,
     retry_after: Option<Instant>,
-    recapture_at: Option<Instant>,
 }
 
 fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
@@ -352,7 +352,7 @@ fn make_blur_target(d3d: &ID3D11Device, w: u32, h: u32) -> Result<BlurTarget> {
         let mut srv = None;
         d3d.CreateShaderResourceView(&tex, None, Some(&mut srv))?;
         let srv = srv.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-        Ok(BlurTarget { tex, rtv, srv })
+        Ok(BlurTarget { _tex: tex, rtv, srv })
     }
 }
 
@@ -364,7 +364,6 @@ impl LiquidPass {
     pub(super) fn new(d3d: &ID3D11Device) -> Result<Self> {
         let vs_blob = compile_shader("vs_main", "vs_4_0")?;
         let blur_blob = compile_shader("ps_blur", "ps_4_0")?;
-        let mix_blob = compile_shader("ps_mix", "ps_4_0")?;
         let ps_blob = compile_shader("ps_main", "ps_4_0")?;
         unsafe {
             let blob_bytes = |b: &ID3DBlob| {
@@ -377,10 +376,6 @@ impl LiquidPass {
             let mut ps_blur = None;
             d3d.CreatePixelShader(blob_bytes(&blur_blob), None, Some(&mut ps_blur))?;
             let ps_blur = ps_blur.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-
-            let mut ps_mix = None;
-            d3d.CreatePixelShader(blob_bytes(&mix_blob), None, Some(&mut ps_mix))?;
-            let ps_mix = ps_mix.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
 
             let mut ps = None;
             d3d.CreatePixelShader(blob_bytes(&ps_blob), None, Some(&mut ps))?;
@@ -433,7 +428,6 @@ impl LiquidPass {
             Ok(Self {
                 vs,
                 ps_blur,
-                ps_mix,
                 ps,
                 cbuf,
                 sampler,
@@ -442,9 +436,6 @@ impl LiquidPass {
                 bg_tex: None,
                 bg_srv: None,
                 bg_size: (0, 0),
-                prev: None,
-                mixed: None,
-                fade_start: None,
                 reveal_start: None,
                 blur_a: None,
                 blur_b: None,
@@ -454,16 +445,10 @@ impl LiquidPass {
                 has_frame: false,
                 last_rect: (0, 0, 0, 0),
                 excluded_since: None,
-                echo_until: Instant::now(),
+                last_copy: Instant::now(),
                 retry_after: None,
-                recapture_at: None,
             })
         }
-    }
-
-    /// Call after `swap.Present()`: desktop frames that arrive right after are our own drawing, not a backdrop change.
-    pub(super) fn note_presented(&mut self) {
-        self.echo_until = Instant::now() + Duration::from_millis(80);
     }
 
     fn ensure_textures(&mut self, d3d: &ID3D11Device, w: u32, h: u32) -> Result<()> {
@@ -491,9 +476,6 @@ impl LiquidPass {
                 self.bg_size = (w, h);
                 self.has_frame = false;
             }
-            self.prev = Some(make_blur_target(d3d, w, h)?);
-            self.mixed = Some(make_blur_target(d3d, w, h)?);
-            self.fade_start = None;
         }
         let bw = (w / 2).max(1);
         let bh = (h / 2).max(1);
@@ -586,24 +568,9 @@ impl LiquidPass {
         true
     }
 
-    /// Saves the backdrop on screen right now (mid-fade blend included) as the starting image of the next fade.
-    fn keep_shown_backdrop(d3d: &ID3D11Device, bg_tex: &ID3D11Texture2D, prev: Option<&BlurTarget>, mid_fade: Option<&BlurTarget>) {
-        let (Some(prev), Ok(ctx)) = (prev, unsafe { d3d.GetImmediateContext() }) else {
-            return;
-        };
-        let source: &ID3D11Texture2D = mid_fade.map_or(bg_tex, |m| &m.tex);
-        unsafe { ctx.CopyResource(&prev.tex, source) };
-    }
-
-    /// Another window was minimized, restored, focused or moved: our own redraws may have hidden that change
-    /// from dirty-rect tracking, so take a fresh backdrop once the window animation has settled.
-    pub(super) fn recapture_soon(&mut self) {
-        self.recapture_at = Some(Instant::now() + WINDOW_CHANGE_SETTLE);
-    }
-
-    /// True while a new backdrop is fading in or the glass is still appearing, so frames must keep coming.
+    /// True while the glass is still appearing, so frames must keep coming.
     pub(super) fn transitioning(&self) -> bool {
-        eased_progress(self.fade_start, BACKDROP_FADE) < 1.0 || eased_progress(self.reveal_start, GLASS_REVEAL) < 1.0
+        eased_progress(self.reveal_start, GLASS_REVEAL) < 1.0
     }
 
     fn set_affinity(&mut self, hwnd: HWND, excluded: bool) {
@@ -620,53 +587,14 @@ impl LiquidPass {
         }
     }
 
-    /// True when a fresh desktop frame changed pixels under the notch that were not caused by our own drawing.
-    fn backdrop_changed(&mut self, ox: i32, oy: i32, w: i32, h: i32) -> bool {
-        let Some(out) = &self.dup else {
-            return false;
-        };
-        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-        let mut res: Option<IDXGIResource> = None;
-        match unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) } {
-            Ok(()) => {
-                let mut touches = info.LastPresentTime != 0 && Instant::now() >= self.echo_until;
-                if touches && info.TotalMetadataBufferSize > 0 {
-                    let max_rects = (info.TotalMetadataBufferSize as usize / std::mem::size_of::<RECT>()).max(1);
-                    if self.dirty_buf.len() < max_rects {
-                        self.dirty_buf.resize(max_rects, RECT::default());
-                    }
-                    let mut req_bytes = 0u32;
-                    let ok = unsafe {
-                        out.dup.GetFrameDirtyRects(
-                            (self.dirty_buf.len() * std::mem::size_of::<RECT>()) as u32,
-                            self.dirty_buf.as_mut_ptr(),
-                            &mut req_bytes,
-                        )
-                    };
-                    let count = if ok.is_ok() { (req_bytes as usize) / std::mem::size_of::<RECT>() } else { 0 };
-                    if count > 0 {
-                        touches = self.dirty_buf[..count].iter().any(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
-                    }
-                }
-                unsafe { let _ = out.dup.ReleaseFrame(); }
-                touches
-            }
-            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => false,
-            Err(e) => {
-                let wait = if e.code() == DXGI_ERROR_ACCESS_LOST { 500 } else { 1500 };
-                self.dup = None;
-                self.retry_after = Some(Instant::now() + Duration::from_millis(wait));
-                false
-            }
-        }
-    }
-
-    /// Lets the window stay visible to screenshot tools at all times. It is hidden from capture only for the
-    /// few frames needed to grab a clean backdrop (the notch itself never feeds back into its own glass).
+    /// The window stays hidden from capture while Liquid Glass is on, so every desktop frame is a clean backdrop.
+    /// A frame counts when it changed pixels under the canvas outside our own window (our redraws never loop back);
+    /// changes hidden entirely under the notch are picked up at most every `UNDER_NOTCH_REFRESH`.
     pub(super) fn capture_region(
         &mut self,
         d3d: &ID3D11Device,
         hwnd: HWND,
+        own: (i32, i32, i32, i32),
         screen_x: i32,
         screen_y: i32,
         w: i32,
@@ -680,59 +608,69 @@ impl LiquidPass {
             self.restore_affinity(hwnd);
             return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
         }
+        if self.excluded_since.is_none() {
+            self.set_affinity(hwnd, true);
+        }
         let Some(rect) = self.dup.as_ref().map(|d| d.rect) else {
             return cached;
         };
         let (ox, oy) = (screen_x - rect.0, screen_y - rect.1);
-
-        let Some(since) = self.excluded_since else {
-            let moved = (screen_x, screen_y, w, h) != self.last_rect;
-            let due = self.recapture_at.is_some_and(|at| Instant::now() >= at);
-            if !self.has_frame || moved || due || self.backdrop_changed(ox, oy, w, h) {
-                self.recapture_at = None;
-                self.set_affinity(hwnd, true);
-            }
-            return cached;
-        };
-
-        // The window is hidden from capture: give DWM a couple of frames, then take the newest backdrop frame.
-        if since.elapsed() < Duration::from_millis(45) {
-            return cached;
-        }
-        let mut got = false;
-        let fading = eased_progress(self.fade_start, BACKDROP_FADE) < 1.0;
+        let own = (own.0 - rect.0, own.1 - rect.1, own.0 - rect.0 + own.2, own.1 - rect.1 + own.3);
+        let moved = (screen_x, screen_y, w, h) != self.last_rect;
+        let mut wanted = !self.has_frame || moved;
+        let mut under_notch = false;
+        let mut copied = false;
+        let mut lost = None;
+        let mut dirty = std::mem::take(&mut self.dirty_buf);
         if let (Some(out), Some(bg_tex)) = (&self.dup, &self.bg_tex) {
             loop {
                 let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
                 let mut res: Option<IDXGIResource> = None;
-                if unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) }.is_err() {
+                if let Err(e) = unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) } {
+                    if e.code() != DXGI_ERROR_WAIT_TIMEOUT {
+                        lost = Some(e.code() == DXGI_ERROR_ACCESS_LOST);
+                    }
                     break;
                 }
-                if let Some(r) = &res {
-                    if !got && self.has_frame {
-                        Self::keep_shown_backdrop(d3d, bg_tex, self.prev.as_ref(), self.mixed.as_ref().filter(|_| fading));
+                if info.LastPresentTime != 0 {
+                    match frame_dirty_rects(&out.dup, &info, &mut dirty) {
+                        Some(rects) => {
+                            let near = rects.iter().filter(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
+                            for rc in near {
+                                if rc.left >= own.0 && rc.top >= own.1 && rc.right <= own.2 && rc.bottom <= own.3 {
+                                    under_notch = true;
+                                } else {
+                                    wanted = true;
+                                }
+                            }
+                        }
+                        None => wanted = true,
                     }
-                    got |= Self::copy_region(d3d, r, bg_tex, ox, oy, w, h);
+                }
+                let slow_lane = under_notch && self.last_copy.elapsed() >= UNDER_NOTCH_REFRESH;
+                if wanted || slow_lane {
+                    if let Some(r) = &res {
+                        copied |= Self::copy_region(d3d, r, bg_tex, ox, oy, w, h);
+                    }
                 }
                 unsafe { let _ = out.dup.ReleaseFrame(); }
             }
         }
-        if !got && since.elapsed() < Duration::from_millis(250) {
+        self.dirty_buf = dirty;
+        if let Some(access_lost) = lost {
+            self.dup = None;
+            self.retry_after = Some(Instant::now() + Duration::from_millis(if access_lost { 500 } else { 1500 }));
+        }
+        if !copied {
             return cached;
         }
-        self.set_affinity(hwnd, false);
-        self.echo_until = Instant::now() + Duration::from_millis(160);
-        if got {
-            if self.has_frame {
-                self.fade_start = Some(Instant::now());
-            } else {
-                self.reveal_start = Some(Instant::now());
-            }
-            self.has_frame = true;
-            self.last_rect = (screen_x, screen_y, w, h);
-            return CaptureStatus::Updated;
+        self.last_copy = Instant::now();
+        if !self.has_frame {
+            self.reveal_start = Some(Instant::now());
         }
-        cached
+        self.has_frame = true;
+        self.last_rect = (screen_x, screen_y, w, h);
+        if wanted { CaptureStatus::Updated } else { CaptureStatus::Reused }
     }
 
     fn upload_params(&self, ctx: &ID3D11DeviceContext, params: &ShaderParams) -> Result<()> {
@@ -751,7 +689,7 @@ impl LiquidPass {
         swap: &IDXGISwapChain1,
         p: LiquidParams,
     ) -> Result<Option<f32>> {
-        let status = self.capture_region(d3d, p.hwnd, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h);
+        let status = self.capture_region(d3d, p.hwnd, p.own_window, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h);
         if status == CaptureStatus::Unavailable {
             return Ok(None);
         }
@@ -759,10 +697,6 @@ impl LiquidPass {
             return Ok(None);
         };
         let reveal = if self.has_frame { eased_progress(self.reveal_start, GLASS_REVEAL) } else { 0.0 };
-        let fade = eased_progress(self.fade_start, BACKDROP_FADE);
-        if fade >= 1.0 {
-            self.fade_start = None;
-        }
         unsafe {
             let ctx: ID3D11DeviceContext = d3d.GetImmediateContext()?;
             let back: ID3D11Texture2D = swap.GetBuffer(0)?;
@@ -783,9 +717,8 @@ impl LiquidPass {
                 is_light: if p.is_light { 1.0 } else { 0.0 },
                 open_amt: p.open,
                 blur_dir: [0.0, 0.0],
-                fade,
                 reveal,
-                pad: [0.0, 0.0],
+                pad: [0.0, 0.0, 0.0],
             };
 
             ctx.RSSetState(&self.raster);
@@ -796,20 +729,6 @@ impl LiquidPass {
             ctx.PSSetConstantBuffers(0, Some(&[Some(self.cbuf.clone())]));
             ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
 
-            let backdrop = match (&self.prev, &self.mixed) {
-                (Some(prev), Some(mixed)) if self.fade_start.is_some() => {
-                    ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: p.canvas_w as f32, Height: p.canvas_h as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
-                    ctx.PSSetShader(&self.ps_mix, None);
-                    self.upload_params(&ctx, &params)?;
-                    ctx.PSSetShaderResources(0, Some(&[None, None]));
-                    ctx.OMSetRenderTargets(Some(&[Some(mixed.rtv.clone())]), None);
-                    ctx.PSSetShaderResources(0, Some(&[Some(bg_srv.clone()), Some(prev.srv.clone())]));
-                    ctx.Draw(3, 0);
-                    ctx.PSSetShaderResources(0, Some(&[None, None]));
-                    mixed.srv.clone()
-                }
-                _ => bg_srv,
-            };
 
             // Separable half-res Gaussian blur passes driven 1:1 by blur_sigma (0 = skipped, sharp glass)
             let final_srv = if p.blur_sigma >= 0.25 {
@@ -833,7 +752,7 @@ impl LiquidPass {
                     let dy = radius_scale / bh as f32;
 
                     for pass_i in 0..passes {
-                        let src = if pass_i == 0 { &backdrop } else { &bb.srv };
+                        let src = if pass_i == 0 { &bg_srv } else { &bb.srv };
                         params.blur_dir = [dx, 0.0];
                         self.upload_params(&ctx, &params)?;
                         ctx.PSSetShaderResources(0, Some(&[None]));
@@ -850,10 +769,10 @@ impl LiquidPass {
                     }
                     &bb.srv
                 } else {
-                    &backdrop
+                    &bg_srv
                 }
             } else {
-                &backdrop
+                &bg_srv
             };
 
             // Final refraction composite pass (only 1..3 texture fetches per pixel!)
@@ -890,12 +809,10 @@ mod tests {
     fn liquid_hlsl_shaders_compile_cleanly() {
         let vs = compile_shader("vs_main", "vs_4_0").expect("vs_main should compile");
         let blur = compile_shader("ps_blur", "ps_4_0").expect("ps_blur should compile");
-        let mix = compile_shader("ps_mix", "ps_4_0").expect("ps_mix should compile");
         let ps = compile_shader("ps_main", "ps_4_0").expect("ps_main should compile");
         unsafe {
             assert!(vs.GetBufferSize() > 0);
             assert!(blur.GetBufferSize() > 0);
-            assert!(mix.GetBufferSize() > 0);
             assert!(ps.GetBufferSize() > 0);
         }
     }
@@ -907,7 +824,7 @@ mod tests {
 
     #[test]
     fn transitions_ease_from_zero_to_one() {
-        assert_eq!(eased_progress(None, BACKDROP_FADE), 1.0);
+        assert_eq!(eased_progress(None, GLASS_REVEAL), 1.0);
         let fresh = eased_progress(Some(Instant::now()), GLASS_REVEAL);
         assert!(fresh < 0.05, "a transition that just started shows almost nothing: {fresh}");
         let done = eased_progress(Some(Instant::now() - GLASS_REVEAL * 2), GLASS_REVEAL);

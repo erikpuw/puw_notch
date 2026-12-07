@@ -1298,14 +1298,8 @@ impl Renderer {
         let (Some(pass), Some(hwnd)) = (self.liquid.as_mut(), self.surface.as_ref().map(|s| s.hwnd)) else {
             return false;
         };
-        let updated = pass.capture_region(&self.d3d, hwnd, x, y, w, h) == liquid::CaptureStatus::Updated;
+        let updated = pass.capture_region(&self.d3d, hwnd, self.placed, x, y, w, h) == liquid::CaptureStatus::Updated;
         updated || pass.transitioning()
-    }
-
-    pub fn recapture_liquid_backdrop(&mut self) {
-        if let Some(pass) = self.liquid.as_mut() {
-            pass.recapture_soon();
-        }
     }
 
     pub fn set_moving(&mut self, moving: bool) {
@@ -2045,6 +2039,7 @@ impl Renderer {
                 let shader_rad = if is_pill { (nr * 1.1).min(nh / 2.0).min(nw / 2.0).max(0.0) } else { nr.min(nh - ear).min(nw / 2.0).max(0.0) };
                 let lp = liquid::LiquidParams {
                     hwnd,
+                    own_window: self.placed,
                     screen_x: x,
                     screen_y: y,
                     canvas_w: w,
@@ -2391,11 +2386,6 @@ impl Renderer {
                 surface.sync_glass(&shape, gy, glass_opacity, glass::glass_blur_sigma(self.glass_blur), sat);
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(0, DXGI_PRESENT(0));
-            if liquid_rendered {
-                if let Some(pass) = self.liquid.as_mut() {
-                    pass.note_presented();
-                }
-            }
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
                 self.lose_device()?;
                 return Ok(true);
