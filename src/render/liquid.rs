@@ -22,8 +22,7 @@ use windows::Win32::Graphics::Dxgi::{
 };
 
 const HLSL_SRC: &str = r#"
-Texture2D bgTex  : register(t0); // Pre-blurred background (or sharp when blur == 0)
-Texture2D rawTex : register(t1); // Full-res sharp background for crisp optical rim lensing
+Texture2D bgTex : register(t0);
 SamplerState bgSamp : register(s0);
 
 cbuffer Params : register(b0) {
@@ -100,16 +99,15 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float2 lp = p - notch_origin;
     float sdf = sdNotch(lp);
 
-    // Dual-layer Apple grounding shadow outside the glass (fits cleanly inside window region)
+    // Smooth drop shadow outside the glass when expanded (suppress top-ear shadow on Ears)
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
     if (sdf > 0.75) {
         if (open_amt > 0.001 && sh_top > 0.001) {
-            float sh_tight = sdNotch(lp - float2(0.0, 1.5 * scale));
-            float sh_wide  = sdNotch(lp - float2(0.0, 2.5 * scale));
-            float t1 = saturate(1.0 - max(sh_tight, 0.0) / (4.5 * scale));
-            float t2 = saturate(1.0 - max(sh_wide, 0.0) / (12.0 * scale));
-            float a = (t1 * t1 * 0.10 + t2 * t2 * 0.09) * open_amt * sh_top;
-            if (a > 0.001) {
+            float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
+            float max_sh = 13.0 * scale;
+            if (sh_d < max_sh) {
+                float t = 1.0 - max(sh_d, 0.0) / max_sh;
+                float a = t * t * 0.13 * open_amt * sh_top;
                 return float4(0.0, 0.0, 0.0, a);
             }
         }
@@ -130,76 +128,72 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float glen = length(grad);
     float2 nrm = (glen > 1e-4) ? (grad / glen) : float2(0.0, 1.0);
 
-    // Physical Snell's-law curved glass bezel (thickness scales with slab size, per WWDC25)
+    // Optical curved-lens refraction near the perimeter
     float dist_in = max(-sdf, 0.0);
-    float bezel = clamp(min(notch_size.x, notch_size.y) * 0.22, 12.0 * scale, 26.0 * scale);
-    float u = saturate(1.0 - dist_in / bezel); // 0 in flat center -> 1 at glass edge
+    float bezel = clamp(min(notch_size.x, notch_size.y) * 0.24, 14.0 * scale, 34.0 * scale);
+    float edge_t = 1.0 - saturate(dist_in / bezel);
 
-    // For Ears (flush against top screen edge), fade out top-edge lensing and rim
+    // For Ears (flush against top screen edge), fade out top-edge refraction and rim
     float top_mask = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, 16.0 * scale, lp.y);
 
-    // Snell's Law refraction through curved glass rim (IOR n = 1.48):
-    // Flat inside, bends sharply and smoothly at the curved glass bevel
-    float sin_i = clamp(u * u * 0.92, 0.0, 0.95);
-    float theta_i = asin(sin_i);
-    float theta_t = asin(sin_i / 1.48);
-    float snell_bend = saturate(tan(theta_i - theta_t) * 1.65) * top_mask;
+    // Convex glass refraction profile: pulls outer desktop pixels inward along -normal
+    float bend = pow(edge_t, 2.0) * top_mask;
+    float refract_px = 18.0 * scale;
+    float2 disp_uv = (-nrm * bend * refract_px) / canvas_size;
 
-    float refract_px = (12.0 + 10.0 * open_amt) * scale;
-    float2 disp_uv = (-nrm * snell_bend * refract_px) / canvas_size;
-
-    // Sample pre-blurred core + gentle sharp optical rim (smooth, zero jagged text aliasing)
-    float sharp_rim = pow(u, 3.0) * top_mask * 0.28;
+    // 1 to 3 fast texture fetches from the pre-blurred (or sharp at 0%) background texture
     float3 col;
-    if (snell_bend > 0.008) {
-        float2 uv_r = clamp(inp.uv + disp_uv * 0.92, 0.001, 0.999);
+    if (bend > 0.015) {
+        float2 uv_r = clamp(inp.uv + disp_uv * 0.88, 0.001, 0.999);
         float2 uv_g = clamp(inp.uv + disp_uv * 1.00, 0.001, 0.999);
-        float2 uv_b = clamp(inp.uv + disp_uv * 1.09, 0.001, 0.999);
-        float3 blur_c = float3(
+        float2 uv_b = clamp(inp.uv + disp_uv * 1.14, 0.001, 0.999);
+        col = float3(
             bgTex.SampleLevel(bgSamp, uv_r, 0).r,
             bgTex.SampleLevel(bgSamp, uv_g, 0).g,
             bgTex.SampleLevel(bgSamp, uv_b, 0).b
         );
-        float3 raw_c = float3(
-            rawTex.SampleLevel(bgSamp, uv_r, 0).r,
-            rawTex.SampleLevel(bgSamp, uv_g, 0).g,
-            rawTex.SampleLevel(bgSamp, uv_b, 0).b
-        );
-        col = lerp(blur_c, raw_c, sharp_rim);
     } else {
         col = bgTex.SampleLevel(bgSamp, clamp(inp.uv, 0.001, 0.999), 0).rgb;
     }
 
-    // Natural glass vibrancy (stronger saturation in the clear curved bevel like optical glass)
-    col = saturateColor(col, lerp(1.38, 1.62, snell_bend));
+    // Natural glass vibrancy from the real background behind the notch
+    col = saturateColor(col, 1.42);
 
-    // Dark veil driven by user's Settings; kept slightly clearer in the curved glass rim so edges stay crystalline
-    float effective_tint = saturate(tint_alpha) * (1.0 - 0.34 * snell_bend);
-    col = lerp(col, float3(0.0, 0.0, 0.0), effective_tint);
+    // Dark veil driven strictly by user's Settings (Theme + Dark veil slider)
+    col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
 
-    // Smooth continuous Apple Liquid Glass specular rim (inset slightly from AA boundary so corners never dot/alias)
-    float2 light_dir = normalize(float2(-0.68, -0.73));
-    float ndl = dot(nrm, light_dir);
-    float rim_inner = smoothstep(2.1 * scale, 0.45 * scale, dist_in);
-    float rim_outer = smoothstep(0.0, 0.55 * scale, dist_in);
-    float rim_edge = rim_inner * rim_outer * top_mask;
-    float diag_tl = pow(saturate(ndl), 1.8);
-    float diag_br = pow(saturate(-ndl), 2.2);
-    float base_rim = (is_light > 0.5) ? 0.14 : 0.10;
-    float hi_rim   = (is_light > 0.5) ? 0.44 : 0.34;
-    float lo_rim   = (is_light > 0.5) ? 0.22 : 0.16;
-    float spec = rim_edge * (base_rim + diag_tl * hi_rim + diag_br * lo_rim);
-    float3 spec_col = lerp(float3(1.0, 1.0, 1.0), saturate(col * 1.35 + 0.35), 0.30);
-    col = saturate(col + spec_col * spec * (1.0 - col * 0.40));
+    // Subtle top specular gleam (Pill only — never illuminates the top screen edge on Ears)
+    if (is_pill > 0.5) {
+        float2 rel = (lp - float2(notch_size.x * 0.5, 0.0)) / float2(notch_size.x * 0.52, max(notch_size.y * 0.16, 7.0 * scale));
+        float gleam = saturate(1.0 - dot(rel, rel));
+        float gleam_a = (is_light > 0.5) ? 0.14 : 0.08;
+        col = lerp(col, float3(1.0, 1.0, 1.0), gleam * gleam * gleam_a);
+    }
 
-    // Blend smoothly with outer dual-layer grounding shadow on the anti-aliased boundary pixel
+    // Thin 1.0px Apple-style diagonal specular rim (top-left & bottom-right corners catch light)
+    float rim_band = smoothstep(1.5 * scale, 0.0, dist_in) * top_mask;
+    float diag = dot(nrm, normalize(float2(-0.7071, -0.7071)));
+    float spec_tl = pow(saturate(diag), 2.2);
+    float spec_br = pow(saturate(-diag), 2.8);
+    float spec_hi = (is_light > 0.5) ? 0.42 : 0.32;
+    float spec_lo = (is_light > 0.5) ? 0.22 : 0.16;
+    float spec_mid = (is_light > 0.5) ? 0.07 : 0.04;
+    float rim_a = rim_band * (spec_mid + spec_tl * spec_hi + spec_br * spec_lo);
+    col = lerp(col, float3(1.0, 1.0, 1.0), saturate(rim_a));
+
+    // Hairline dark definition stroke on bright light wallpapers so the glass edge stays crisp
+    if (is_light > 0.5) {
+        float outer_hair = smoothstep(0.9 * scale, 0.0, dist_in) * top_mask;
+        col = lerp(col, float3(0.0, 0.0, 0.0), outer_hair * 0.11);
+    }
+
+    // Blend smoothly with outer drop shadow on the anti-aliased boundary pixel
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999 && open_amt > 0.001 && sh_top > 0.001) {
-        float sh_tight = sdNotch(lp - float2(0.0, 1.5 * scale));
-        float sh_wide  = sdNotch(lp - float2(0.0, 2.5 * scale));
-        float t1 = saturate(1.0 - max(sh_tight, 0.0) / (4.5 * scale));
-        float t2 = saturate(1.0 - max(sh_wide, 0.0) / (12.0 * scale));
-        float sh_a = (t1 * t1 * 0.10 + t2 * t2 * 0.09) * open_amt * sh_top;
+        float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
+        float max_sh = 13.0 * scale;
+        float t = saturate(1.0 - max(sh_d, 0.0) / max_sh);
+        float sh_a = t * t * 0.13 * open_amt * sh_top;
         float4 sh_pm = float4(0.0, 0.0, 0.0, sh_a);
         return glass_pm + sh_pm * (1.0 - mask);
     }
@@ -742,7 +736,7 @@ impl LiquidPass {
                 bg_srv
             };
 
-            // Final refraction composite pass: t0 = pre-blurred core, t1 = sharp full-res rim lensing
+            // Final refraction composite pass (only 1..3 texture fetches per pixel!)
             let vp = D3D11_VIEWPORT {
                 TopLeftX: 0.0,
                 TopLeftY: 0.0,
@@ -754,14 +748,14 @@ impl LiquidPass {
             ctx.RSSetViewports(Some(&[vp]));
             params.blur_dir = [0.0, 0.0];
             self.upload_params(&ctx, &params)?;
-            ctx.PSSetShaderResources(0, Some(&[None, None]));
+            ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
             ctx.PSSetShader(&self.ps, None);
-            ctx.PSSetShaderResources(0, Some(&[Some(final_srv.clone()), Some(bg_srv.clone())]));
+            ctx.PSSetShaderResources(0, Some(&[Some(final_srv.clone())]));
             ctx.Draw(3, 0);
 
-            // Unbind RTV and SRVs so Direct2D can draw UI content cleanly on top
-            ctx.PSSetShaderResources(0, Some(&[None, None]));
+            // Unbind RTV and SRV so Direct2D can draw UI content cleanly on top
+            ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(None, None);
         }
         Ok(true)
