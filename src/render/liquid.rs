@@ -171,18 +171,8 @@ float4 ps_main(VSOut inp) : SV_TARGET {
         col = lerp(col, float3(1.0, 1.0, 1.0), gleam * gleam * gleam_a);
     }
 
-    // Thin 1.0px Apple-style diagonal specular rim (inset inside AA edge so curved corners never show dots)
-    float rim_band = smoothstep(1.8 * scale, 0.5 * scale, dist_in) * smoothstep(0.0, 0.65 * scale, dist_in) * top_mask;
-    float diag = dot(nrm, normalize(float2(-0.7071, -0.7071)));
-    float spec_tl = pow(saturate(diag), 2.2);
-    float spec_br = pow(saturate(-diag), 2.8);
-    float spec_hi = (is_light > 0.5) ? 0.42 : 0.32;
-    float spec_lo = (is_light > 0.5) ? 0.22 : 0.16;
-    float spec_mid = (is_light > 0.5) ? 0.07 : 0.04;
-    float rim_a = rim_band * (spec_mid + spec_tl * spec_hi + spec_br * spec_lo);
-    col = lerp(col, float3(1.0, 1.0, 1.0), saturate(rim_a));
-
     // Blend smoothly with outer drop shadow on the anti-aliased boundary pixel
+    // (The crisp 1.0px diagonal specular rim is drawn by Direct2D analytic AA on top so corners have zero dots)
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999 && open_amt > 0.001 && sh_top > 0.001) {
         float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
