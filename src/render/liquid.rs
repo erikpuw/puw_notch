@@ -100,15 +100,15 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float2 lp = p - notch_origin;
     float sdf = sdNotch(lp);
 
-    // Dual-layer Apple grounding shadow outside the glass (tight contact + wide soft ambient)
+    // Dual-layer Apple grounding shadow outside the glass (fits cleanly inside window region)
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
     if (sdf > 0.75) {
         if (open_amt > 0.001 && sh_top > 0.001) {
             float sh_tight = sdNotch(lp - float2(0.0, 1.5 * scale));
-            float sh_wide  = sdNotch(lp - float2(0.0, 4.0 * scale));
-            float t1 = saturate(1.0 - max(sh_tight, 0.0) / (5.0 * scale));
-            float t2 = saturate(1.0 - max(sh_wide, 0.0) / (18.0 * scale));
-            float a = (t1 * t1 * 0.11 + t2 * t2 * 0.10) * open_amt * sh_top;
+            float sh_wide  = sdNotch(lp - float2(0.0, 2.5 * scale));
+            float t1 = saturate(1.0 - max(sh_tight, 0.0) / (4.5 * scale));
+            float t2 = saturate(1.0 - max(sh_wide, 0.0) / (12.0 * scale));
+            float a = (t1 * t1 * 0.10 + t2 * t2 * 0.09) * open_amt * sh_top;
             if (a > 0.001) {
                 return float4(0.0, 0.0, 0.0, a);
             }
@@ -148,8 +148,8 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float refract_px = (12.0 + 10.0 * open_amt) * scale;
     float2 disp_uv = (-nrm * snell_bend * refract_px) / canvas_size;
 
-    // Sample pre-blurred core + sharp optical rim (real glass bends light crisply at its curved edge!)
-    float sharp_rim = pow(u, 3.2) * top_mask * 0.68;
+    // Sample pre-blurred core + gentle sharp optical rim (smooth, zero jagged text aliasing)
+    float sharp_rim = pow(u, 3.0) * top_mask * 0.28;
     float3 col;
     if (snell_bend > 0.008) {
         float2 uv_r = clamp(inp.uv + disp_uv * 0.92, 0.001, 0.999);
@@ -177,27 +177,29 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float effective_tint = saturate(tint_alpha) * (1.0 - 0.34 * snell_bend);
     col = lerp(col, float3(0.0, 0.0, 0.0), effective_tint);
 
-    // Physical Fresnel catchlight strictly on curved corners (0 on flat bottom/side edges — no fake bottom border)
+    // Smooth continuous Apple Liquid Glass specular rim (inset slightly from AA boundary so corners never dot/alias)
     float2 light_dir = normalize(float2(-0.68, -0.73));
     float ndl = dot(nrm, light_dir);
-    float corner_only = smoothstep(0.08, 0.65, abs(nrm.x * nrm.y) * 2.0);
-    float rim_edge = smoothstep(1.25 * scale, 0.0, dist_in) * top_mask * corner_only;
-    float corner_tl = pow(saturate(ndl), 2.0);
-    float corner_br = pow(saturate(-ndl), 2.4);
-    float hi_fresnel = (is_light > 0.5) ? 0.42 : 0.30;
-    float lo_fresnel = (is_light > 0.5) ? 0.16 : 0.12;
-    float spec = rim_edge * (corner_tl * hi_fresnel + corner_br * lo_fresnel);
-    float3 spec_col = lerp(float3(1.0, 1.0, 1.0), saturate(col * 1.4 + 0.35), 0.35);
-    col = saturate(col + spec_col * spec * (1.0 - col * 0.45));
+    float rim_inner = smoothstep(2.1 * scale, 0.45 * scale, dist_in);
+    float rim_outer = smoothstep(0.0, 0.55 * scale, dist_in);
+    float rim_edge = rim_inner * rim_outer * top_mask;
+    float diag_tl = pow(saturate(ndl), 1.8);
+    float diag_br = pow(saturate(-ndl), 2.2);
+    float base_rim = (is_light > 0.5) ? 0.14 : 0.10;
+    float hi_rim   = (is_light > 0.5) ? 0.44 : 0.34;
+    float lo_rim   = (is_light > 0.5) ? 0.22 : 0.16;
+    float spec = rim_edge * (base_rim + diag_tl * hi_rim + diag_br * lo_rim);
+    float3 spec_col = lerp(float3(1.0, 1.0, 1.0), saturate(col * 1.35 + 0.35), 0.30);
+    col = saturate(col + spec_col * spec * (1.0 - col * 0.40));
 
     // Blend smoothly with outer dual-layer grounding shadow on the anti-aliased boundary pixel
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999 && open_amt > 0.001 && sh_top > 0.001) {
         float sh_tight = sdNotch(lp - float2(0.0, 1.5 * scale));
-        float sh_wide  = sdNotch(lp - float2(0.0, 4.0 * scale));
-        float t1 = saturate(1.0 - max(sh_tight, 0.0) / (5.0 * scale));
-        float t2 = saturate(1.0 - max(sh_wide, 0.0) / (18.0 * scale));
-        float sh_a = (t1 * t1 * 0.11 + t2 * t2 * 0.10) * open_amt * sh_top;
+        float sh_wide  = sdNotch(lp - float2(0.0, 2.5 * scale));
+        float t1 = saturate(1.0 - max(sh_tight, 0.0) / (4.5 * scale));
+        float t2 = saturate(1.0 - max(sh_wide, 0.0) / (12.0 * scale));
+        float sh_a = (t1 * t1 * 0.10 + t2 * t2 * 0.09) * open_amt * sh_top;
         float4 sh_pm = float4(0.0, 0.0, 0.0, sh_a);
         return glass_pm + sh_pm * (1.0 - mask);
     }
