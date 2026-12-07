@@ -350,10 +350,13 @@ fn dots_zone(cx: f32, scale: f32, ph: f32) -> D2D_RECT_F {
 
 const CLOSED_MARGIN_BELOW: f32 = 2.0;
 
-fn window_over(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) -> (i32, (i32, i32, i32, i32)) {
+fn window_over(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32), keep_width: bool) -> (i32, (i32, i32, i32, i32)) {
+    let height = region.3.min(canvas.3).max(1);
+    if keep_width {
+        return (0, (canvas.0, canvas.1, canvas.2.max(1), height));
+    }
     let shift = region.0.clamp(0, (canvas.2 - 1).max(0));
     let width = (region.2.min(canvas.2) - shift).max(1);
-    let height = region.3.min(canvas.3).max(1);
     (shift, (canvas.0 + shift, canvas.1, width, height))
 }
 
@@ -1051,6 +1054,8 @@ pub struct Renderer {
     w: i32,
     h: i32,
     placed: (i32, i32, i32, i32),
+    notch_area: (i32, i32, i32, i32),
+    clip: Option<(i32, i32, i32, i32)>,
     region: (i32, i32, i32, i32),
     shift: i32,
     moving: bool,
@@ -1207,7 +1212,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -1300,7 +1305,7 @@ impl Renderer {
         let (Some(pass), Some(hwnd)) = (self.liquid.as_mut(), self.surface.as_ref().map(|s| s.hwnd)) else {
             return false;
         };
-        let updated = pass.capture_region(&self.d3d, hwnd, self.placed, x, y, w, h) == liquid::CaptureStatus::Updated;
+        let updated = pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h) == liquid::CaptureStatus::Updated;
         updated || pass.transitioning()
     }
 
@@ -1322,8 +1327,16 @@ impl Renderer {
             } else {
                 region
             };
-            let (shift, window) = window_over(at, target);
+            let liquid = self.glass && self.glass_style == notch::GlassStyle::Liquid;
+            let (shift, window) = window_over(at, target, liquid);
             self.region = target;
+            self.notch_area = window_over(at, target, false).1;
+            let clip = liquid.then_some(target);
+            if clip != self.clip {
+                self.clip = clip;
+                let rgn = clip.map(|c| CreateRectRgn(c.0, c.1, c.2, c.3));
+                SetWindowRgn(hwnd, rgn, true);
+            }
             if shift != self.shift {
                 self.shift = shift;
                 if let Some(s) = &self.surface {
@@ -1331,9 +1344,6 @@ impl Renderer {
                 }
             }
             if window != self.placed {
-                if !self.moving && self.glass && self.glass_style == notch::GlassStyle::Liquid {
-                    crate::system::log(&format!("window moved while still: {:?} -> {:?}, shift {}", self.placed, window, shift));
-                }
                 self.placed = window;
                 let _ = SetWindowPos(hwnd, None, window.0, window.1, window.2, window.3, SWP_NOZORDER | SWP_NOACTIVATE);
             }
@@ -2043,7 +2053,7 @@ impl Renderer {
                 let shader_rad = if is_pill { (nr * 1.1).min(nh / 2.0).min(nw / 2.0).max(0.0) } else { nr.min(nh - ear).min(nw / 2.0).max(0.0) };
                 let lp = liquid::LiquidParams {
                     hwnd,
-                    own_window: self.placed,
+                    own_window: self.notch_area,
                     screen_x: x,
                     screen_y: y,
                     canvas_w: w,
@@ -3648,10 +3658,18 @@ mod tests {
     #[test]
     fn the_window_covers_only_the_notch_region_and_shifts_the_picture_back() {
         let canvas = (100, 0, 800, 300);
-        assert_eq!(window_over(canvas, (300, 0, 500, 40)), (300, (400, 0, 200, 40)), "pill: tight on both sides and the bottom");
-        assert_eq!(window_over(canvas, (0, 0, 800, 300)), (0, (100, 0, 800, 300)), "while moving: the whole canvas");
-        assert_eq!(window_over(canvas, (-5, 0, 900, 400)), (0, (100, 0, 800, 300)), "never outside the canvas");
-        assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0)), (0, (0, 0, 1, 1)), "never an empty window");
+        assert_eq!(window_over(canvas, (300, 0, 500, 40), false), (300, (400, 0, 200, 40)), "pill: tight on both sides and the bottom");
+        assert_eq!(window_over(canvas, (0, 0, 800, 300), false), (0, (100, 0, 800, 300)), "while moving: the whole canvas");
+        assert_eq!(window_over(canvas, (-5, 0, 900, 400), false), (0, (100, 0, 800, 300)), "never outside the canvas");
+        assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0), false), (0, (0, 0, 1, 1)), "never an empty window");
+    }
+
+    #[test]
+    fn a_liquid_window_keeps_the_canvas_width_so_the_picture_never_has_to_shift() {
+        let canvas = (100, 0, 800, 300);
+        assert_eq!(window_over(canvas, (300, 0, 500, 40), true), (0, (100, 0, 800, 40)), "pill: full width, tight at the bottom");
+        assert_eq!(window_over(canvas, (150, 0, 650, 207), true), (0, (100, 0, 800, 207)), "panel: same left edge, no shift");
+        assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0), true), (0, (0, 0, 1, 1)), "never an empty window");
     }
 
     #[test]
