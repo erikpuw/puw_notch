@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use windows::core::{Interface, Result, PCSTR};
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{ID3DBlob, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
 use windows::Win32::Graphics::Direct3D11::{
@@ -202,7 +202,6 @@ struct ShaderParams {
 
 #[derive(Clone, Copy)]
 pub(super) struct LiquidParams {
-    pub hwnd: HWND,
     pub screen_x: i32,
     pub screen_y: i32,
     pub canvas_w: i32,
@@ -255,10 +254,6 @@ pub(super) struct LiquidPass {
     blur_size: (u32, u32),
     dup: Option<OutputDup>,
     dirty_buf: Vec<RECT>,
-    mag: Option<super::mag::MagCapture>,
-    mag_failed: bool,
-    mag_buf: Vec<u8>,
-    last_rect: (i32, i32, i32, i32),
     has_frame: bool,
     own_present_pending: bool,
     retry_after: Option<Instant>,
@@ -409,10 +404,6 @@ impl LiquidPass {
                 blur_size: (0, 0),
                 dup: None,
                 dirty_buf: Vec::new(),
-                mag: None,
-                mag_failed: false,
-                mag_buf: Vec::new(),
-                last_rect: (0, 0, 0, 0),
                 has_frame: false,
                 own_present_pending: false,
                 retry_after: None,
@@ -517,7 +508,6 @@ impl LiquidPass {
     pub(super) fn capture_region(
         &mut self,
         d3d: &ID3D11Device,
-        hwnd: HWND,
         screen_x: i32,
         screen_y: i32,
         w: i32,
@@ -530,101 +520,104 @@ impl LiquidPass {
         if self.ensure_textures(d3d, w as u32, h as u32).is_err() {
             return CaptureStatus::Unavailable;
         }
+        if !self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
+            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
+        }
+        let Some(out) = &self.dup else {
+            return CaptureStatus::Unavailable;
+        };
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut res: Option<IDXGIResource> = None;
+        let acquire = unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) };
+        match acquire {
+            Ok(()) => {
+                // Ignore pointer-only updates (mouse move without desktop pixel change)
+                if self.has_frame && info.LastPresentTime == 0 {
+                    unsafe { let _ = out.dup.ReleaseFrame(); }
+                    return CaptureStatus::Reused;
+                }
 
-        // Use DXGI Desktop Duplication strictly as a zero-cost dirty-rect detector (no pixel copy)
-        // so we stay at ~1% GPU when idle, then capture pixels via Magnification API excluding only `hwnd`
-        // (keeping WDA_NONE so Snipping Tool / PrintScreen / OBS capture the notch normally!).
-        let rect_changed = (screen_x, screen_y, w, h) != self.last_rect;
-        let mut need_capture = !self.has_frame || rect_changed;
+                // Drain our own Present() echo once during idle polling so we drop back to 0% GPU
+                if for_poll && self.has_frame && self.own_present_pending {
+                    self.own_present_pending = false;
+                    unsafe { let _ = out.dup.ReleaseFrame(); }
+                    return CaptureStatus::Reused;
+                }
 
-        if self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
-            if let Some(out) = &self.dup {
-                let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-                let mut res: Option<IDXGIResource> = None;
-                match unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) } {
-                    Ok(()) => {
-                        let ox = screen_x - out.rect.0;
-                        let oy = screen_y - out.rect.1;
-                        if info.LastPresentTime != 0 {
-                            if for_poll && self.has_frame && self.own_present_pending {
-                                self.own_present_pending = false;
-                            } else if !need_capture {
-                                let mut touches = true;
-                                if info.TotalMetadataBufferSize > 0 {
-                                    let max_rects = (info.TotalMetadataBufferSize as usize / std::mem::size_of::<RECT>()).max(1);
-                                    if self.dirty_buf.len() < max_rects {
-                                        self.dirty_buf.resize(max_rects, RECT::default());
-                                    }
-                                    let mut req_bytes = 0u32;
-                                    let ok = unsafe {
-                                        out.dup.GetFrameDirtyRects(
-                                            (self.dirty_buf.len() * std::mem::size_of::<RECT>()) as u32,
-                                            self.dirty_buf.as_mut_ptr(),
-                                            &mut req_bytes,
-                                        )
-                                    };
-                                    if ok.is_ok() {
-                                        let count = (req_bytes as usize) / std::mem::size_of::<RECT>();
-                                        if count > 0 {
-                                            touches = self.dirty_buf[..count]
-                                                .iter()
-                                                .any(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
-                                        }
-                                    }
-                                }
-                                if touches {
-                                    need_capture = true;
-                                }
+                let ox = screen_x - out.rect.0;
+                let oy = screen_y - out.rect.1;
+
+                // Filter by dirty rects so taskbar/bottom-screen activity never wakes the notch
+                if self.has_frame && info.TotalMetadataBufferSize > 0 {
+                    let max_rects = (info.TotalMetadataBufferSize as usize / std::mem::size_of::<RECT>()).max(1);
+                    if self.dirty_buf.len() < max_rects {
+                        self.dirty_buf.resize(max_rects, RECT::default());
+                    }
+                    let mut req_bytes = 0u32;
+                    let ok = unsafe {
+                        out.dup.GetFrameDirtyRects(
+                            (self.dirty_buf.len() * std::mem::size_of::<RECT>()) as u32,
+                            self.dirty_buf.as_mut_ptr(),
+                            &mut req_bytes,
+                        )
+                    };
+                    if ok.is_ok() {
+                        let count = (req_bytes as usize) / std::mem::size_of::<RECT>();
+                        if count > 0 {
+                            let touches_notch = self.dirty_buf[..count]
+                                .iter()
+                                .any(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
+                            if !touches_notch {
+                                unsafe { let _ = out.dup.ReleaseFrame(); }
+                                return CaptureStatus::Reused;
                             }
                         }
-                        unsafe { let _ = out.dup.ReleaseFrame(); }
-                    }
-                    Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {}
-                    Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
-                        self.dup = None;
-                        self.retry_after = Some(Instant::now() + Duration::from_millis(500));
-                    }
-                    Err(_) => {
-                        self.dup = None;
-                        self.retry_after = Some(Instant::now() + Duration::from_millis(1500));
                     }
                 }
-            }
-        }
 
-        if !need_capture {
-            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
-        }
-
-        if self.mag.is_none() && !self.mag_failed {
-            match super::mag::MagCapture::new(hwnd, w, h) {
-                Some(m) => self.mag = Some(m),
-                None => {
-                    crate::system::log("liquid magnification init unavailable");
-                    self.mag_failed = true;
+                if let (Some(r), Some(bg_tex)) = (res, &self.bg_tex) {
+                    if let (Ok(desktop_tex), Ok(ctx)) = (r.cast::<ID3D11Texture2D>(), unsafe { d3d.GetImmediateContext() }) {
+                        let mut desc = D3D11_TEXTURE2D_DESC::default();
+                        unsafe { desktop_tex.GetDesc(&mut desc) };
+                        let src_l = ox.max(0);
+                        let src_t = oy.max(0);
+                        let src_r = (ox + w).min(desc.Width as i32);
+                        let src_b = (oy + h).min(desc.Height as i32);
+                        if src_r > src_l && src_b > src_t {
+                            let dst_x = (src_l - ox).max(0) as u32;
+                            let dst_y = (src_t - oy).max(0) as u32;
+                            let src_box = D3D11_BOX {
+                                left: src_l as u32,
+                                top: src_t as u32,
+                                front: 0,
+                                right: src_r as u32,
+                                bottom: src_b as u32,
+                                back: 1,
+                            };
+                            unsafe {
+                                ctx.CopySubresourceRegion(bg_tex, 0, dst_x, dst_y, 0, &desktop_tex, 0, Some(&src_box));
+                            }
+                            self.has_frame = true;
+                        }
+                    }
                 }
+                unsafe { let _ = out.dup.ReleaseFrame(); }
+                if self.has_frame { CaptureStatus::Updated } else { CaptureStatus::Unavailable }
+            }
+            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
+                if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
+            }
+            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
+                self.dup = None;
+                self.retry_after = Some(Instant::now() + Duration::from_millis(500));
+                if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
+            }
+            Err(_) => {
+                self.dup = None;
+                self.retry_after = Some(Instant::now() + Duration::from_millis(1500));
+                if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
             }
         }
-        let Some(mag) = self.mag.as_mut() else {
-            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
-        };
-        let Some((mw, mh)) = mag.capture(hwnd, screen_x, screen_y, w, h, &mut self.mag_buf) else {
-            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
-        };
-        if let (Some(bg_tex), Ok(ctx)) = (&self.bg_tex, unsafe { d3d.GetImmediateContext() }) {
-            let cw = mw.min(self.bg_size.0);
-            let ch = mh.min(self.bg_size.1);
-            if cw > 0 && ch > 0 {
-                let dst_box = D3D11_BOX { left: 0, top: 0, front: 0, right: cw, bottom: ch, back: 1 };
-                unsafe {
-                    ctx.UpdateSubresource(bg_tex, 0, Some(&dst_box), self.mag_buf.as_ptr() as _, mw * 4, 0);
-                }
-                self.has_frame = true;
-                self.last_rect = (screen_x, screen_y, w, h);
-                return CaptureStatus::Updated;
-            }
-        }
-        if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
     }
 
     fn upload_params(&self, ctx: &ID3D11DeviceContext, params: &ShaderParams) -> Result<()> {
@@ -643,7 +636,7 @@ impl LiquidPass {
         swap: &IDXGISwapChain1,
         p: LiquidParams,
     ) -> Result<bool> {
-        let status = self.capture_region(d3d, p.hwnd, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h, false);
+        let status = self.capture_region(d3d, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h, false);
         if status == CaptureStatus::Unavailable {
             return Ok(false);
         }
