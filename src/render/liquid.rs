@@ -100,8 +100,9 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float sdf = sdNotch(lp);
 
     // Smooth drop shadow outside the glass when expanded (suppress top-ear shadow on Ears)
+    float aa = max(fwidth(sdf), 0.85);
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
-    if (sdf > 0.75) {
+    if (sdf > aa + 0.25) {
         if (open_amt > 0.001 && sh_top > 0.001) {
             float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
             float max_sh = 13.0 * scale;
@@ -114,7 +115,7 @@ float4 ps_main(VSOut inp) : SV_TARGET {
         return float4(0.0, 0.0, 0.0, 0.0);
     }
 
-    float mask = 1.0 - smoothstep(-0.65, 0.65, sdf);
+    float mask = 1.0 - smoothstep(-aa, aa, sdf);
     if (mask <= 0.001) {
         return float4(0.0, 0.0, 0.0, 0.0);
     }
@@ -170,8 +171,8 @@ float4 ps_main(VSOut inp) : SV_TARGET {
         col = lerp(col, float3(1.0, 1.0, 1.0), gleam * gleam * gleam_a);
     }
 
-    // Thin 1.0px Apple-style diagonal specular rim (top-left & bottom-right corners catch light)
-    float rim_band = smoothstep(1.5 * scale, 0.0, dist_in) * top_mask;
+    // Thin 1.0px Apple-style diagonal specular rim (inset inside AA edge so curved corners never show dots)
+    float rim_band = smoothstep(1.8 * scale, 0.5 * scale, dist_in) * smoothstep(0.0, 0.65 * scale, dist_in) * top_mask;
     float diag = dot(nrm, normalize(float2(-0.7071, -0.7071)));
     float spec_tl = pow(saturate(diag), 2.2);
     float spec_br = pow(saturate(-diag), 2.8);
@@ -180,12 +181,6 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float spec_mid = (is_light > 0.5) ? 0.07 : 0.04;
     float rim_a = rim_band * (spec_mid + spec_tl * spec_hi + spec_br * spec_lo);
     col = lerp(col, float3(1.0, 1.0, 1.0), saturate(rim_a));
-
-    // Hairline dark definition stroke on bright light wallpapers so the glass edge stays crisp
-    if (is_light > 0.5) {
-        float outer_hair = smoothstep(0.9 * scale, 0.0, dist_in) * top_mask;
-        col = lerp(col, float3(0.0, 0.0, 0.0), outer_hair * 0.11);
-    }
 
     // Blend smoothly with outer drop shadow on the anti-aliased boundary pixel
     float4 glass_pm = float4(col * mask, mask);
