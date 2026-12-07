@@ -1,7 +1,8 @@
 use std::time::{Duration, Instant};
 
 use windows::core::{Interface, Result, PCSTR};
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{ID3DBlob, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
 use windows::Win32::Graphics::Direct3D11::{
@@ -202,6 +203,7 @@ struct ShaderParams {
 
 #[derive(Clone, Copy)]
 pub(super) struct LiquidParams {
+    pub hwnd: HWND,
     pub screen_x: i32,
     pub screen_y: i32,
     pub canvas_w: i32,
@@ -255,7 +257,9 @@ pub(super) struct LiquidPass {
     dup: Option<OutputDup>,
     dirty_buf: Vec<RECT>,
     has_frame: bool,
-    own_present_pending: bool,
+    last_rect: (i32, i32, i32, i32),
+    excluded_since: Option<Instant>,
+    echo_until: Instant,
     retry_after: Option<Instant>,
 }
 
@@ -405,16 +409,17 @@ impl LiquidPass {
                 dup: None,
                 dirty_buf: Vec::new(),
                 has_frame: false,
-                own_present_pending: false,
+                last_rect: (0, 0, 0, 0),
+                excluded_since: None,
+                echo_until: Instant::now(),
                 retry_after: None,
             })
         }
     }
 
-    /// Call after `swap.Present()` so the next VSync poll drains DWM's self-triggered frame echo
-    /// instead of looping infinitely at full refresh rate when the desktop is idle.
+    /// Call after `swap.Present()`: desktop frames that arrive right after are our own drawing, not a backdrop change.
     pub(super) fn note_presented(&mut self) {
-        self.own_present_pending = true;
+        self.echo_until = Instant::now() + Duration::from_millis(80);
     }
 
     fn ensure_textures(&mut self, d3d: &ID3D11Device, w: u32, h: u32) -> Result<()> {
@@ -505,50 +510,60 @@ impl LiquidPass {
         }
     }
 
-    pub(super) fn capture_region(
-        &mut self,
+    /// Copies the notch rectangle out of a duplicated desktop frame into `bg_tex`.
+    fn copy_region(
         d3d: &ID3D11Device,
-        screen_x: i32,
-        screen_y: i32,
+        res: &IDXGIResource,
+        bg_tex: &ID3D11Texture2D,
+        ox: i32,
+        oy: i32,
         w: i32,
         h: i32,
-        for_poll: bool,
-    ) -> CaptureStatus {
-        if w <= 0 || h <= 0 {
-            return CaptureStatus::Unavailable;
+    ) -> bool {
+        let (Ok(desktop_tex), Ok(ctx)) = (res.cast::<ID3D11Texture2D>(), (unsafe { d3d.GetImmediateContext() })) else {
+            return false;
+        };
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { desktop_tex.GetDesc(&mut desc) };
+        let src_l = ox.max(0);
+        let src_t = oy.max(0);
+        let src_r = (ox + w).min(desc.Width as i32);
+        let src_b = (oy + h).min(desc.Height as i32);
+        if src_r <= src_l || src_b <= src_t {
+            return false;
         }
-        if self.ensure_textures(d3d, w as u32, h as u32).is_err() {
-            return CaptureStatus::Unavailable;
+        let src_box = D3D11_BOX { left: src_l as u32, top: src_t as u32, front: 0, right: src_r as u32, bottom: src_b as u32, back: 1 };
+        unsafe {
+            ctx.CopySubresourceRegion(bg_tex, 0, (src_l - ox).max(0) as u32, (src_t - oy).max(0) as u32, 0, &desktop_tex, 0, Some(&src_box));
         }
-        if !self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
-            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
+        true
+    }
+
+    fn set_affinity(&mut self, hwnd: HWND, excluded: bool) {
+        unsafe {
+            let _ = SetWindowDisplayAffinity(hwnd, if excluded { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
         }
+        self.excluded_since = excluded.then(Instant::now);
+    }
+
+    /// Makes sure the notch is visible to screenshot and recording tools (e.g. after leaving Liquid Glass).
+    pub(super) fn restore_affinity(&mut self, hwnd: HWND) {
+        if self.excluded_since.is_some() {
+            self.set_affinity(hwnd, false);
+        }
+    }
+
+    /// True when a fresh desktop frame changed pixels under the notch that were not caused by our own drawing.
+    fn backdrop_changed(&mut self, ox: i32, oy: i32, w: i32, h: i32) -> bool {
         let Some(out) = &self.dup else {
-            return CaptureStatus::Unavailable;
+            return false;
         };
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut res: Option<IDXGIResource> = None;
-        let acquire = unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) };
-        match acquire {
+        match unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) } {
             Ok(()) => {
-                // Ignore pointer-only updates (mouse move without desktop pixel change)
-                if self.has_frame && info.LastPresentTime == 0 {
-                    unsafe { let _ = out.dup.ReleaseFrame(); }
-                    return CaptureStatus::Reused;
-                }
-
-                // Drain our own Present() echo once during idle polling so we drop back to 0% GPU
-                if for_poll && self.has_frame && self.own_present_pending {
-                    self.own_present_pending = false;
-                    unsafe { let _ = out.dup.ReleaseFrame(); }
-                    return CaptureStatus::Reused;
-                }
-
-                let ox = screen_x - out.rect.0;
-                let oy = screen_y - out.rect.1;
-
-                // Filter by dirty rects so taskbar/bottom-screen activity never wakes the notch
-                if self.has_frame && info.TotalMetadataBufferSize > 0 {
+                let mut touches = info.LastPresentTime != 0 && Instant::now() >= self.echo_until;
+                if touches && info.TotalMetadataBufferSize > 0 {
                     let max_rects = (info.TotalMetadataBufferSize as usize / std::mem::size_of::<RECT>()).max(1);
                     if self.dirty_buf.len() < max_rects {
                         self.dirty_buf.resize(max_rects, RECT::default());
@@ -561,63 +576,85 @@ impl LiquidPass {
                             &mut req_bytes,
                         )
                     };
-                    if ok.is_ok() {
-                        let count = (req_bytes as usize) / std::mem::size_of::<RECT>();
-                        if count > 0 {
-                            let touches_notch = self.dirty_buf[..count]
-                                .iter()
-                                .any(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
-                            if !touches_notch {
-                                unsafe { let _ = out.dup.ReleaseFrame(); }
-                                return CaptureStatus::Reused;
-                            }
-                        }
-                    }
-                }
-
-                if let (Some(r), Some(bg_tex)) = (res, &self.bg_tex) {
-                    if let (Ok(desktop_tex), Ok(ctx)) = (r.cast::<ID3D11Texture2D>(), unsafe { d3d.GetImmediateContext() }) {
-                        let mut desc = D3D11_TEXTURE2D_DESC::default();
-                        unsafe { desktop_tex.GetDesc(&mut desc) };
-                        let src_l = ox.max(0);
-                        let src_t = oy.max(0);
-                        let src_r = (ox + w).min(desc.Width as i32);
-                        let src_b = (oy + h).min(desc.Height as i32);
-                        if src_r > src_l && src_b > src_t {
-                            let dst_x = (src_l - ox).max(0) as u32;
-                            let dst_y = (src_t - oy).max(0) as u32;
-                            let src_box = D3D11_BOX {
-                                left: src_l as u32,
-                                top: src_t as u32,
-                                front: 0,
-                                right: src_r as u32,
-                                bottom: src_b as u32,
-                                back: 1,
-                            };
-                            unsafe {
-                                ctx.CopySubresourceRegion(bg_tex, 0, dst_x, dst_y, 0, &desktop_tex, 0, Some(&src_box));
-                            }
-                            self.has_frame = true;
-                        }
+                    let count = if ok.is_ok() { (req_bytes as usize) / std::mem::size_of::<RECT>() } else { 0 };
+                    if count > 0 {
+                        touches = self.dirty_buf[..count].iter().any(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
                     }
                 }
                 unsafe { let _ = out.dup.ReleaseFrame(); }
-                if self.has_frame { CaptureStatus::Updated } else { CaptureStatus::Unavailable }
+                touches
             }
-            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => {
-                if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
-            }
-            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => {
+            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => false,
+            Err(e) => {
+                let wait = if e.code() == DXGI_ERROR_ACCESS_LOST { 500 } else { 1500 };
                 self.dup = None;
-                self.retry_after = Some(Instant::now() + Duration::from_millis(500));
-                if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
-            }
-            Err(_) => {
-                self.dup = None;
-                self.retry_after = Some(Instant::now() + Duration::from_millis(1500));
-                if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable }
+                self.retry_after = Some(Instant::now() + Duration::from_millis(wait));
+                false
             }
         }
+    }
+
+    /// Lets the window stay visible to screenshot tools at all times. It is hidden from capture only for the
+    /// few frames needed to grab a clean backdrop (the notch itself never feeds back into its own glass).
+    pub(super) fn capture_region(
+        &mut self,
+        d3d: &ID3D11Device,
+        hwnd: HWND,
+        screen_x: i32,
+        screen_y: i32,
+        w: i32,
+        h: i32,
+    ) -> CaptureStatus {
+        if w <= 0 || h <= 0 || self.ensure_textures(d3d, w as u32, h as u32).is_err() {
+            return CaptureStatus::Unavailable;
+        }
+        let cached = if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
+        if !self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
+            self.restore_affinity(hwnd);
+            return cached;
+        }
+        let Some(rect) = self.dup.as_ref().map(|d| d.rect) else {
+            return cached;
+        };
+        let (ox, oy) = (screen_x - rect.0, screen_y - rect.1);
+
+        let Some(since) = self.excluded_since else {
+            let moved = (screen_x, screen_y, w, h) != self.last_rect;
+            if !self.has_frame || moved || self.backdrop_changed(ox, oy, w, h) {
+                self.set_affinity(hwnd, true);
+            }
+            return cached;
+        };
+
+        // The window is hidden from capture: give DWM a couple of frames, then take the newest backdrop frame.
+        if since.elapsed() < Duration::from_millis(45) {
+            return cached;
+        }
+        let mut got = false;
+        if let (Some(out), Some(bg_tex)) = (&self.dup, &self.bg_tex) {
+            loop {
+                let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+                let mut res: Option<IDXGIResource> = None;
+                if unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) }.is_err() {
+                    break;
+                }
+                if let Some(r) = &res {
+                    got |= Self::copy_region(d3d, r, bg_tex, ox, oy, w, h);
+                }
+                unsafe { let _ = out.dup.ReleaseFrame(); }
+            }
+        }
+        if !got && since.elapsed() < Duration::from_millis(250) {
+            return cached;
+        }
+        self.set_affinity(hwnd, false);
+        self.echo_until = Instant::now() + Duration::from_millis(160);
+        if got {
+            self.has_frame = true;
+            self.last_rect = (screen_x, screen_y, w, h);
+            return CaptureStatus::Updated;
+        }
+        cached
     }
 
     fn upload_params(&self, ctx: &ID3D11DeviceContext, params: &ShaderParams) -> Result<()> {
@@ -636,7 +673,11 @@ impl LiquidPass {
         swap: &IDXGISwapChain1,
         p: LiquidParams,
     ) -> Result<bool> {
-        let status = self.capture_region(d3d, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h, false);
+        let status = if self.has_frame {
+            CaptureStatus::Reused
+        } else {
+            self.capture_region(d3d, p.hwnd, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h)
+        };
         if status == CaptureStatus::Unavailable {
             return Ok(false);
         }
