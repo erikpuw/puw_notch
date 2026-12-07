@@ -220,6 +220,7 @@ struct ShaderParams {
 
 const BACKDROP_FADE: Duration = Duration::from_millis(160);
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
+const WINDOW_CHANGE_SETTLE: Duration = Duration::from_millis(400);
 
 fn eased_progress(start: Option<Instant>, span: Duration) -> f32 {
     let t = start.map_or(1.0, |at| (at.elapsed().as_secs_f32() / span.as_secs_f32()).min(1.0));
@@ -292,6 +293,7 @@ pub(super) struct LiquidPass {
     excluded_since: Option<Instant>,
     echo_until: Instant,
     retry_after: Option<Instant>,
+    recapture_at: Option<Instant>,
 }
 
 fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
@@ -454,6 +456,7 @@ impl LiquidPass {
                 excluded_since: None,
                 echo_until: Instant::now(),
                 retry_after: None,
+                recapture_at: None,
             })
         }
     }
@@ -592,6 +595,12 @@ impl LiquidPass {
         unsafe { ctx.CopyResource(&prev.tex, source) };
     }
 
+    /// Another window was minimized, restored, focused or moved: our own redraws may have hidden that change
+    /// from dirty-rect tracking, so take a fresh backdrop once the window animation has settled.
+    pub(super) fn recapture_soon(&mut self) {
+        self.recapture_at = Some(Instant::now() + WINDOW_CHANGE_SETTLE);
+    }
+
     /// True while a new backdrop is fading in or the glass is still appearing, so frames must keep coming.
     pub(super) fn transitioning(&self) -> bool {
         eased_progress(self.fade_start, BACKDROP_FADE) < 1.0 || eased_progress(self.reveal_start, GLASS_REVEAL) < 1.0
@@ -678,7 +687,9 @@ impl LiquidPass {
 
         let Some(since) = self.excluded_since else {
             let moved = (screen_x, screen_y, w, h) != self.last_rect;
-            if !self.has_frame || moved || self.backdrop_changed(ox, oy, w, h) {
+            let due = self.recapture_at.is_some_and(|at| Instant::now() >= at);
+            if !self.has_frame || moved || due || self.backdrop_changed(ox, oy, w, h) {
+                self.recapture_at = None;
                 self.set_affinity(hwnd, true);
             }
             return cached;
@@ -740,11 +751,7 @@ impl LiquidPass {
         swap: &IDXGISwapChain1,
         p: LiquidParams,
     ) -> Result<Option<f32>> {
-        let status = if self.has_frame {
-            CaptureStatus::Reused
-        } else {
-            self.capture_region(d3d, p.hwnd, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h)
-        };
+        let status = self.capture_region(d3d, p.hwnd, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h);
         if status == CaptureStatus::Unavailable {
             return Ok(None);
         }

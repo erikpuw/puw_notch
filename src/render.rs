@@ -1302,6 +1302,12 @@ impl Renderer {
         updated || pass.transitioning()
     }
 
+    pub fn recapture_liquid_backdrop(&mut self) {
+        if let Some(pass) = self.liquid.as_mut() {
+            pass.recapture_soon();
+        }
+    }
+
     pub fn set_moving(&mut self, moving: bool) {
         self.moving = moving;
     }

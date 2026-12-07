@@ -1921,7 +1921,10 @@ impl App {
                     None => self.click(x, y),
                 }
             }
-            WM_SCREENEVENT => unsafe { SetTimer(Some(self.hwnd), T_SETTLE, SETTLE_MS, None); },
+            WM_SCREENEVENT => {
+                self.renderer.recapture_liquid_backdrop();
+                unsafe { SetTimer(Some(self.hwnd), T_SETTLE, SETTLE_MS, None); }
+            }
             WM_LOCKKEY => {
                 let (name, on) = status::lock_state(wp.0);
                 self.show_banner(status_toast(tr("Bàn phím", "Keyboard"), name.to_string(), on_off(on), None, render::ICON_KEYBOARD), STATUS_MS);
