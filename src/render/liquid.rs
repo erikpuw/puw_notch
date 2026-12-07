@@ -99,10 +99,12 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     float2 lp = p - notch_origin;
     float sdf = sdNotch(lp);
 
-    // Smooth drop shadow outside the glass when expanded (suppress top-ear shadow on Ears)
-    float aa = max(fwidth(sdf), 0.85);
+    // Exact 1px linear SDF coverage (no fwidth 2x2 quad stepping, no hard threshold branch)
+    float mask = saturate(0.5 - sdf);
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
-    if (sdf > aa + 0.25) {
+
+    // Pure outside pixel: smooth drop shadow only
+    if (mask <= 0.0001) {
         if (open_amt > 0.001 && sh_top > 0.001) {
             float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
             float max_sh = 13.0 * scale;
@@ -112,11 +114,6 @@ float4 ps_main(VSOut inp) : SV_TARGET {
                 return float4(0.0, 0.0, 0.0, a);
             }
         }
-        return float4(0.0, 0.0, 0.0, 0.0);
-    }
-
-    float mask = 1.0 - smoothstep(-aa, aa, sdf);
-    if (mask <= 0.001) {
         return float4(0.0, 0.0, 0.0, 0.0);
     }
 
