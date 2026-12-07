@@ -443,6 +443,77 @@ fn find_place(typed: &str) -> Option<Place> {
 }
 
 fn current(p: &Place) -> Option<(Now, Vec<Hour>, Option<Sun>)> {
+    open_meteo(p).or_else(|| {
+        crate::system::log("weather: open-meteo gave nothing, asking wttr.in");
+        let url = format!("https://wttr.in/{:.4},{:.4}?format=j1", p.lat, p.lon);
+        let body = JsonObject::Parse(&HSTRING::from(fetch(&url)?)).ok()?;
+        from_wttr(&body, (crate::system::now_stamp() % 10_000 / 100) as u8)
+    })
+}
+
+fn parse_ampm(text: &str) -> Option<u16> {
+    let (clock, half) = text.trim().split_once(' ')?;
+    let (h, m) = clock.split_once(':')?;
+    let (h, m): (u16, u16) = (h.parse().ok()?, m.parse().ok()?);
+    if !(1..=12).contains(&h) || m >= 60 {
+        return None;
+    }
+    let h = match half {
+        "AM" => h % 12,
+        "PM" => h % 12 + 12,
+        _ => return None,
+    };
+    Some(h * 60 + m)
+}
+
+fn wttr_sky(code: u16) -> Sky {
+    match code {
+        113 => Sky::Clear,
+        116 => Sky::PartlyCloudy,
+        143 | 248 | 260 => Sky::Fog,
+        200 | 386 | 389 | 392 | 395 => Sky::Storm,
+        179 | 227 | 230 | 323 | 326 | 329 | 332 | 335 | 338 | 350 | 368 | 371 | 374 | 377 => Sky::Snow,
+        176 | 182 | 185 | 263 | 266 | 281 | 284 | 293..=320 | 353..=365 => Sky::Rain,
+        _ => Sky::Cloudy,
+    }
+}
+
+fn from_wttr(body: &JsonObject, now_hour: u8) -> Option<(Now, Vec<Hour>, Option<Sun>)> {
+    let field = |o: &JsonObject, k: &str| -> Option<f32> { o.GetNamedString(&HSTRING::from(k)).ok()?.to_string().trim().parse().ok() };
+    let c = body.GetNamedArray(&HSTRING::from("current_condition")).ok()?.GetObjectAt(0).ok()?;
+    let days = body.GetNamedArray(&HSTRING::from("weather")).ok()?;
+    let sun = days.GetObjectAt(0).ok().and_then(|d| {
+        let a = d.GetNamedArray(&HSTRING::from("astronomy")).ok()?.GetObjectAt(0).ok()?;
+        let clock = |k: &str| parse_ampm(&a.GetNamedString(&HSTRING::from(k)).ok()?.to_string());
+        let (rise, set) = (clock("sunrise")?, clock("sunset")?);
+        (rise < set).then_some(Sun { rise, set })
+    });
+    let is_day = |hour: u32| sun.map_or((6..18).contains(&hour), |s| (s.rise as u32..s.set as u32).contains(&(hour * 60)));
+    let now = Now {
+        temp: field(&c, "temp_C")?,
+        feels: field(&c, "FeelsLikeC")?,
+        humidity: field(&c, "humidity")?,
+        wind: field(&c, "windspeedKmph")?,
+        sky: wttr_sky(field(&c, "weatherCode")? as u16),
+        day: is_day(now_hour as u32),
+    };
+    let slots: Vec<(f32, u8, f32, Sky)> = (0..days.Size().unwrap_or(0))
+        .filter_map(|i| days.GetObjectAt(i).ok()?.GetNamedArray(&HSTRING::from("hourly")).ok())
+        .flat_map(|hours| (0..hours.Size().unwrap_or(0)).filter_map(move |i| hours.GetObjectAt(i).ok()).collect::<Vec<_>>())
+        .map(|h| Some((field(&h, "tempC")?, field(&h, "chanceofrain").unwrap_or(0.0) as u8, field(&h, "windspeedKmph")?, wttr_sky(field(&h, "weatherCode")? as u16))))
+        .collect::<Option<_>>()
+        .unwrap_or_default();
+    let hours = (0..24u32).map_while(|k| {
+        let at = now_hour as u32 + k;
+        let (slot, frac) = ((at / 3) as usize, (at % 3) as f32 / 3.0);
+        let (temp, rain, wind, sky) = *slots.get(slot)?;
+        let next = slots.get(slot + 1).map_or(temp, |s| s.0);
+        Some(Hour { hour: (at % 24) as u8, temp: temp + (next - temp) * frac, rain, wind, sky, day: is_day(at % 24) })
+    }).collect();
+    Some((now, hours, sun))
+}
+
+fn open_meteo(p: &Place) -> Option<(Now, Vec<Hour>, Option<Sun>)> {
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={:.4}&longitude={:.4}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,precipitation_probability,wind_speed_10m,weather_code,is_day&daily=sunrise,sunset&forecast_hours=24&timezone=auto",
         p.lat, p.lon
@@ -646,5 +717,63 @@ mod tests {
         assert_eq!(parse_place("1.5,2.5,Tên, có phẩy"), Some(Place { name: "Tên, có phẩy".into(), lat: 1.5, lon: 2.5 }));
         assert_eq!(parse_place("x,2,Hue"), None);
         assert_eq!(parse_place("1,2,"), None);
+    }
+
+    fn wttr_day(date: &str, temps: [u8; 8], code: u16) -> String {
+        let hours: Vec<String> = temps.iter().enumerate().map(|(i, t)| {
+            format!(r#"{{"time":"{}","tempC":"{t}","chanceofrain":"{}","windspeedKmph":"{}","weatherCode":"{code}"}}"#, i * 300, 10 * i, 5 + i)
+        }).collect();
+        format!(r#"{{"date":"{date}","astronomy":[{{"sunrise":"06:00 AM","sunset":"05:31 PM"}}],"hourly":[{}]}}"#, hours.join(","))
+    }
+
+    fn wttr_sample() -> JsonObject {
+        let body = format!(
+            r#"{{"current_condition":[{{"temp_C":"26","FeelsLikeC":"30","humidity":"92","windspeedKmph":"4","weatherCode":"113"}}],"weather":[{},{}]}}"#,
+            wttr_day("2026-12-08", [20, 23, 26, 29, 32, 29, 26, 23], 176),
+            wttr_day("2026-12-09", [21, 22, 23, 24, 25, 26, 27, 28], 116),
+        );
+        JsonObject::Parse(&HSTRING::from(body)).unwrap()
+    }
+
+    #[test]
+    fn wttr_reads_twelve_hour_clocks() {
+        assert_eq!(parse_ampm("06:00 AM"), Some(360));
+        assert_eq!(parse_ampm("05:31 PM"), Some(17 * 60 + 31));
+        assert_eq!(parse_ampm("12:05 AM"), Some(5));
+        assert_eq!(parse_ampm("12:30 PM"), Some(12 * 60 + 30));
+        assert_eq!(parse_ampm("13:00 PM"), None);
+        assert_eq!(parse_ampm("noon"), None);
+    }
+
+    #[test]
+    fn wttr_codes_map_to_the_same_skies() {
+        assert_eq!(wttr_sky(113), Sky::Clear);
+        assert_eq!(wttr_sky(116), Sky::PartlyCloudy);
+        assert_eq!(wttr_sky(122), Sky::Cloudy);
+        assert_eq!(wttr_sky(248), Sky::Fog);
+        assert_eq!(wttr_sky(176), Sky::Rain);
+        assert_eq!(wttr_sky(308), Sky::Rain);
+        assert_eq!(wttr_sky(338), Sky::Snow);
+        assert_eq!(wttr_sky(389), Sky::Storm);
+        assert_eq!(wttr_sky(1), Sky::Cloudy);
+    }
+
+    #[test]
+    fn wttr_fills_now_sun_and_twenty_four_hours_from_the_current_hour() {
+        let (now, hours, sun) = from_wttr(&wttr_sample(), 22).unwrap();
+        assert_eq!(now, Now { temp: 26.0, feels: 30.0, humidity: 92.0, wind: 4.0, sky: Sky::Clear, day: false });
+        assert_eq!(sun, Some(Sun { rise: 360, set: 17 * 60 + 31 }));
+        assert_eq!(hours.len(), 24);
+        assert_eq!(hours.iter().map(|h| h.hour).take(4).collect::<Vec<_>>(), vec![22, 23, 0, 1]);
+        assert!((hours[0].temp - (23.0 - 2.0 / 3.0)).abs() < 0.001, "22:00 sits a third of the way from 21:00 to the next day's 00:00, got {}", hours[0].temp);
+        assert_eq!((hours[0].rain, hours[0].wind, hours[0].sky, hours[0].day), (70, 12.0, Sky::Rain, false));
+        assert_eq!((hours[2].temp, hours[2].sky), (21.0, Sky::PartlyCloudy), "midnight is the next day's first slot");
+        assert!(hours[10].day, "08:00 is after sunrise");
+    }
+
+    #[test]
+    fn wttr_without_numbers_gives_nothing() {
+        let body = JsonObject::Parse(&HSTRING::from(r#"{"current_condition":[{"temp_C":"x"}],"weather":[]}"#)).unwrap();
+        assert!(from_wttr(&body, 10).is_none());
     }
 }
