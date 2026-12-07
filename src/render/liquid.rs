@@ -528,11 +528,13 @@ impl LiquidPass {
         };
         match created {
             Ok(d) => {
+                crate::system::log("liquid: desktop duplication ready");
                 self.dup = Some(d);
                 self.retry_after = None;
                 true
             }
-            Err(_) => {
+            Err(e) => {
+                crate::system::log(&format!("liquid: desktop duplication refused ({:?}), retry in 1200 ms", e.code()));
                 self.retry_after = Some(Instant::now() + Duration::from_millis(1200));
                 false
             }
@@ -577,6 +579,7 @@ impl LiquidPass {
         unsafe {
             let _ = SetWindowDisplayAffinity(hwnd, if excluded { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
         }
+        crate::system::log(if excluded { "liquid: notch hidden from capture" } else { "liquid: notch shown to capture again" });
         self.excluded_since = excluded.then(Instant::now);
     }
 
@@ -628,7 +631,7 @@ impl LiquidPass {
                 let mut res: Option<IDXGIResource> = None;
                 if let Err(e) = unsafe { out.dup.AcquireNextFrame(0, &mut info, &mut res) } {
                     if e.code() != DXGI_ERROR_WAIT_TIMEOUT {
-                        lost = Some(e.code() == DXGI_ERROR_ACCESS_LOST);
+                        lost = Some(e.code());
                     }
                     break;
                 }
@@ -657,9 +660,11 @@ impl LiquidPass {
             }
         }
         self.dirty_buf = dirty;
-        if let Some(access_lost) = lost {
+        if let Some(code) = lost {
+            let wait = if code == DXGI_ERROR_ACCESS_LOST { 500 } else { 1500 };
+            crate::system::log(&format!("liquid: desktop duplication lost ({code:?}), retry in {wait} ms"));
             self.dup = None;
-            self.retry_after = Some(Instant::now() + Duration::from_millis(if access_lost { 500 } else { 1500 }));
+            self.retry_after = Some(Instant::now() + Duration::from_millis(wait));
         }
         if !copied {
             return cached;

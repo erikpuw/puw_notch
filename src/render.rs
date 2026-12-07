@@ -1046,6 +1046,7 @@ pub struct Renderer {
     surface: Option<Surface>,
     liquid: Option<liquid::LiquidPass>,
     liquid_failed: bool,
+    liquid_drawn: bool,
     last_canvas: (i32, i32, i32, i32),
     w: i32,
     h: i32,
@@ -1206,7 +1207,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), region: (0, 0, 0, 0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -1330,6 +1331,9 @@ impl Renderer {
                 }
             }
             if window != self.placed {
+                if !self.moving && self.glass && self.glass_style == notch::GlassStyle::Liquid {
+                    crate::system::log(&format!("window moved while still: {:?} -> {:?}, shift {}", self.placed, window, shift));
+                }
                 self.placed = window;
                 let _ = SetWindowPos(hwnd, None, window.0, window.1, window.2, window.3, SWP_NOZORDER | SWP_NOACTIVATE);
             }
@@ -2064,6 +2068,11 @@ impl Renderer {
             }
         }
         let liquid_rendered = liquid_reveal.is_some();
+        let liquid_wanted = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
+        if liquid_wanted && liquid_rendered != self.liquid_drawn {
+            crate::system::log(if liquid_rendered { "liquid: glass drawn by the liquid pass" } else { "liquid: fell back to the plain glass (no backdrop)" });
+        }
+        self.liquid_drawn = liquid_rendered;
         unsafe {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
