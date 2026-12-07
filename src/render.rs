@@ -1213,7 +1213,8 @@ impl Renderer {
         }
     }
 
-    fn lose_device(&mut self) -> Result<()> {
+    fn lose_device(&mut self, why: &str) -> Result<()> {
+        crate::system::log(&format!("GPU device lost ({why}), removed reason {:?}; making it again", unsafe { self.d3d.GetDeviceRemovedReason() }));
         (self.d3d, self.ctx, self.rt) = gpu_device(&self.factory)?;
         self.surface = None;
         self.liquid = None;
@@ -1885,8 +1886,7 @@ impl Renderer {
                     return Err(e);
                 }
                 LAST_MS.store(now, Ordering::Relaxed);
-                crate::system::log(&format!("draw failed: {e} ({:?}); making the device again", e.code()));
-                self.lose_device()?;
+                self.lose_device(&format!("draw failed: {e} ({:?})", e.code()))?;
                 Ok(true)
             }
             ok => ok,
@@ -2374,7 +2374,7 @@ impl Renderer {
                 if e.code() != D2DERR_RECREATE_TARGET {
                     return Err(e);
                 }
-                self.lose_device()?;
+                self.lose_device("EndDraw asked to recreate the target")?;
                 return Ok(true);
             }
             #[cfg(test)]
@@ -2387,7 +2387,7 @@ impl Renderer {
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(0, DXGI_PRESENT(0));
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
-                self.lose_device()?;
+                self.lose_device(&format!("Present returned {shown:?}"))?;
                 return Ok(true);
             }
             shown.ok()?;
