@@ -1298,7 +1298,8 @@ impl Renderer {
         let (Some(pass), Some(hwnd)) = (self.liquid.as_mut(), self.surface.as_ref().map(|s| s.hwnd)) else {
             return false;
         };
-        pass.capture_region(&self.d3d, hwnd, x, y, w, h) == liquid::CaptureStatus::Updated
+        let updated = pass.capture_region(&self.d3d, hwnd, x, y, w, h) == liquid::CaptureStatus::Updated;
+        updated || pass.transitioning()
     }
 
     pub fn set_moving(&mut self, moving: bool) {
@@ -2022,7 +2023,7 @@ impl Renderer {
             }
         }
 
-        let mut liquid_rendered = false;
+        let mut liquid_reveal = None;
         if glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999 {
             if self.liquid.is_none() && !self.liquid_failed {
                 match liquid::LiquidPass::new(&self.d3d) {
@@ -2056,11 +2057,12 @@ impl Renderer {
                     open,
                 };
                 match pass.render(&self.d3d, &surface.swap, lp) {
-                    Ok(ok) => liquid_rendered = ok,
+                    Ok(reveal) => liquid_reveal = reveal,
                     Err(e) => crate::system::log(&format!("liquid render failed: {e}")),
                 }
             }
         }
+        let liquid_rendered = liquid_reveal.is_some();
         unsafe {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
@@ -2193,7 +2195,7 @@ impl Renderer {
                     geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
                     maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                     maskTransform: Matrix3x2::identity(),
-                    opacity: 1.0,
+                    opacity: liquid_reveal.unwrap_or(1.0),
                     opacityBrush: std::mem::ManuallyDrop::new(None),
                     layerOptions: D2D1_LAYER_OPTIONS_NONE,
                 };

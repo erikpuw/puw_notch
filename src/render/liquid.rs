@@ -24,6 +24,7 @@ use windows::Win32::Graphics::Dxgi::{
 
 const HLSL_SRC: &str = r#"
 Texture2D bgTex : register(t0);
+Texture2D prevTex : register(t1);
 SamplerState bgSamp : register(s0);
 
 cbuffer Params : register(b0) {
@@ -39,6 +40,9 @@ cbuffer Params : register(b0) {
     float is_light;
     float open_amt;
     float2 blur_dir;
+    float fade;
+    float reveal;
+    float2 pad_;
 };
 
 struct VSOut {
@@ -68,6 +72,12 @@ float4 ps_blur(VSOut inp) : SV_TARGET {
     return float4(acc, 1.0);
 }
 
+float4 ps_mix(VSOut inp) : SV_TARGET {
+    float3 a = prevTex.SampleLevel(bgSamp, inp.uv, 0).rgb;
+    float3 b = bgTex.SampleLevel(bgSamp, inp.uv, 0).rgb;
+    return float4(lerp(a, b, fade), 1.0);
+}
+
 float sdNotch(float2 lp) {
     float2 half_sz = notch_size * 0.5;
     float2 pos = lp - half_sz;
@@ -95,7 +105,7 @@ float3 saturateColor(float3 c, float sat) {
     return saturate(lerp(float3(luma, luma, luma), c, sat));
 }
 
-float4 ps_main(VSOut inp) : SV_TARGET {
+float4 glass_px(VSOut inp) {
     float2 p = inp.uv * canvas_size;
     float2 lp = p - notch_origin;
     float sdf = sdNotch(lp);
@@ -182,6 +192,10 @@ float4 ps_main(VSOut inp) : SV_TARGET {
     }
     return glass_pm;
 }
+
+float4 ps_main(VSOut inp) : SV_TARGET {
+    return glass_px(inp) * reveal;
+}
 "#;
 
 #[repr(C)]
@@ -199,6 +213,17 @@ struct ShaderParams {
     is_light: f32,
     open_amt: f32,
     blur_dir: [f32; 2],
+    fade: f32,
+    reveal: f32,
+    pad: [f32; 2],
+}
+
+const BACKDROP_FADE: Duration = Duration::from_millis(160);
+const GLASS_REVEAL: Duration = Duration::from_millis(220);
+
+fn eased_progress(start: Option<Instant>, span: Duration) -> f32 {
+    let t = start.map_or(1.0, |at| (at.elapsed().as_secs_f32() / span.as_secs_f32()).min(1.0));
+    t * t * (3.0 - 2.0 * t)
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +251,7 @@ pub(super) struct LiquidParams {
 pub(super) enum CaptureStatus {
     Updated,
     Reused,
+    Pending,
     Unavailable,
 }
 
@@ -235,7 +261,7 @@ struct OutputDup {
 }
 
 struct BlurTarget {
-    _tex: ID3D11Texture2D,
+    tex: ID3D11Texture2D,
     rtv: ID3D11RenderTargetView,
     srv: ID3D11ShaderResourceView,
 }
@@ -243,6 +269,7 @@ struct BlurTarget {
 pub(super) struct LiquidPass {
     vs: ID3D11VertexShader,
     ps_blur: ID3D11PixelShader,
+    ps_mix: ID3D11PixelShader,
     ps: ID3D11PixelShader,
     cbuf: ID3D11Buffer,
     sampler: ID3D11SamplerState,
@@ -251,6 +278,10 @@ pub(super) struct LiquidPass {
     bg_tex: Option<ID3D11Texture2D>,
     bg_srv: Option<ID3D11ShaderResourceView>,
     bg_size: (u32, u32),
+    prev: Option<BlurTarget>,
+    mixed: Option<BlurTarget>,
+    fade_start: Option<Instant>,
+    reveal_start: Option<Instant>,
     blur_a: Option<BlurTarget>,
     blur_b: Option<BlurTarget>,
     blur_size: (u32, u32),
@@ -319,7 +350,7 @@ fn make_blur_target(d3d: &ID3D11Device, w: u32, h: u32) -> Result<BlurTarget> {
         let mut srv = None;
         d3d.CreateShaderResourceView(&tex, None, Some(&mut srv))?;
         let srv = srv.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-        Ok(BlurTarget { _tex: tex, rtv, srv })
+        Ok(BlurTarget { tex, rtv, srv })
     }
 }
 
@@ -331,6 +362,7 @@ impl LiquidPass {
     pub(super) fn new(d3d: &ID3D11Device) -> Result<Self> {
         let vs_blob = compile_shader("vs_main", "vs_4_0")?;
         let blur_blob = compile_shader("ps_blur", "ps_4_0")?;
+        let mix_blob = compile_shader("ps_mix", "ps_4_0")?;
         let ps_blob = compile_shader("ps_main", "ps_4_0")?;
         unsafe {
             let blob_bytes = |b: &ID3DBlob| {
@@ -343,6 +375,10 @@ impl LiquidPass {
             let mut ps_blur = None;
             d3d.CreatePixelShader(blob_bytes(&blur_blob), None, Some(&mut ps_blur))?;
             let ps_blur = ps_blur.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+
+            let mut ps_mix = None;
+            d3d.CreatePixelShader(blob_bytes(&mix_blob), None, Some(&mut ps_mix))?;
+            let ps_mix = ps_mix.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
 
             let mut ps = None;
             d3d.CreatePixelShader(blob_bytes(&ps_blob), None, Some(&mut ps))?;
@@ -395,6 +431,7 @@ impl LiquidPass {
             Ok(Self {
                 vs,
                 ps_blur,
+                ps_mix,
                 ps,
                 cbuf,
                 sampler,
@@ -403,6 +440,10 @@ impl LiquidPass {
                 bg_tex: None,
                 bg_srv: None,
                 bg_size: (0, 0),
+                prev: None,
+                mixed: None,
+                fade_start: None,
+                reveal_start: None,
                 blur_a: None,
                 blur_b: None,
                 blur_size: (0, 0),
@@ -447,6 +488,9 @@ impl LiquidPass {
                 self.bg_size = (w, h);
                 self.has_frame = false;
             }
+            self.prev = Some(make_blur_target(d3d, w, h)?);
+            self.mixed = Some(make_blur_target(d3d, w, h)?);
+            self.fade_start = None;
         }
         let bw = (w / 2).max(1);
         let bh = (h / 2).max(1);
@@ -539,6 +583,20 @@ impl LiquidPass {
         true
     }
 
+    /// Saves the backdrop on screen right now (mid-fade blend included) as the starting image of the next fade.
+    fn keep_shown_backdrop(d3d: &ID3D11Device, bg_tex: &ID3D11Texture2D, prev: Option<&BlurTarget>, mid_fade: Option<&BlurTarget>) {
+        let (Some(prev), Ok(ctx)) = (prev, unsafe { d3d.GetImmediateContext() }) else {
+            return;
+        };
+        let source: &ID3D11Texture2D = mid_fade.map_or(bg_tex, |m| &m.tex);
+        unsafe { ctx.CopyResource(&prev.tex, source) };
+    }
+
+    /// True while a new backdrop is fading in or the glass is still appearing, so frames must keep coming.
+    pub(super) fn transitioning(&self) -> bool {
+        eased_progress(self.fade_start, BACKDROP_FADE) < 1.0 || eased_progress(self.reveal_start, GLASS_REVEAL) < 1.0
+    }
+
     fn set_affinity(&mut self, hwnd: HWND, excluded: bool) {
         unsafe {
             let _ = SetWindowDisplayAffinity(hwnd, if excluded { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
@@ -608,10 +666,10 @@ impl LiquidPass {
         if w <= 0 || h <= 0 || self.ensure_textures(d3d, w as u32, h as u32).is_err() {
             return CaptureStatus::Unavailable;
         }
-        let cached = if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
+        let cached = if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Pending };
         if !self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
             self.restore_affinity(hwnd);
-            return cached;
+            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
         }
         let Some(rect) = self.dup.as_ref().map(|d| d.rect) else {
             return cached;
@@ -631,6 +689,7 @@ impl LiquidPass {
             return cached;
         }
         let mut got = false;
+        let fading = eased_progress(self.fade_start, BACKDROP_FADE) < 1.0;
         if let (Some(out), Some(bg_tex)) = (&self.dup, &self.bg_tex) {
             loop {
                 let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
@@ -639,6 +698,9 @@ impl LiquidPass {
                     break;
                 }
                 if let Some(r) = &res {
+                    if !got && self.has_frame {
+                        Self::keep_shown_backdrop(d3d, bg_tex, self.prev.as_ref(), self.mixed.as_ref().filter(|_| fading));
+                    }
                     got |= Self::copy_region(d3d, r, bg_tex, ox, oy, w, h);
                 }
                 unsafe { let _ = out.dup.ReleaseFrame(); }
@@ -650,6 +712,11 @@ impl LiquidPass {
         self.set_affinity(hwnd, false);
         self.echo_until = Instant::now() + Duration::from_millis(160);
         if got {
+            if self.has_frame {
+                self.fade_start = Some(Instant::now());
+            } else {
+                self.reveal_start = Some(Instant::now());
+            }
             self.has_frame = true;
             self.last_rect = (screen_x, screen_y, w, h);
             return CaptureStatus::Updated;
@@ -672,18 +739,23 @@ impl LiquidPass {
         d3d: &ID3D11Device,
         swap: &IDXGISwapChain1,
         p: LiquidParams,
-    ) -> Result<bool> {
+    ) -> Result<Option<f32>> {
         let status = if self.has_frame {
             CaptureStatus::Reused
         } else {
             self.capture_region(d3d, p.hwnd, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h)
         };
         if status == CaptureStatus::Unavailable {
-            return Ok(false);
+            return Ok(None);
         }
-        let Some(bg_srv) = &self.bg_srv else {
-            return Ok(false);
+        let Some(bg_srv) = self.bg_srv.clone() else {
+            return Ok(None);
         };
+        let reveal = if self.has_frame { eased_progress(self.reveal_start, GLASS_REVEAL) } else { 0.0 };
+        let fade = eased_progress(self.fade_start, BACKDROP_FADE);
+        if fade >= 1.0 {
+            self.fade_start = None;
+        }
         unsafe {
             let ctx: ID3D11DeviceContext = d3d.GetImmediateContext()?;
             let back: ID3D11Texture2D = swap.GetBuffer(0)?;
@@ -704,6 +776,9 @@ impl LiquidPass {
                 is_light: if p.is_light { 1.0 } else { 0.0 },
                 open_amt: p.open,
                 blur_dir: [0.0, 0.0],
+                fade,
+                reveal,
+                pad: [0.0, 0.0],
             };
 
             ctx.RSSetState(&self.raster);
@@ -713,6 +788,21 @@ impl LiquidPass {
             ctx.VSSetShader(&self.vs, None);
             ctx.PSSetConstantBuffers(0, Some(&[Some(self.cbuf.clone())]));
             ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
+
+            let backdrop = match (&self.prev, &self.mixed) {
+                (Some(prev), Some(mixed)) if self.fade_start.is_some() => {
+                    ctx.RSSetViewports(Some(&[D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: p.canvas_w as f32, Height: p.canvas_h as f32, MinDepth: 0.0, MaxDepth: 1.0 }]));
+                    ctx.PSSetShader(&self.ps_mix, None);
+                    self.upload_params(&ctx, &params)?;
+                    ctx.PSSetShaderResources(0, Some(&[None, None]));
+                    ctx.OMSetRenderTargets(Some(&[Some(mixed.rtv.clone())]), None);
+                    ctx.PSSetShaderResources(0, Some(&[Some(bg_srv.clone()), Some(prev.srv.clone())]));
+                    ctx.Draw(3, 0);
+                    ctx.PSSetShaderResources(0, Some(&[None, None]));
+                    mixed.srv.clone()
+                }
+                _ => bg_srv,
+            };
 
             // Separable half-res Gaussian blur passes driven 1:1 by blur_sigma (0 = skipped, sharp glass)
             let final_srv = if p.blur_sigma >= 0.25 {
@@ -736,7 +826,7 @@ impl LiquidPass {
                     let dy = radius_scale / bh as f32;
 
                     for pass_i in 0..passes {
-                        let src = if pass_i == 0 { bg_srv } else { &bb.srv };
+                        let src = if pass_i == 0 { &backdrop } else { &bb.srv };
                         params.blur_dir = [dx, 0.0];
                         self.upload_params(&ctx, &params)?;
                         ctx.PSSetShaderResources(0, Some(&[None]));
@@ -753,10 +843,10 @@ impl LiquidPass {
                     }
                     &bb.srv
                 } else {
-                    bg_srv
+                    &backdrop
                 }
             } else {
-                bg_srv
+                &backdrop
             };
 
             // Final refraction composite pass (only 1..3 texture fetches per pixel!)
@@ -781,7 +871,7 @@ impl LiquidPass {
             ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(None, None);
         }
-        Ok(true)
+        Ok(Some(reveal))
     }
 }
 
@@ -793,11 +883,27 @@ mod tests {
     fn liquid_hlsl_shaders_compile_cleanly() {
         let vs = compile_shader("vs_main", "vs_4_0").expect("vs_main should compile");
         let blur = compile_shader("ps_blur", "ps_4_0").expect("ps_blur should compile");
+        let mix = compile_shader("ps_mix", "ps_4_0").expect("ps_mix should compile");
         let ps = compile_shader("ps_main", "ps_4_0").expect("ps_main should compile");
         unsafe {
             assert!(vs.GetBufferSize() > 0);
             assert!(blur.GetBufferSize() > 0);
+            assert!(mix.GetBufferSize() > 0);
             assert!(ps.GetBufferSize() > 0);
         }
+    }
+
+    #[test]
+    fn shader_params_fill_whole_constant_registers() {
+        assert_eq!(std::mem::size_of::<ShaderParams>() % 16, 0);
+    }
+
+    #[test]
+    fn transitions_ease_from_zero_to_one() {
+        assert_eq!(eased_progress(None, BACKDROP_FADE), 1.0);
+        let fresh = eased_progress(Some(Instant::now()), GLASS_REVEAL);
+        assert!(fresh < 0.05, "a transition that just started shows almost nothing: {fresh}");
+        let done = eased_progress(Some(Instant::now() - GLASS_REVEAL * 2), GLASS_REVEAL);
+        assert_eq!(done, 1.0);
     }
 }
