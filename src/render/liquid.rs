@@ -40,6 +40,7 @@ cbuffer Params : register(b0) {
     float open_amt;
     float2 blur_dir;
     float reveal;
+    float4 bubble;
 };
 
 struct VSOut {
@@ -68,7 +69,7 @@ float4 ps_blur(VSOut inp) : SV_TARGET {
     return float4(acc, 1.0);
 }
 
-float sdNotch(float2 lp) {
+float sdBody(float2 lp) {
     float2 half_sz = notch_size * 0.5;
     float2 pos = lp - half_sz;
     if (is_pill > 0.5) {
@@ -88,6 +89,28 @@ float sdNotch(float2 lp) {
         }
         return d_body;
     }
+}
+
+float sdBubble(float2 lp) {
+    return length(lp - bubble.xy) - bubble.z;
+}
+
+float sdNotch(float2 lp) {
+    float d = sdBody(lp);
+    if (bubble.z <= 0.05) {
+        return d;
+    }
+    float b = sdBubble(lp);
+    float k = max(bubble.w, 0.001);
+    float h = max(k - abs(d - b), 0.0) / k;
+    return min(d, b) - h * h * k * 0.25;
+}
+
+float bubbleSide(float2 lp) {
+    if (bubble.z <= 0.05) {
+        return 0.0;
+    }
+    return saturate((sdBody(lp) - sdBubble(lp)) / (4.0 * scale));
 }
 
 float3 saturateColor(float3 c, float sat) {
@@ -132,7 +155,7 @@ float4 glass_px(VSOut inp) {
     float glen = length(grad);
     float2 nrm = (glen > 1e-4) ? (grad / glen) : float2(0.0, 1.0);
 
-    float top_mask = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, 16.0 * scale, lp.y);
+    float top_mask = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 16.0 * scale, lp.y), bubbleSide(lp));
     float meniscus = saturate(max(-sdf, 0.0) / (22.0 * scale));
     float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
     float rim_f = 1.0 - height;
@@ -191,6 +214,7 @@ struct ShaderParams {
     open_amt: f32,
     blur_dir: [f32; 2],
     reveal: f32,
+    bubble: [f32; 4],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
@@ -234,6 +258,7 @@ pub(super) struct LiquidParams {
     pub tint_alpha: f32,
     pub is_pill: bool,
     pub open: f32,
+    pub bubble: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -716,6 +741,7 @@ impl LiquidPass {
                 open_amt: p.open,
                 blur_dir: [0.0, 0.0],
                 reveal,
+                bubble: p.bubble,
             };
 
             ctx.RSSetState(&self.raster);

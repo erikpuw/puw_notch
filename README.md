@@ -8,7 +8,7 @@
 
 <p align="center">
   Nhạc, việc, thông báo, thời tiết, lịch và một chú robot nhỏ, gói gọn ở mép trên màn hình theo kiểu Dynamic Island.<br>
-  Viết bằng Rust, exe ~1213 KB, không WebView, không cần cài Visual C++ Redistributable.
+  Viết bằng Rust, exe ~1228 KB, không WebView, không cần cài Visual C++ Redistributable.
 </p>
 
 <p align="center"><b>Tiếng Việt</b> · <a href="README.en.md">English</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=B%E1%BA%A3n%20m%E1%BB%9Bi%20nh%E1%BA%A5t" alt="Bản mới nhất" valign="middle"></a></p>
@@ -20,10 +20,11 @@
 | Tính năng | Làm gì |
 |---|---|
 | **Notch** | Giờ, vòng pin và sóng nhạc. Rê chuột để mở bảng. Hai kiểu, chọn trong Cài đặt: tai thỏ hoặc viên thuốc nổi. |
+| **Bong bóng** | Khi đang Tập trung, có tác vụ nền hoặc tới giờ nhắc, một bong bóng tròn tách khỏi notch như giọt nước và nằm bên phải. Bấm vào để mở trang tương ứng. Mở bảng hay có banner thì bong bóng nhập lại, xong thì tách ra lại. |
 | **Tự né** | Thu mini khi đè lên chữ bên dưới, ẩn khi chơi game hoặc xem phim toàn màn hình. Vẫn hiện khi quay hoặc chia sẻ màn hình, trừ khi dùng kính Liquid Glass. |
 | **Banner** | Thông báo Windows, âm lượng, độ sáng, mic, Caps/Num Lock, pin, USB, Wi-Fi, Bluetooth, máy bay. Nhiều thông báo đến cùng lúc thì hiện lần lượt. |
 | **Banner mạng** | Wi-Fi, Bluetooth và máy bay mỗi thứ một banner. Wi-Fi bật hoặc máy bay tắt thì banner liệt kê từng bước (kết nối mạng, VPN, thiết bị Bluetooth), tích xanh khi xong. Bật tắt nhanh chỉ giữ trạng thái cuối. |
-| **Tác vụ trực tiếp** | Tiến trình sao chép, xóa tệp, tải file và build hiện thành banner. Mặc định tắt, [chi tiết](#tác-vụ-nền-trực-tiếp). |
+| **Tác vụ trực tiếp** | Sao chép, xóa tệp, tải file và build đang chạy hiện trong bong bóng, xong thì banner báo kết quả. Mặc định tắt, [chi tiết](#tác-vụ-nền-trực-tiếp). |
 | **Duyệt trên notch** | Câu hỏi của Claude Code, Codex và Antigravity hiện thành banner, bấm **Đồng ý** / **Không**. Không tự duyệt. [Cách thiết lập](#thiết-lập-cho-claude-code-tuỳ-chọn). |
 | **Robot** | 30 giây không đụng máy thì mặt robot thay đồng hồ: mừng khi pin đầy, buồn khi pin yếu. Bật / tắt trong Cài đặt. |
 | **Nhẹ** | Khi nghỉ chừng 7 MB RAM và 0% CPU, phát nhạc chừng 14 MB, mở trang Nhạc chừng 22 MB ([ảnh Task Manager](#nhẹ-và-menu-tray)). |
@@ -40,9 +41,9 @@ Trang đã ẩn trong Cài đặt thì ngừng hẳn.
 | **Nhạc** | Ảnh bìa, lời đồng bộ, điều khiển phát, kéo thanh để tua (Windows, iTunes, foobar2000). Nút lời mở rộng bảng; nền theo màu bìa. |
 | **Ghi chú** | Ghi chú và lịch hẹn trong một danh sách. Gõ "Họp 20:00" hay "Khám răng 28/10 14:30". Quá giờ tô đỏ; ⚙ chọn nhắc trước. |
 | **Task** | Việc lặp theo tuần, tháng hoặc quý, kèm lịch tuần có chấm màu. Báo đúng giờ hạn đã đặt (và nhắc khi mở máy từ 7 ngày trước hạn nếu bật) bằng hộp giữa màn hình, phía sau mờ đi. "Đã làm" là xong kỳ đó; "Nhắc lại sau" thì báo tiếp sau 30 phút (chỉnh được). |
-| **Tập trung** | Pomodoro: cả chu kỳ (4 vòng 25 phút, nghỉ 5 và 15) trên một thanh. Hết đoạn thì banner báo và đoạn kế tự chạy. |
+| **Tập trung** | Pomodoro: cả chu kỳ (4 vòng 25 phút, nghỉ 5 và 15) trên một thanh. Đang đếm thì bong bóng hiện số phút còn lại. Hết đoạn thì banner báo và đoạn kế tự chạy. |
 | **Thông báo** | ~30 thông báo Windows gần nhất, bấm để mở app. "Xóa hết" chỉ ẩn trong notch. |
-| **Sức khỏe** | Nhắc uống nước và đứng dậy, nút tròn để ghi nhận, chỉnh ở ⚙. |
+| **Sức khỏe** | Nhắc uống nước và đứng dậy bằng bong bóng, nút tròn để ghi nhận, chỉnh ở ⚙. |
 | **Thời tiết** | Gõ tên thành phố một lần: nhiệt độ, 5 mốc giờ tới trên một đường cong kèm khả năng mưa, cảm giác, độ ẩm, gió, °C \| °F. Nút mặt trời đổi sang đường đi của mặt trời. Dữ liệu Open-Meteo, khi Open-Meteo hết lượt thì lấy từ wttr.in. |
 | **Lịch** | Một tháng, tuần từ thứ Hai, ngày chọn hiện lớn bên trái. Không có ngày lễ. Ở máy đặt vùng Việt Nam, Trung Quốc, Hồng Kông, Ma Cao, Đài Loan hoặc Hàn Quốc có nút **Dương \| Âm** để xem âm lịch. |
 | **Giới hạn** | Hạn mức 5 giờ và tuần của Claude, Codex, Antigravity, mỗi app một tab, chỉ hiện app có trên máy. Banner báo khi qua 80% và 95%. |
@@ -53,10 +54,10 @@ Ghi công: dữ liệu thời tiết [Open-Meteo](https://open-meteo.com) (CC BY
 
 ## Tác vụ nền trực tiếp
 
-Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (mặc định tắt). Mỗi lần hiện một tác vụ, ưu tiên Explorer, rồi tải file, rồi build; còn tác vụ khác thì tiêu đề có thêm **+N**.
+Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (mặc định tắt). Trong lúc chạy, bong bóng cạnh notch hiện vòng phần trăm; tải file và build không có phần trăm thì vòng quay. Mỗi lần theo một tác vụ, ưu tiên Explorer, rồi tải file, rồi build. Xong thì banner báo kết quả.
 
-- **Explorer:** sao chép, di chuyển, xóa và giải nén, kèm phần trăm và thanh tiến trình. Không bắt được thao tác quá nhanh hoặc không có cửa sổ tiến trình.
-- **Tải file:** thư mục Downloads của Windows và thư mục tải của Edge, Chrome, Brave. Hiện tên file, MB đã tải và MB/s; tải xong bấm banner để mở thư mục. Không có phần trăm, chưa hỗ trợ Firefox.
+- **Explorer:** sao chép, di chuyển, xóa và giải nén, kèm phần trăm. Không bắt được thao tác quá nhanh hoặc không có cửa sổ tiến trình.
+- **Tải file:** thư mục Downloads của Windows và thư mục tải của Edge, Chrome, Brave. Tải xong banner hiện tên file và dung lượng, bấm vào để mở thư mục. Không có phần trăm, chưa hỗ trợ Firefox.
 - **Build:** cargo, msbuild, dotnet, make, cmake, ninja, go chạy từ terminal. Kết thúc báo dấu tích xanh hoặc dấu ✕ đỏ theo mã thoát.
 
 ## Ảnh chụp
@@ -65,7 +66,7 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![Nhạc](assets/screenshots/page-music.png)<br>**Nhạc**: ảnh bìa, tên bài, lời, nền và đường aurora theo màu bìa | ![Nhạc khi không phát](assets/screenshots/page-music-empty.png)<br>**Nhạc** khi chưa phát gì |
 | ![Ghi chú](assets/screenshots/page-tasks.png)<br>**Ghi chú**: ghi chú và lịch hẹn trong một danh sách | ![Thông báo](assets/screenshots/page-notifications.png)<br>**Thông báo**: kèm icon của từng app |
-| ![Tập trung](assets/screenshots/page-focus.png)<br>**Tập trung**: cả chu kỳ Pomodoro trên một thanh | ![Pill đang đếm giờ](assets/screenshots/pill-focus.png)<br>**Pill** khi đang đếm: một vạch mỏng ở đáy |
+| ![Tập trung](assets/screenshots/page-focus.png)<br>**Tập trung**: cả chu kỳ Pomodoro trên một thanh | ![Pill đang đếm giờ](assets/screenshots/pill-focus.png)<br>**Bong bóng** khi đang đếm: số phút còn lại |
 | ![Sức khỏe](assets/screenshots/page-health.png)<br>**Sức khỏe**: nhắc uống nước, đứng dậy | ![Banner](assets/screenshots/banner.png)<br>**Banner** thông báo |
 
 ![Nhạc với lời](assets/screenshots/page-music-lyrics.png)<br>**Nhạc** với lời bài hát: bảng giãn ngang, dòng đang hát sáng ở giữa, đường aurora lượn dọc đáy bảng
@@ -91,11 +92,11 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|---|
 | ![](assets/screenshots/page-usage-claude.png) | ![](assets/screenshots/page-usage-codex.png) | ![](assets/screenshots/page-usage-antigravity.png) |
 
-**Nhắc uống nước và đứng dậy**: banner chỉ báo (nút × để đóng). Để ghi nhận thì bấm nút tròn ở trang Sức khỏe (có sẵn "Để sau 10 phút"):
+**Nhắc uống nước và đứng dậy**: tới giờ thì bong bóng giọt nước hoặc người đi bộ tách ra cạnh notch và ở đó tới khi ghi nhận ở trang Sức khỏe (có sẵn "Để sau 10 phút") hoặc bấm vào bong bóng. Đạt mục tiêu nước trong ngày thì banner báo:
 
-| Đến giờ uống | Đạt mục tiêu | Ngồi lâu |
+| Đến giờ uống | Ngồi lâu | Đạt mục tiêu |
 |---|---|---|
-| ![](assets/screenshots/banner-water.png) | ![](assets/screenshots/banner-water-goal.png) | ![](assets/screenshots/banner-standup.png) |
+| ![](assets/screenshots/bubble-water.png) | ![](assets/screenshots/bubble-standup.png) | ![](assets/screenshots/banner-water-goal.png) |
 
 **Duyệt ngay trên notch**: bấm là trả lời.
 
@@ -149,7 +150,7 @@ Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài �
 
 ## Tải về và chạy
 
-Tải bản cài đặt `puw-notch-setup-*-x64.exe` (~1072 KB, chọn thư mục, tự khởi động cùng Windows và gỡ trong Settings → Apps) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài (chỉ tải ở đây, xem lưu ý ở đầu trang). Nếu PUW Notch đang chạy, hãy tắt trước khi cài đặt hoặc cập nhật (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
+Tải bản cài đặt `puw-notch-setup-*-x64.exe` (~1079 KB, chọn thư mục, tự khởi động cùng Windows và gỡ trong Settings → Apps) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài (chỉ tải ở đây, xem lưu ý ở đầu trang). Nếu PUW Notch đang chạy, hãy tắt trước khi cài đặt hoặc cập nhật (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
 
 App chưa có chữ ký số, nên không có gì khác ngoài nguồn này để xác nhận file là của tác giả, và Windows có thể chặn:
 

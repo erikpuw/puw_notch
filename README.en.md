@@ -8,7 +8,7 @@
 
 <p align="center">
   Music, tasks, notifications, weather, a calendar and a tiny robot, tucked into the top edge of your screen, Dynamic Island style.<br>
-  Written in Rust, ~1213 KB exe, no WebView, no Visual C++ Redistributable to install.
+  Written in Rust, ~1228 KB exe, no WebView, no Visual C++ Redistributable to install.
 </p>
 
 <p align="center"><a href="README.md">Tiếng Việt</a> · <b>English</b> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=Latest" alt="Latest release" valign="middle"></a></p>
@@ -20,10 +20,11 @@
 | Feature | What it does |
 |---|---|
 | **Notch** | Clock, battery ring and music waves. Hover to open the panel. Two looks, chosen in Settings: ears or a floating pill. |
+| **Bubble** | While Focus runs, a live task is going or a reminder is due, a round bubble splits off the notch like a drop of water and sits on its right. Click it to open the matching page. It merges back while the panel or a banner is open and splits off again afterwards. |
 | **Stays clear** | Shrinks when it would cover text underneath, hides during fullscreen games and videos. It still shows in recordings and screen shares, except with Liquid Glass on. |
 | **Banners** | Windows notifications, volume, brightness, mic, Caps/Num Lock, battery, USB, Wi-Fi, Bluetooth, airplane mode. Notifications that arrive together show one after another. |
 | **Network banners** | Wi-Fi, Bluetooth and airplane mode each have their own banner. When Wi-Fi comes on or airplane mode goes off, the banner lists each step (the connection, the VPN, Bluetooth devices) with a green tick when done. Switching off and on quickly keeps only the last state. |
-| **Live tasks** | Progress of copying, deleting files, downloads and builds shows as a banner. Off by default, [details](#live-tasks). |
+| **Live tasks** | Copying, deleting files, downloads and builds show in the bubble while they run, and a banner tells the result. Off by default, [details](#live-tasks). |
 | **Approve on the notch** | Questions from Claude Code, Codex and Antigravity show as banners, click **Allow** / **Deny**. No auto-approve. Setup [below](#setting-up-claude-code-optional). |
 | **Robot** | After 30 s without input a robot face replaces the clock: it cheers when the battery is full and is sad when it is low. Toggle in Settings. |
 | **Light** | About 7 MB of RAM and 0 % CPU at rest, about 14 MB while music plays, about 22 MB with the Music page open ([Task Manager pictures](#light-and-the-tray-menu)). |
@@ -40,9 +41,9 @@ A page hidden in Settings stops completely.
 | **Music** | Cover, synced lyrics, playback controls, drag the bar to seek (Windows, iTunes, foobar2000). The lyrics button widens the panel; the background follows the cover. |
 | **Notes** | Notes and appointments in one list. Type "Call 20:00" or "Dentist 28/10 14:30". Overdue shows red; ⚙ picks a reminder. |
 | **Task** | Weekly, monthly or quarterly chores, with a week strip of coloured dots. Reminds you right at the scheduled deadline (and at startup from 7 days ahead when enabled) with a card in the middle of a blurred screen. "Done" closes that round; "Remind me later" asks again in 30 minutes (you can change it). |
-| **Focus** | Pomodoro: the whole cycle (4 rounds of 25 min, breaks of 5 and 15) on one strip. When a segment ends a banner says so and the next one starts by itself. |
+| **Focus** | Pomodoro: the whole cycle (4 rounds of 25 min, breaks of 5 and 15) on one strip. While it counts, the bubble shows the minutes left. When a segment ends a banner says so and the next one starts by itself. |
 | **Notifications** | The ~30 latest Windows notifications, click to open the app. "Clear all" only hides them in the notch. |
-| **Health** | Water and stand-up reminders, a round button to log them, settings under ⚙. |
+| **Health** | Water and stand-up reminders as a bubble, a round button to log them, settings under ⚙. |
 | **Weather** | Type a city once: temperature, the next 5 slots on a curve with the chance of rain, feels like, humidity, wind, °C \| °F. The sun button switches to the sun's path. Open-Meteo data, or wttr.in when Open-Meteo runs out of requests. |
 | **Calendar** | One month, weeks from Monday, the picked day large on the left. No holidays. On a PC set to Vietnam, China, Hong Kong, Macao, Taiwan or Korea, a **Solar \| Lunar** choice shows the lunar calendar. |
 | **Limits** | 5-hour and weekly limits of Claude, Codex and Antigravity, a tab per app, only for the apps on the PC. A banner warns at 80 % and 95 %. |
@@ -53,10 +54,10 @@ Credits: weather data [Open-Meteo](https://open-meteo.com) (CC BY 4.0) and [wttr
 
 ## Live tasks
 
-Turn on in **Settings → Features → Live activities** (off by default). One task shows at a time, Explorer first, then downloads, then builds; with more running, the title gets a **+N**.
+Turn on in **Settings → Features → Live activities** (off by default). While a task runs, the bubble beside the notch shows a percent ring; downloads and builds have no percent, so the ring spins. It follows one task at a time, Explorer first, then downloads, then builds. A banner tells the result when it ends.
 
-- **Explorer:** copying, moving, deleting and extracting, with the percent and a progress bar. It cannot catch an operation that is too quick or has no progress window.
-- **Downloads:** the Downloads folder Windows is set to and the download folders of Edge, Chrome and Brave. Shows the file name, MB downloaded and MB/s; when it finishes, click the banner to open the folder. No percent, and Firefox is not supported yet.
+- **Explorer:** copying, moving, deleting and extracting, with the percent. It cannot catch an operation that is too quick or has no progress window.
+- **Downloads:** the Downloads folder Windows is set to and the download folders of Edge, Chrome and Brave. When it finishes, the banner shows the file name and size; click it to open the folder. No percent, and Firefox is not supported yet.
 - **Builds:** cargo, msbuild, dotnet, make, cmake, ninja and go run from a terminal. The end shows a green tick or a red ✕ by the exit code.
 
 ## Screenshots
@@ -65,7 +66,7 @@ Turn on in **Settings → Features → Live activities** (off by default). One t
 |---|---|
 | ![Music](assets/screenshots/en/page-music.png)<br>**Music**: cover, title, lyrics, background and aurora line in the cover's colours | ![Music, nothing playing](assets/screenshots/en/page-music-empty.png)<br>**Music** with nothing playing |
 | ![Notes](assets/screenshots/en/page-tasks.png)<br>**Notes**: notes and appointments in one list | ![Notifications](assets/screenshots/en/page-notifications.png)<br>**Notifications**: each with its app's icon |
-| ![Focus](assets/screenshots/en/page-focus.png)<br>**Focus**: the whole Pomodoro cycle on one strip | ![Pill while counting](assets/screenshots/pill-focus.png)<br>**Pill** while it counts: a thin line along its bottom |
+| ![Focus](assets/screenshots/en/page-focus.png)<br>**Focus**: the whole Pomodoro cycle on one strip | ![Pill while counting](assets/screenshots/pill-focus.png)<br>**Bubble** while it counts: the minutes left |
 | ![Health](assets/screenshots/en/page-health.png)<br>**Health**: water and stand-up reminders | ![Banner](assets/screenshots/en/banner.png)<br>Notification **banner** |
 
 ![Music with lyrics](assets/screenshots/en/page-music-lyrics.png)<br>**Music** with lyrics: the panel widens, the line being sung lit in the middle, the aurora line swaying along the bottom
@@ -91,11 +92,11 @@ Turn on in **Settings → Features → Live activities** (off by default). One t
 |---|---|---|
 | ![](assets/screenshots/en/page-usage-claude.png) | ![](assets/screenshots/en/page-usage-codex.png) | ![](assets/screenshots/en/page-usage-antigravity.png) |
 
-**Water and stand-up reminders**: the banner only informs (× closes it). To log a drink or that you stood up, press the round button on the Health page ("Later, 10 min" is there too):
+**Water and stand-up reminders**: when one is due, a water drop or a walking figure splits off beside the notch and stays until you log it on the Health page ("Later, 10 min" is there too) or click the bubble. Reaching the day's water goal shows a banner:
 
-| Time to drink | Goal reached | Sitting too long |
+| Time to drink | Sitting too long | Goal reached |
 |---|---|---|
-| ![](assets/screenshots/en/banner-water.png) | ![](assets/screenshots/en/banner-water-goal.png) | ![](assets/screenshots/en/banner-standup.png) |
+| ![](assets/screenshots/bubble-water.png) | ![](assets/screenshots/bubble-standup.png) | ![](assets/screenshots/en/banner-water-goal.png) |
 
 **Approve on the notch**: a click answers.
 
@@ -149,7 +150,7 @@ Right-click the tray icon for three items: **Settings…**, **About** and **Quit
 
 ## Download and run
 
-Get the installer `puw-notch-setup-*-x64.exe` (~1072 KB, with folder picker, Windows startup task and Settings → Apps uninstall) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install (download only from here, see the note at the top). If PUW Notch is already running, close it before installing or updating (right-click the tray icon → **Quit**).
+Get the installer `puw-notch-setup-*-x64.exe` (~1079 KB, with folder picker, Windows startup task and Settings → Apps uninstall) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install (download only from here, see the note at the top). If PUW Notch is already running, close it before installing or updating (right-click the tray icon → **Quit**).
 
 The app is not code-signed, so nothing but this source confirms a file is the author's, and Windows may block it:
 

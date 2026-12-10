@@ -9,7 +9,7 @@ impl Renderer {
         small_a: f32,
     ) -> Result<()> {
         let rt = &self.rt;
-        let Ctx { v, s, l, r, cx, nh, shape, text, width, wx_icon, cover, .. } = *c;
+        let Ctx { v, s, l, r, cx, nh, text, width, wx_icon, cover, .. } = *c;
         let center = DWRITE_TEXT_ALIGNMENT_CENTER;
         let lead = DWRITE_TEXT_ALIGNMENT_LEADING;
         unsafe {
@@ -65,18 +65,6 @@ impl Renderer {
             }
             if let Some(e) = v.robot.filter(|e| e.alpha > 0.0) {
                 self.draw_face(&e, cx, nh / 2.0, s, pill_a * e.alpha)?;
-            }
-            let done = v.focus.fill(v.focus.seg, std::time::Instant::now());
-            if v.focus.running() || done > 0.0 {
-                let ink = if v.focus.kind() == focus::Kind::Focus { CORAL } else { GREEN };
-                let top = nh - FOCUS_LINE_H * s;
-                let params = D2D1_LAYER_PARAMETERS { contentBounds: rect(l, top, r, nh), geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
-                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, maskTransform: Matrix3x2::identity(), opacity: 1.0,
-                    opacityBrush: std::mem::ManuallyDrop::new(None), layerOptions: D2D1_LAYER_OPTIONS_NONE };
-                rt.PushLayer(&params, None);
-                rt.FillRectangle(&rect(l, top, l + (r - l) * done.max(0.01), nh), &self.brush(color(ink.0, ink.1, ink.2, pill_a * if v.focus.running() { 1.0 } else { 0.5 }))?);
-                rt.PopLayer();
-                drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
             }
         }
         Ok(())

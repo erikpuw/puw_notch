@@ -94,6 +94,7 @@ pub struct Tuning {
 
 impl Tuning {
     pub const NOTCH: Tuning = Tuning { k: 320.0, c: 28.0, rest_pos: 0.05, rest_vel: 0.5 };
+    pub const BUBBLE: Tuning = Tuning { k: 320.0, c: 28.0, rest_pos: 0.002, rest_vel: 0.02 };
     pub const LYRIC_SCROLL: Tuning = Tuning { k: 150.0, c: 21.0, rest_pos: 0.002, rest_vel: 0.05 };
     pub const LYRIC_HIGHLIGHT: Tuning = Tuning { k: 220.0, c: 28.0, rest_pos: 0.002, rest_vel: 0.05 };
 }

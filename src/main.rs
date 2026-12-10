@@ -60,7 +60,7 @@ use screen::WM_SCREENEVENT;
 use notify::{Row, RowState, Toast};
 use weather::WM_WEATHER;
 use focus::Focus;
-use render::{Button, Card, HealthView, ListView, Page, Renderer, View, LIST_ROWS, NOTE_ROWS, PAGES};
+use render::{Bubble, BubbleKind, Button, Card, HealthView, ListView, Page, Renderer, View, LIST_ROWS, NOTE_ROWS, PAGES};
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_FRAME: u32 = WM_APP + 7;
@@ -79,7 +79,6 @@ const SETTLE_MS: u32 = 120;
 const NOTES_MAX: usize = 30;
 const CARET_MS: u32 = 530;
 const CHECK_MS: u32 = 500;
-const ACTIVITY_MS: u32 = 1500;
 static ACTIVITY_SHOWN: AtomicBool = AtomicBool::new(true);
 const TRIM_TICKS: u32 = 10;
 static BEAT: AtomicU64 = AtomicU64::new(0);
@@ -212,6 +211,10 @@ struct App {
     note_pos: f32,
     health: health::Health,
     activity: activity::Watch,
+    reminder: Option<BubbleKind>,
+    task_bubble: Option<Option<f32>>,
+    bubble_kind: Option<BubbleKind>,
+    bubble_since: Instant,
     focus: Focus,
     settings_open: Option<Card>,
     page_anim: Option<(Page, Instant, i32)>,
@@ -278,6 +281,9 @@ impl App {
     fn redraw(&mut self) {
         self.sync_page_work();
         if self.hidden && self.notch.is_hidden() { return; }
+        if self.sync_bubble() {
+            self.kick();
+        }
         if self.notch.mode != Mode::Expanded {
             self.page_since = Instant::now();
         }
@@ -319,6 +325,7 @@ impl App {
             page_age: self.page_since.elapsed().as_secs_f32(),
             unit: self.unit, sun_view: self.sun_view, cal,
             task: render::TaskView { tasks: Some(&self.tasks), now, sel: self.task_sel, pick: (self.settings_open == Some(Card::TaskDate)).then_some(self.task_pick) },
+            bubble: self.bubble_kind.filter(|_| !self.notch.bubble_gone()).map(|kind| Bubble { kind, t: self.notch.bubble(), rising: self.notch.bubble_rising(), age: self.bubble_since.elapsed().as_secs_f32() }),
         };
         self.icons_morphing = self.renderer.present(self.hwnd, x, y, w, h, self.scale, &view).unwrap_or(false);
         if self.icons_morphing && !self.animating {
@@ -331,6 +338,51 @@ impl App {
             self.vsync_on = on;
             self.vsync.set(on);
         }
+    }
+
+    fn bubble_wanted(&self) -> Option<BubbleKind> {
+        self.reminder.or(self.task_bubble.map(BubbleKind::Task)).or(self.focus.running().then_some(BubbleKind::Focus))
+    }
+
+    fn sync_bubble(&mut self) -> bool {
+        let want = self.bubble_wanted();
+        if let (Some(w), Some(k)) = (want, self.bubble_kind) {
+            if w.same_slot(k) {
+                let changed = self.bubble_kind != Some(w);
+                self.bubble_kind = Some(w);
+                return self.notch.set_bubble(true) || changed;
+            }
+        }
+        if !self.notch.bubble_gone() {
+            return self.notch.set_bubble(false);
+        }
+        let changed = self.bubble_kind != want;
+        if changed && want.is_some() {
+            self.bubble_since = Instant::now();
+        }
+        self.bubble_kind = want;
+        self.notch.set_bubble(want.is_some()) || changed
+    }
+
+    fn bubble_click(&mut self, x: f32, y: f32) -> bool {
+        let Some(kind) = self.bubble_kind.filter(|_| self.renderer.bubble_hit(x, y)) else { return false };
+        let page = match kind {
+            BubbleKind::Focus => Page::Focus,
+            BubbleKind::Drink | BubbleKind::Stand => {
+                self.reminder = None;
+                Page::Health
+            }
+            BubbleKind::Task(_) => return true,
+        };
+        if render::page_shown(page) {
+            self.cancel_task_edit();
+            self.end_edit();
+            self.page = page;
+            self.hover_in = true;
+            self.notch.open_panel();
+        }
+        self.kick();
+        true
     }
 
     fn kick(&mut self) {
@@ -401,6 +453,7 @@ impl App {
         }
         let [pw, ph] = render::panel_size(self.page);
         self.notch.set_panel([pw, ph + if self.nav_open { render::NAV_EXTRA } else { 0.0 }]);
+        self.sync_bubble();
         let mut moving = self.notch.step(dt);
         if self.hidden && self.notch.is_hidden() {
             unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); }
@@ -796,13 +849,13 @@ impl App {
     }
 
     fn activity_banner(&mut self, current: Option<activity::LiveActivity>) {
-        if let Some(a) = current {
-            self.show_activity(activity_toast(&a, false), ACTIVITY_MS);
-        } else if let Some(a) = self.activity.take_finished() {
-            self.show_activity(activity_toast(&a, true), ALERT_MS);
-        } else if self.notch.mode == Mode::Alert && self.banner.as_ref().is_some_and(|b| b.app == tr("Tệp", "Files") && b.choices.is_empty()) {
-            unsafe { SetTimer(Some(self.hwnd), T_ALERT, 1, None) };
+        self.task_bubble = current.map(|a| a.progress);
+        if self.task_bubble.is_none() {
+            if let Some(a) = self.activity.take_finished() {
+                self.show_activity(activity_toast(&a), ALERT_MS);
+            }
         }
+        self.redraw();
     }
 
     fn show_connection_list(&mut self, t: Toast, ms: u32, replaces: bool) {
@@ -948,24 +1001,23 @@ impl App {
             }
             return;
         }
-        let h = &self.health;
-        let (cup, goal) = (h.cup_ml, h.goal_ml);
-        let every = h.sit_every_min;
+        let goal = self.health.goal_ml;
         if !health {
             return;
         }
         for ring in self.health.tick(todo::minutes(now), minute_of_day(now), idle_seconds()) {
-            let taken = self.health.taken_ml;
-            let level = Some(taken as f32 / goal.max(1) as f32);
-            let toast = match ring {
-                health::Ring::Drink => status_toast(tr("Uống nước", "Water"), if i18n::english() { format!("Time to drink {cup} ml") } else { format!("Đến giờ uống {cup} ml nước") }, "", level, render::ICON_DROP),
-                health::Ring::GoalReached => status_toast(tr("Uống nước", "Water"), if i18n::english() { format!("Goal of {:.1} L reached today", goal as f32 / 1000.0) } else { format!("Đạt mục tiêu {:.1} L hôm nay", goal as f32 / 1000.0) }, "", Some(1.0), render::ICON_DROP),
-                health::Ring::StandUp => status_toast(tr("Đứng dậy đi lại", "Stand up and move"), if i18n::english() { format!("You have been sitting for {every} min") } else { format!("Bạn đã ngồi {every} phút liền") }, tr("Vận động vài phút nhé", "Walk around for a few minutes"), None, render::ICON_WALK),
-            };
-            if self.show_banner(toast, ALERT_MS) && render::page_shown(Page::Health) {
-                self.page = Page::Health;
+            match ring {
+                health::Ring::Drink => self.reminder = Some(BubbleKind::Drink),
+                health::Ring::StandUp => self.reminder = Some(BubbleKind::Stand),
+                health::Ring::GoalReached => {
+                    let toast = status_toast(tr("Uống nước", "Water"), if i18n::english() { format!("Goal of {:.1} L reached today", goal as f32 / 1000.0) } else { format!("Đạt mục tiêu {:.1} L hôm nay", goal as f32 / 1000.0) }, "", Some(1.0), render::ICON_DROP);
+                    if self.show_banner(toast, ALERT_MS) && render::page_shown(Page::Health) {
+                        self.page = Page::Health;
+                    }
+                }
             }
         }
+        self.redraw();
     }
 
     fn cal_view(&mut self, now: u64) -> calendar::CalView {
@@ -1141,9 +1193,18 @@ impl App {
             }
             Button::Gear(card) => self.settings_open = if self.settings_open == Some(card) { None } else { Some(card) },
             Button::RemindStep(dir) => self.todo.step_remind(dir, system::now_stamp()),
-            Button::Drink => self.health.drink(todo::minutes(system::now_stamp())),
-            Button::Snooze => self.health.snooze(todo::minutes(system::now_stamp())),
-            Button::Stood => self.health.stood_up(todo::minutes(system::now_stamp())),
+            Button::Drink => {
+                self.health.drink(todo::minutes(system::now_stamp()));
+                self.reminder = self.reminder.filter(|r| *r != BubbleKind::Drink);
+            }
+            Button::Snooze => {
+                self.health.snooze(todo::minutes(system::now_stamp()));
+                self.reminder = self.reminder.filter(|r| *r != BubbleKind::Drink);
+            }
+            Button::Stood => {
+                self.health.stood_up(todo::minutes(system::now_stamp()));
+                self.reminder = self.reminder.filter(|r| *r != BubbleKind::Stand);
+            }
             Button::Step(set, dir) => self.health.change(set, dir),
             Button::Toggle(set) => self.health.change(set, 1),
             Button::FocusPlay => self.focus.toggle(Instant::now()),
@@ -1918,7 +1979,11 @@ impl App {
                         self.kick();
                     }
                     Some(target) => open_target(target),
-                    None => self.click(x, y),
+                    None => {
+                        if !self.bubble_click(x, y) {
+                            self.click(x, y);
+                        }
+                    }
                 }
             }
             WM_SCREENEVENT => unsafe { SetTimer(Some(self.hwnd), T_SETTLE, SETTLE_MS, None); },
@@ -2117,7 +2182,7 @@ fn is_activity_app(app: &str) -> bool {
     [tr("Tệp", "Files"), tr("Tải xuống", "Download"), tr("Build", "Build")].contains(&app)
 }
 
-fn activity_toast(a: &activity::LiveActivity, done: bool) -> Toast {
+fn activity_toast(a: &activity::LiveActivity) -> Toast {
     use activity::ActivityKind::*;
     let (app, icon) = match a.kind {
         FileOp => (tr("Tệp", "Files"), render::ICON_COPY),
@@ -2126,29 +2191,23 @@ fn activity_toast(a: &activity::LiveActivity, done: bool) -> Toast {
         Download => (tr("Tải xuống", "Download"), render::ICON_DOWNLOAD),
         Build => (tr("Build", "Build"), render::ICON_BUILD),
     };
-    let named = |what: &str| if a.title.is_empty() { what.to_string() } else { format!("{what}: {}", a.title) };
-    match (a.kind, done, a.result) {
-        (Download, true, Some(true)) => {
+    match (a.kind, a.result) {
+        (Download, Some(true)) => {
             let open = a.file.as_ref().map(|f| format!("select:{}", f.display()));
             return Toast { open, ..status_toast(app, tr("Tải xuống hoàn tất", "Download complete").to_string(), &format!("{} · {}", a.title, a.detail), None, render::ICON_DONE) };
         }
-        (Build, true, Some(ok)) => {
+        (Build, Some(ok)) => {
             let (what, icon) = if ok { (tr("hoàn tất", "finished"), render::ICON_DONE) } else { (tr("thất bại", "failed"), render::ICON_FAILED) };
             return status_toast(app, format!("{} {what}", a.title), &a.detail, None, icon);
         }
         _ => {}
     }
-    let mut title = match (a.kind, done) {
-        (Download, true) => named(tr("Đã dừng tải xuống", "Download stopped")),
-        (Download, false) => named(tr("Đang tải xuống", "Downloading")),
-        (_, true) => format!("{} {}", tr("Đã kết thúc:", "Ended:"), a.title),
-        _ if a.progress.is_some() => format!("{} · {}", a.title, a.detail),
-        _ => a.title.clone(),
+    let title = match a.kind {
+        Download if a.title.is_empty() => tr("Đã dừng tải xuống", "Download stopped").to_string(),
+        Download => format!("{}: {}", tr("Đã dừng tải xuống", "Download stopped"), a.title),
+        _ => format!("{} {}", tr("Đã kết thúc:", "Ended:"), a.title),
     };
-    if a.more > 0 && !done {
-        title = format!("{title} · +{}", a.more);
-    }
-    status_toast(app, title, &a.detail, if done { None } else { a.progress }, icon)
+    status_toast(app, title, &a.detail, None, icon)
 }
 
 fn focus_toast(done: focus::Done) -> Toast {
@@ -2801,6 +2860,10 @@ fn run() -> windows::core::Result<()> {
             note_pos: 0.0,
             health: health::Health::load(system::today()),
             activity: activity::Watch::new(settings.activity),
+            reminder: None,
+            task_bubble: None,
+            bubble_kind: None,
+            bubble_since: Instant::now(),
             focus: Focus::default(),
             settings_open: None,
             page_anim: None,
@@ -2858,28 +2921,16 @@ fn run() -> windows::core::Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn live_activity_percentage_is_visible_alongside_the_bar() {
-        let activity = activity::LiveActivity {
-            kind: activity::ActivityKind::FileOp,
-            title: "Copying files".into(), detail: "42%".into(), progress: Some(0.42), result: None, file: None, more: 0,
-        };
-        let toast = activity_toast(&activity, false);
-        assert!(toast.title.contains("42%"), "the status layout hides body text when a bar is present");
-        assert_eq!(toast.level, Some(0.42));
-    }
-
-    #[test]
     fn a_build_ends_with_a_check_or_a_cross_and_others_running_are_counted() {
         let mut a = activity::LiveActivity { kind: activity::ActivityKind::Build, title: "Cargo".into(), detail: "1m 15s".into(), progress: None, result: Some(true), file: None, more: 0 };
-        assert_eq!(activity_toast(&a, true).icon, Some(render::ICON_DONE));
+        assert_eq!(activity_toast(&a).icon, Some(render::ICON_DONE));
         a.result = Some(false);
-        let failed = activity_toast(&a, true);
+        let failed = activity_toast(&a);
         assert_eq!((failed.icon, failed.title.as_str()), (Some(render::ICON_FAILED), format!("Cargo {}", tr("thất bại", "failed")).as_str()));
         a.result = None;
-        assert_eq!(activity_toast(&a, true).icon, Some(render::ICON_BUILD), "exit code unknown: only 'ended'");
+        assert_eq!(activity_toast(&a).icon, Some(render::ICON_BUILD), "exit code unknown: only 'ended'");
         (a.result, a.more) = (None, 2);
-        assert!(activity_toast(&a, false).title.ends_with("· +2"));
-        assert!(!activity_toast(&a, true).title.contains('+'), "an ending counts nothing");
+        assert!(!activity_toast(&a).title.contains('+'), "an ending counts nothing");
     }
 
     #[test]
@@ -3282,19 +3333,18 @@ mod tests {
     #[test]
     fn a_finished_download_opens_its_folder_with_the_file_selected_on_click() {
         let a = activity::LiveActivity { kind: activity::ActivityKind::Download, title: "model.gguf".into(), detail: "1 MB".into(), progress: None, result: Some(true), file: Some(r"E:\Download\model.gguf".into()), more: 0 };
-        assert_eq!(activity_toast(&a, true).open.as_deref(), Some(r"select:E:\Download\model.gguf"));
-        assert_eq!(activity_toast(&a, false).open, None, "a running download opens nothing");
+        assert_eq!(activity_toast(&a).open.as_deref(), Some(r"select:E:\Download\model.gguf"));
     }
 
     #[test]
     fn a_download_banner_names_the_file_and_ends_with_a_tick() {
         let mut a = activity::LiveActivity { kind: activity::ActivityKind::Download, title: String::new(), detail: "196.6 MB".into(), progress: None, result: None, file: None, more: 0 };
-        assert_eq!(activity_toast(&a, false).title, tr("Đang tải xuống", "Downloading"));
+        assert_eq!(activity_toast(&a).title, tr("Đã dừng tải xuống", "Download stopped"));
         a.title = "model.gguf".into();
-        assert_eq!(activity_toast(&a, false).title, format!("{}: model.gguf", tr("Đang tải xuống", "Downloading")));
-        assert_eq!(activity_toast(&a, true).icon, Some(render::ICON_DOWNLOAD), "vanished without a file: no tick");
+        assert_eq!(activity_toast(&a).title, format!("{}: model.gguf", tr("Đã dừng tải xuống", "Download stopped")));
+        assert_eq!(activity_toast(&a).icon, Some(render::ICON_DOWNLOAD), "vanished without a file: no tick");
         a.result = Some(true);
-        let done = activity_toast(&a, true);
+        let done = activity_toast(&a);
         assert_eq!((done.title.as_str(), done.icon), (tr("Tải xuống hoàn tất", "Download complete"), Some(render::ICON_DONE)));
         assert_eq!(done.body, "model.gguf · 196.6 MB");
     }

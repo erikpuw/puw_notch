@@ -28,7 +28,7 @@ BACKDROP = os.path.join(ROOT, "assets", "backdrop.jpg")
 # name -> (width, height) of the crop; None height = the picture's own bottom edge plus a margin.
 SIZES = {
     "pill-idle": (260, 44), "pill-music": (260, 44), "weather-pill": (260, 44), "weather-pill-music": (260, 44),
-    "robot": (260, 44), "robot-happy": (260, 44), "pill-focus": (260, 44),
+    "robot": (260, 44), "robot-happy": (260, 44), "pill-focus": (260, 44), "bubble-water": (260, 44), "bubble-standup": (260, 44),
     "style-pill-idle": (260, 50), "style-pill-music": (260, 50),
     "page-music": (580, 218), "page-focus": (580, 218), "page-weather-sun": (580, 218), "page-weather-night": (580, 218), "page-nav": (580, 236), "page-music-empty": (580, 218), "page-health": (580, 218), "page-weather": (580, 218),
     "page-tasks": (580, 218), "page-notifications": (580, 218), "page-calendar": (580, 218), "page-calendar-lunar": (580, 218),
@@ -36,7 +36,7 @@ SIZES = {
     "style-pill-page": (580, 224),
     "liquid-ears": (580, 218), "liquid-pill": (580, 224),
     "page-music-lyrics": (900, 218),
-    "banner": (500, None), "banner-water": (500, None), "banner-water-goal": (500, None), "banner-standup": (500, None), "banner-wifi": (500, None), "banner-airplane-off": (500, None), "banner-airplane-on": (500, None), "banner-bluetooth": (500, None), "banner-approve-claude": (580, None), "banner-approve-antigravity": (580, None),
+    "banner": (500, None), "banner-water-goal": (500, None), "banner-wifi": (500, None), "banner-airplane-off": (500, None), "banner-airplane-on": (500, None), "banner-bluetooth": (500, None), "banner-approve-claude": (580, None), "banner-approve-antigravity": (580, None),
 }
 
 
@@ -61,7 +61,7 @@ def backdrop(width, height):
 
 
 # The pictures that carry words (page titles, dates, sample content, buttons): each language has its own.
-TEXTUAL = [n for n in SIZES if n.startswith(("page-", "banner-approve", "liquid-")) or n in ("style-pill-page", "banner", "banner-water", "banner-water-goal", "banner-standup", "banner-wifi", "banner-airplane-off", "banner-airplane-on", "banner-bluetooth")]
+TEXTUAL = [n for n in SIZES if n.startswith(("page-", "banner-approve", "liquid-")) or n in ("style-pill-page", "banner", "banner-water-goal", "banner-wifi", "banner-airplane-off", "banner-airplane-on", "banner-bluetooth")]
 
 
 def main(names):

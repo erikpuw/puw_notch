@@ -149,6 +149,7 @@ pub fn hover_stale(mode: Mode, hover_in: bool, editing: bool, inside: bool) -> b
 }
 
 pub const DWELL_MS: u32 = 80;
+const BUBBLE_MAX_H: f32 = 40.0;
 
 pub struct Notch {
     pub mode: Mode,
@@ -163,11 +164,13 @@ pub struct Notch {
     obstructed: bool,
     clear_checks: u8,
     size: [Spring; 3],
+    bubble_on: bool,
+    bubble: Spring,
 }
 
 impl Notch {
     pub fn new(minimal: bool) -> Self {
-        let mut n = Notch { mode: Mode::Collapsed, minimal, live: false, alert_lines: 0, alert_width: 0.0, alert_rows: 0, alert_choice: false, wide: false, panel: [target(Mode::Expanded, false)[0], target(Mode::Expanded, false)[1]], obstructed: false, clear_checks: 0, size: [Spring::default(); 3] };
+        let mut n = Notch { mode: Mode::Collapsed, minimal, live: false, alert_lines: 0, alert_width: 0.0, alert_rows: 0, alert_choice: false, wide: false, panel: [target(Mode::Expanded, false)[0], target(Mode::Expanded, false)[1]], obstructed: false, clear_checks: 0, size: [Spring::default(); 3], bubble_on: false, bubble: Spring::default() };
         n.mode = n.rest_mode();
         for (s, t) in n.size.iter_mut().zip(target(Mode::Mini, false)) {
             s.pos = t;
@@ -330,13 +333,83 @@ impl Notch {
         for (s, t) in self.size.iter_mut().zip(t) {
             moving |= s.step(t, dt, Tuning::NOTCH);
         }
+        let room = self.bubble_on && matches!(self.mode, Mode::Collapsed | Mode::Peek) && self.size[1].pos <= BUBBLE_MAX_H;
+        moving |= self.bubble.step(if room { 1.0 } else { 0.0 }, dt, Tuning::BUBBLE);
         moving
+    }
+
+    pub fn set_bubble(&mut self, on: bool) -> bool {
+        let changed = self.bubble_on != on;
+        self.bubble_on = on;
+        changed
+    }
+
+    pub fn bubble(&self) -> f32 {
+        self.bubble.pos
+    }
+
+    pub fn bubble_rising(&self) -> bool {
+        self.bubble.vel >= 0.0
+    }
+
+    pub fn bubble_gone(&self) -> bool {
+        self.bubble.pos <= 0.0 && self.bubble.vel == 0.0
+    }
+
+    pub fn open_panel(&mut self) {
+        if matches!(self.mode, Mode::Collapsed | Mode::Peek | Mode::Mini | Mode::PeekMini) {
+            self.mode = Mode::Expanded;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_bubble_splits_only_beside_the_resting_pill() {
+        let mut n = Notch::new(false);
+        n.set_bubble(true);
+        settle(&mut n);
+        assert_eq!(n.bubble(), 1.0, "a collapsed notch lets the bubble out");
+        n.on_enter();
+        settle(&mut n);
+        assert_eq!(n.bubble(), 1.0, "hovering the pill keeps the bubble");
+        n.on_dwell(true);
+        settle(&mut n);
+        assert!(n.bubble_gone(), "the open panel takes the bubble back in");
+        n.on_leave();
+        settle(&mut n);
+        assert_eq!(n.bubble(), 1.0, "it splits off again once the panel closes");
+        n.on_alert(0);
+        settle(&mut n);
+        assert!(n.bubble_gone(), "a banner takes the bubble back in");
+        n.on_alert_end();
+        n.set_bubble(false);
+        settle(&mut n);
+        assert!(n.bubble_gone(), "nothing to show merges it back");
+    }
+
+    #[test]
+    fn the_bubble_stays_in_while_the_notch_is_mini() {
+        let mut n = Notch::new(true);
+        n.set_bubble(true);
+        settle(&mut n);
+        assert!(n.bubble_gone());
+    }
+
+    #[test]
+    fn a_click_on_the_bubble_opens_the_panel_from_rest() {
+        let mut n = Notch::new(false);
+        n.open_panel();
+        assert_eq!(n.mode, Mode::Expanded);
+        n.on_alert_end();
+        let mut n = Notch::new(false);
+        n.on_alert(0);
+        n.open_panel();
+        assert_eq!(n.mode, Mode::Alert, "a banner is not pushed aside");
+    }
 
     #[test]
     fn fullscreen_shrinks_to_zero_and_restores_the_resting_size() {
