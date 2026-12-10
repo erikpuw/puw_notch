@@ -1060,6 +1060,9 @@ pub struct Renderer {
     clip: Option<(i32, i32, i32, i32)>,
     region: (i32, i32, i32, i32),
     bubble_at: Option<(f32, f32, f32, f32)>,
+    bubble_ink: f32,
+    ink_white: bool,
+    ink_at: Instant,
     shift: i32,
     moving: bool,
     pub usage: crate::usage::Snapshot,
@@ -1215,7 +1218,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, ink_white: true, ink_at: Instant::now(), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -2087,6 +2090,12 @@ impl Renderer {
             }
         }
         let liquid_rendered = liquid_reveal.is_some();
+        let backdrop = self.liquid.as_ref().and_then(|p| p.backdrop_luma());
+        self.ink_white = !liquid_rendered || bubble::ink_white(self.ink_white, backdrop, self.light());
+        let ink_goal = if self.ink_white { 1.0 } else { 0.0 };
+        let ink_dt = self.ink_at.elapsed().as_secs_f32().min(0.1);
+        self.ink_at = Instant::now();
+        self.bubble_ink = if v.bubble.is_none() { ink_goal } else { self.bubble_ink + (ink_goal - self.bubble_ink).clamp(-ink_dt / bubble::INK_FADE_S, ink_dt / bubble::INK_FADE_S) };
         let liquid_wanted = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
         if liquid_wanted && liquid_rendered != self.liquid_drawn {
             crate::system::log(if liquid_rendered { "liquid: glass drawn by the liquid pass" } else { "liquid: fell back to the plain glass (no backdrop)" });
@@ -2351,7 +2360,8 @@ impl Renderer {
 
             let mut icon_busy = false;
             if let (Some(b), Some(at)) = (v.bubble, bubble_c) {
-                icon_busy |= self.draw_bubble(&ctx, b, at)?;
+                icon_busy |= self.draw_bubble(&ctx, b, at, self.bubble_ink)?;
+                icon_busy |= self.bubble_ink != ink_goal;
             }
             if let (Mode::Alert, Some(t)) = (v.mode, v.banner) {
                 icon_busy = self.draw_banner(&ctx, t, &banner_line, &banner_image, &banner_app)?;

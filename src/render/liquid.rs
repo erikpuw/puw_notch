@@ -10,11 +10,11 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
     ID3D11Texture2D, ID3D11VertexShader, D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_RENDER_TARGET,
     D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_DESC, D3D11_BOX, D3D11_BUFFER_DESC,
-    D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_NEVER, D3D11_CPU_ACCESS_WRITE,
+    D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_NEVER, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE,
     D3D11_CULL_NONE, D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_MAP_WRITE_DISCARD, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
+    D3D11_MAP_READ, D3D11_MAP_WRITE_DISCARD, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
     D3D11_SAMPLER_DESC, D3D11_TEXTURE2D_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE_DEFAULT,
-    D3D11_USAGE_DYNAMIC, D3D11_VIEWPORT,
+    D3D11_USAGE_DYNAMIC, D3D11_USAGE_STAGING, D3D11_VIEWPORT,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
@@ -220,6 +220,17 @@ struct ShaderParams {
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
 const UNDER_NOTCH_REFRESH: Duration = Duration::from_millis(500);
+const LUMA_SIDE: u32 = 64;
+
+fn mean_luma(data: &[u8], w: usize, h: usize, pitch: usize) -> f32 {
+    let mut sum = 0.0f32;
+    for row in 0..h {
+        for px in data[row * pitch..row * pitch + w * 4].chunks_exact(4) {
+            sum += 0.0722 * px[0] as f32 + 0.7152 * px[1] as f32 + 0.2126 * px[2] as f32;
+        }
+    }
+    sum / (255.0 * (w * h).max(1) as f32)
+}
 
 fn frame_dirty_rects<'a>(dup: &IDXGIOutputDuplication, info: &DXGI_OUTDUPL_FRAME_INFO, buf: &'a mut Vec<RECT>) -> Option<&'a [RECT]> {
     if info.TotalMetadataBufferSize == 0 {
@@ -303,6 +314,8 @@ pub(super) struct LiquidPass {
     excluded_since: Option<Instant>,
     last_copy: Instant,
     retry_after: Option<Instant>,
+    luma_tex: Option<ID3D11Texture2D>,
+    bubble_luma: Option<f32>,
 }
 
 fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
@@ -456,6 +469,8 @@ impl LiquidPass {
                 excluded_since: None,
                 last_copy: Instant::now(),
                 retry_after: None,
+                luma_tex: None,
+                bubble_luma: None,
             })
         }
     }
@@ -698,6 +713,57 @@ impl LiquidPass {
         Ok(())
     }
 
+    pub(super) fn backdrop_luma(&self) -> Option<f32> {
+        self.bubble_luma
+    }
+
+    fn measure_luma(&mut self, d3d: &ID3D11Device, (cx, cy, r): (f32, f32, f32)) -> Result<Option<f32>> {
+        let Some(bg) = self.bg_tex.as_ref() else {
+            return Ok(None);
+        };
+        let (bw, bh) = self.bg_size;
+        let half = r.min(LUMA_SIDE as f32 / 2.0);
+        let left = (cx - half).max(0.0) as u32;
+        let top = (cy - half).max(0.0) as u32;
+        let right = ((cx + half).max(0.0) as u32).min(bw);
+        let bottom = ((cy + half).max(0.0) as u32).min(bh);
+        if right <= left || bottom <= top {
+            return Ok(None);
+        }
+        if self.luma_tex.is_none() {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: LUMA_SIDE,
+                Height: LUMA_SIDE,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut tex = None;
+            unsafe { d3d.CreateTexture2D(&desc, None, Some(&mut tex))? };
+            self.luma_tex = tex;
+        }
+        let Some(staging) = self.luma_tex.as_ref() else {
+            return Ok(None);
+        };
+        let (w, h) = ((right - left).min(LUMA_SIDE), (bottom - top).min(LUMA_SIDE));
+        unsafe {
+            let ctx = d3d.GetImmediateContext()?;
+            let area = D3D11_BOX { left, top, front: 0, right: left + w, bottom: top + h, back: 1 };
+            ctx.CopySubresourceRegion(staging, 0, 0, 0, 0, bg, 0, Some(&area));
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let pitch = mapped.RowPitch as usize;
+            let data = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h as usize);
+            let luma = mean_luma(data, w as usize, h as usize, pitch);
+            ctx.Unmap(staging, 0);
+            Ok(Some(luma))
+        }
+    }
+
     fn upload_params(&self, ctx: &ID3D11DeviceContext, params: &ShaderParams) -> Result<()> {
         unsafe {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
@@ -720,6 +786,11 @@ impl LiquidPass {
         }
         let Some(bg_srv) = self.bg_srv.clone() else {
             return Ok(None);
+        };
+        self.bubble_luma = if self.has_frame && p.bubble[2] > 0.05 {
+            self.measure_luma(d3d, (p.bubble[0] + p.notch_l, p.bubble[1] + p.notch_gy, p.bubble[2])).unwrap_or(None)
+        } else {
+            None
         };
         let reveal = if self.has_frame { eased_progress(self.reveal_start, GLASS_REVEAL) } else { 0.0 };
         unsafe {
@@ -826,6 +897,16 @@ impl LiquidPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backdrop_luma_averages_only_the_measured_pixels_of_each_row() {
+        let mut data = vec![0u8; 3 * 8];
+        data[..8].copy_from_slice(&[255, 255, 255, 255, 255, 255, 255, 255]);
+        data[8..16].copy_from_slice(&[0, 0, 0, 255, 0, 0, 0, 255]);
+        data[20] = 255;
+        assert!((mean_luma(&data, 2, 2, 12) - 0.5).abs() < 1e-3, "padding past the width is ignored");
+        assert!((mean_luma(&[0, 0, 255, 255], 1, 1, 4) - 0.2126).abs() < 1e-3, "bytes are blue, green, red");
+    }
 
     #[test]
     fn liquid_hlsl_shaders_compile_cleanly() {
