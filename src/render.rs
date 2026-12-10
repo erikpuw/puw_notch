@@ -1640,6 +1640,13 @@ impl Renderer {
         }
     }
 
+    fn in_own_colours<R>(&self, draw: impl FnOnce() -> R) -> R {
+        let ink = self.ink_now.replace(1.0);
+        let out = draw();
+        self.ink_now.set(ink);
+        out
+    }
+
     fn brush(&self, c: D2D1_COLOR_F) -> Result<ID2D1SolidColorBrush> {
         unsafe { self.rt.CreateSolidColorBrush(&glass::inked(c, self.ink_now.get()), None) }
     }

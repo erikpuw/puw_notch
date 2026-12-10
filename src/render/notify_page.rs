@@ -30,8 +30,10 @@ impl Renderer {
                     }
                     None => {
                         let (tr_, tg, tb) = app_tint(&n.app);
-                        rt.FillRoundedRectangle(&rounded(tile, 5.0 * s), &self.brush(color(tr_, tg, tb, a))?);
-                        text(&app_initial(&n.app), F_LABEL, tile, center, grey(1.0, a))?;
+                        self.in_own_colours(|| -> Result<()> {
+                            rt.FillRoundedRectangle(&rounded(tile, 5.0 * s), &self.brush(color(tr_, tg, tb, a))?);
+                            text(&app_initial(&n.app), F_LABEL, tile, center, grey(1.0, a))
+                        })?;
                     }
                 }
                 Ok(())
