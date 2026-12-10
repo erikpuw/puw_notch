@@ -18,7 +18,7 @@ impl BubbleKind {
 pub struct Bubble {
     pub kind: BubbleKind,
     pub t: f32,
-    pub round: f32,
+    pub size: f32,
     pub age: f32,
 }
 
@@ -27,30 +27,23 @@ const PILL_GAP: f32 = 6.0;
 const EARS_RADIUS: f32 = 14.0;
 const EARS_GAP: f32 = 8.0;
 const EARS_CENTRE_Y: f32 = 16.0;
-const GROWN_AT: f32 = 0.6;
-const FLAT: f32 = 0.45;
-const TALL: f32 = 0.12;
 const EARS_TOP: f32 = 2.0;
-const TUCKED: f32 = 0.6;
+const INSIDE: f32 = 0.8;
 const RING_INSET: f32 = 5.0;
 const RING_W: f32 = 2.2;
 const SPIN_TURN_S: f32 = 1.0;
 
 pub(super) fn bubble_shape(pill: bool, right: f32, nh: f32, s: f32, b: &Bubble) -> Option<(f32, f32, f32, f32)> {
     let (radius, gap) = if pill { (PILL_RADIUS, PILL_GAP) } else { (EARS_RADIUS, EARS_GAP) };
-    let e = b.t.clamp(0.0, 1.0);
-    let grow = (e / GROWN_AT).min(1.0);
-    let flat = (FLAT * (1.0 - b.round.max(0.0))).max(-TALL);
-    let rx = radius * s * (1.0 + flat) * grow;
-    let ry = radius * s * (1.0 - flat) * grow;
-    let ry = if pill { ry } else { ry.min((EARS_CENTRE_Y - EARS_TOP) * s) };
-    if rx < 0.4 * s {
+    let rad = radius * s * b.size.max(0.0);
+    let rad = if pill { rad } else { rad.min((EARS_CENTRE_Y - EARS_TOP) * s) };
+    if rad < 0.4 * s {
         return None;
     }
-    let start = right - rx * TUCKED;
+    let start = right - radius * INSIDE * s;
     let end = right + (gap + radius) * s;
     let y = if pill { nh / 2.0 } else { EARS_CENTRE_Y * s };
-    Some((start + (end - start) * e, y, rx, ry))
+    Some((start + (end - start) * b.t.clamp(0.0, 1.0), y, rad, rad))
 }
 
 impl Renderer {
@@ -127,8 +120,8 @@ impl Renderer {
 mod tests {
     use super::*;
 
-    fn at(t: f32, round: f32) -> Bubble {
-        Bubble { kind: BubbleKind::Focus, t, round, age: 0.0 }
+    fn at(t: f32, size: f32) -> Bubble {
+        Bubble { kind: BubbleKind::Focus, t, size, age: 0.0 }
     }
 
     #[test]
@@ -139,23 +132,22 @@ mod tests {
     }
 
     #[test]
-    fn it_comes_out_flat_from_the_middle_of_the_notch() {
+    fn it_starts_inside_the_body_at_its_middle_and_stays_round() {
         for pill in [true, false] {
-            let (_, y_small, ..) = bubble_shape(pill, 300.0, 30.0, 1.0, &at(0.2, 0.0)).unwrap();
-            let (_, y_out, rx, ry) = bubble_shape(pill, 300.0, 30.0, 1.0, &at(0.9, 0.0)).unwrap();
-            assert_eq!(y_small, y_out, "it keeps the height of the middle");
-            assert!(rx > ry * 2.0, "it is flat until it pops: {rx} x {ry}");
+            let (x, y, rx, ry) = bubble_shape(pill, 300.0, 30.0, 1.0, &at(0.0, 0.75)).unwrap();
+            assert!(x + rx < 302.0, "pill {pill}: it is hidden in the body at first, right side at {}", x + rx);
+            assert_eq!(rx, ry, "always round");
+            let (_, y_out, ..) = bubble_shape(pill, 300.0, 30.0, 1.0, &at(0.9, 0.75)).unwrap();
+            assert_eq!(y, y_out, "it keeps the height of the middle");
         }
-        let (x, _, rx, _) = bubble_shape(true, 300.0, 30.0, 1.0, &at(0.1, 0.0)).unwrap();
-        assert!(x - rx < 300.0, "the drop starts tucked into the edge");
     }
 
     #[test]
-    fn popping_round_it_wobbles_only_a_little_and_on_ears_stays_under_the_screen_edge() {
-        let (_, _, rx, ry) = bubble_shape(true, 300.0, 30.0, 1.0, &at(1.0, 1.5)).unwrap();
-        assert!((ry / rx - 1.12 / 0.88).abs() < 1e-3, "at most a little taller than wide");
-        let (_, y, _, ry) = bubble_shape(false, 300.0, 30.0, 1.0, &at(1.0, 1.5)).unwrap();
+    fn popping_past_its_size_on_ears_it_stays_under_the_screen_edge() {
+        let (_, y, _, ry) = bubble_shape(false, 300.0, 30.0, 1.0, &at(1.0, 1.2)).unwrap();
         assert!(y - ry >= 2.0 - 1e-4, "top {}", y - ry);
+        let (_, _, r, _) = bubble_shape(true, 300.0, 30.0, 1.0, &at(1.0, 1.2)).unwrap();
+        assert!((r - 18.0).abs() < 1e-3, "the pill bubble pops freely: {r}");
     }
 
     #[test]

@@ -151,7 +151,8 @@ pub fn hover_stale(mode: Mode, hover_in: bool, editing: bool, inside: bool) -> b
 pub const DWELL_MS: u32 = 80;
 const BUBBLE_MAX_H: f32 = 40.0;
 const BUBBLE_POP_AT: f32 = 0.8;
-const BUBBLE_SQUASHED: f32 = 0.35;
+const BUBBLE_ON_THE_WAY: f32 = 0.75;
+const BUBBLE_SHRINK: f32 = 0.85;
 
 pub struct Notch {
     pub mode: Mode,
@@ -168,12 +169,12 @@ pub struct Notch {
     size: [Spring; 3],
     bubble_on: bool,
     bubble: Spring,
-    bubble_round: Spring,
+    bubble_size: Spring,
 }
 
 impl Notch {
     pub fn new(minimal: bool) -> Self {
-        let mut n = Notch { mode: Mode::Collapsed, minimal, live: false, alert_lines: 0, alert_width: 0.0, alert_rows: 0, alert_choice: false, wide: false, panel: [target(Mode::Expanded, false)[0], target(Mode::Expanded, false)[1]], obstructed: false, clear_checks: 0, size: [Spring::default(); 3], bubble_on: false, bubble: Spring::default(), bubble_round: Spring::default() };
+        let mut n = Notch { mode: Mode::Collapsed, minimal, live: false, alert_lines: 0, alert_width: 0.0, alert_rows: 0, alert_choice: false, wide: false, panel: [target(Mode::Expanded, false)[0], target(Mode::Expanded, false)[1]], obstructed: false, clear_checks: 0, size: [Spring::default(); 3], bubble_on: false, bubble: Spring::default(), bubble_size: Spring::default() };
         n.mode = n.rest_mode();
         for (s, t) in n.size.iter_mut().zip(target(Mode::Mini, false)) {
             s.pos = t;
@@ -339,16 +340,18 @@ impl Notch {
         let room = self.bubble_room();
         if self.bubble_on && !room {
             self.bubble = Spring::default();
-            self.bubble_round = Spring::default();
+            self.bubble_size = Spring::default();
         }
         if room {
             moving |= self.bubble.step(1.0, dt, Tuning::BUBBLE);
             let arrived = self.bubble.pos > BUBBLE_POP_AT;
-            moving |= self.bubble_round.step(if arrived { 1.0 } else { 0.0 }, dt, Tuning::BUBBLE_POP);
+            moving |= if arrived { self.bubble_size.step(1.0, dt, Tuning::BUBBLE_POP) } else { self.bubble_size.step(BUBBLE_ON_THE_WAY, dt, Tuning::BUBBLE_GROW) };
         } else {
-            moving |= self.bubble_round.step(0.0, dt, Tuning::BUBBLE_SQUASH);
-            if self.bubble_round.pos < BUBBLE_SQUASHED {
-                moving |= self.bubble.step(0.0, dt, Tuning::BUBBLE);
+            moving |= self.bubble.step(0.0, dt, Tuning::BUBBLE);
+            let shrink = self.bubble.pos.max(0.0) * BUBBLE_SHRINK;
+            moving |= self.bubble_size.step(shrink, dt, Tuning::BUBBLE_GROW);
+            if self.bubble_gone() {
+                self.bubble_size = Spring::default();
             }
         }
         moving
@@ -368,8 +371,8 @@ impl Notch {
         self.bubble_on && matches!(self.mode, Mode::Collapsed | Mode::Peek) && self.size[1].pos <= BUBBLE_MAX_H
     }
 
-    pub fn bubble_round(&self) -> f32 {
-        self.bubble_round.pos
+    pub fn bubble_size(&self) -> f32 {
+        self.bubble_size.pos
     }
 
     pub fn bubble_gone(&self) -> bool {
@@ -412,29 +415,36 @@ mod tests {
     }
 
     #[test]
-    fn the_bubble_slides_out_flat_pops_round_there_and_squashes_before_it_slides_in() {
+    fn the_bubble_comes_out_of_the_body_pops_to_size_there_and_shrinks_on_its_way_back() {
         let mut n = Notch::new(false);
         n.set_bubble(true);
-        let (mut peak, mut rounded_on_the_way, mut ms, mut there) = (0.0f32, false, 0, None);
+        let (mut peak, mut big_on_the_way, mut ms, mut there, mut popped) = (0.0f32, false, 0, None, 0.0f32);
         while n.step(1.0 / 120.0) {
             peak = peak.max(n.bubble());
-            rounded_on_the_way |= n.bubble() < 0.7 && n.bubble_round() > 0.05;
+            big_on_the_way |= n.bubble() < 0.7 && n.bubble_size() > 0.8;
+            popped = popped.max(n.bubble_size());
             ms += 8;
             if there.is_none() && n.bubble() > 0.98 {
                 there = Some(ms);
             }
         }
         assert!(peak <= 1.0 + 1e-3, "no overshoot past its place: {peak}");
-        assert!(!rounded_on_the_way, "it stays flat while it slides out");
+        assert!(!big_on_the_way, "it is smaller while it comes out");
+        assert!(popped > 1.05, "it pops a little past its size when it gets there: {popped}");
         assert!(there.is_some_and(|t| (300..700).contains(&t)), "it gets there in about half a second: {there:?} ms");
-        assert_eq!((n.bubble(), n.bubble_round()), (1.0, 1.0));
+        assert_eq!((n.bubble(), n.bubble_size()), (1.0, 1.0));
         n.set_bubble(false);
-        let mut moved_while_round = false;
-        while n.step(1.0 / 120.0) {
-            moved_while_round |= n.bubble() < 0.98 && n.bubble_round() > 0.4;
+        let mut last = 1.0f32;
+        let mut shrinking = true;
+        for _ in 0..30 {
+            n.step(1.0 / 120.0);
+            shrinking &= n.bubble_size() <= last + 1e-4;
+            last = n.bubble_size();
         }
-        assert!(!moved_while_round, "it squashes first, then slides in");
+        assert!(shrinking && last < 0.9, "it shrinks as it goes back: {last}");
+        settle(&mut n);
         assert!(n.bubble_gone());
+        assert_eq!(n.bubble_size(), 0.0);
     }
 
     #[test]

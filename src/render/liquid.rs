@@ -101,7 +101,10 @@ float sdNotch(float2 lp) {
     if (bubble.z <= 0.05) {
         return d;
     }
-    return min(d, sdBubble(lp));
+    float bub = sdBubble(lp);
+    float k = 6.0 * scale;
+    float h = max(k - abs(d - bub), 0.0) / k;
+    return min(d, bub) - h * h * k * 0.25;
 }
 
 float bubbleSide(float2 lp) {
