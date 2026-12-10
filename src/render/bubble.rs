@@ -25,10 +25,10 @@ pub struct Bubble {
 const PILL_RADIUS: f32 = 15.0;
 const PILL_GAP: f32 = 6.0;
 const PILL_INSET: f32 = 6.0;
-const EARS_RADIUS: f32 = 15.0;
+const EARS_RADIUS: f32 = 14.0;
 const EARS_GAP: f32 = 8.0;
 const EARS_INSET: f32 = 4.0;
-const EARS_CENTRE_Y: f32 = 17.0;
+const EARS_CENTRE_Y: f32 = 16.0;
 const EARS_ANCHOR: f32 = 12.0;
 pub(super) const NECK_REACH: f32 = 4.0;
 pub(super) const BLEND_K: f32 = 6.0;
@@ -180,8 +180,9 @@ mod tests {
         let (x, y, r) = bubble_circle(true, 300.0, 30.0, 1.0, 1.0, true).unwrap();
         assert_eq!((x, y, r), (321.0, 15.0, 15.0), "pill: 6 px from the pill, 30 px wide, level with it");
         let (x, y, r) = bubble_circle(false, 300.0, 30.0, 1.0, 1.0, false).unwrap();
-        assert_eq!((x, y, r), (323.0, 17.0, 15.0), "ears: 8 px from the notch body, not from the ear tip, 30 px wide like the pill's");
-        assert!(y - r >= 2.0, "ears: the bubble floats clear of the screen edge");
+        assert_eq!((x, y, r), (322.0, 16.0, 14.0), "ears: 8 px from the notch body, not from the ear tip");
+        assert_eq!(y + r, 30.0, "ears: its bottom is level with the bottom of the notch");
+        assert_eq!(y - r, 2.0, "ears: as big as it gets while it stays clear of the screen edge");
         let (_, _, small) = bubble_circle(true, 300.0, 30.0, 1.0, 0.3, false).unwrap();
         assert!(small < 15.0 * 0.6, "merging: it is still small near the notch, so it does not bulge");
         let (_, _, plump) = bubble_circle(true, 300.0, 30.0, 1.0, 0.3, true).unwrap();
