@@ -110,7 +110,7 @@ Turn on in **Settings → Features → Live activities** (off by default). While
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
 
-**Liquid Glass**: the middle of the glass is blurred as much as the **Glass blur** slider says, while the edge stays sharp and bends whatever sits behind it. The light rim sits only on the top edge and the two upper corners, with no bright line down the sides or along the bottom. To do this the notch has to read the desktop behind it, so with this style on it does not show in screenshots, screen recordings or screen shares. That is why the two pictures below were rendered by the app's own shader over a sample backdrop instead of taken as screenshots.
+**Liquid Glass**: the middle of the glass is blurred as much as the **Glass blur** slider says, while the edge stays sharp and bends whatever sits behind it. The light rim sits only on the top edge and the two upper corners, with no bright line down the sides or along the bottom. Text, icons and lines on the glass change colour with how bright the things behind it are: dark over a light backdrop, white over a dark one, so the notch stays readable on a light desktop. Colours of their own, such as the battery, the approve button or a progress ring, stay and get deeper over light. To do this the notch has to read the desktop behind it, so with this style on it does not show in screenshots, screen recordings or screen shares. That is why the two pictures below were rendered by the app's own shader over a sample backdrop instead of taken as screenshots.
 
 | Ears | Pill |
 |---|---|

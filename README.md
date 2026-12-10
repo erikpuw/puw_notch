@@ -110,7 +110,7 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
 
-**Liquid Glass**: giữa kính mờ theo thanh trượt **Độ mờ kính**, còn mép kính vẫn nét và bẻ cong những gì nằm phía sau. Viền sáng chỉ nằm ở mép trên và hai góc bo phía trên, hai cạnh dọc và đáy không có vạch sáng. Để làm được vậy, notch phải tự đọc hình desktop phía sau nó, nên khi bật kiểu này thì ảnh chụp, video quay màn hình và chia sẻ màn hình sẽ không thấy notch. Vì thế hai ảnh dưới đây được dựng bằng chính shader của app trên một hình nền mẫu, không phải ảnh chụp màn hình.
+**Liquid Glass**: giữa kính mờ theo thanh trượt **Độ mờ kính**, còn mép kính vẫn nét và bẻ cong những gì nằm phía sau. Viền sáng chỉ nằm ở mép trên và hai góc bo phía trên, hai cạnh dọc và đáy không có vạch sáng. Chữ, icon và đường kẻ trên kính tự đổi màu theo độ sáng của thứ nằm phía sau: nền sáng thì chữ tối, nền tối thì chữ trắng, nên đặt notch trên desktop sáng vẫn đọc được. Các màu riêng như pin, nút duyệt hay vòng tiến độ giữ màu và đậm lên trên nền sáng. Để làm được vậy, notch phải tự đọc hình desktop phía sau nó, nên khi bật kiểu này thì ảnh chụp, video quay màn hình và chia sẻ màn hình sẽ không thấy notch. Vì thế hai ảnh dưới đây được dựng bằng chính shader của app trên một hình nền mẫu, không phải ảnh chụp màn hình.
 
 | Tai thỏ | Viên thuốc |
 |---|---|
