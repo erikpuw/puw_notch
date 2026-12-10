@@ -89,8 +89,8 @@ pub(super) fn bg_alpha(glass_active: bool, glass_alpha: f32) -> f32 {
     if glass_active { glass_alpha } else { 1.0 }
 }
 
-const INK_TO_DARK: f32 = 0.5;
-const INK_TO_WHITE: f32 = 0.42;
+const INK_TO_DARK: f32 = 0.72;
+const INK_TO_WHITE: f32 = 0.7;
 const INK_FADE_S: f32 = 0.3;
 const DARK_INK: f32 = 0.04;
 const DARK_GREY_SPAN: f32 = 0.75;
@@ -434,14 +434,15 @@ mod tests {
 
     #[test]
     fn the_ink_turns_dark_over_a_light_backdrop_and_back_with_a_dead_band() {
-        assert!(!ink_white(true, Some(0.7), 0.0, true));
+        assert!(!ink_white(true, Some(0.75), 0.0, true));
         assert!(ink_white(false, Some(0.3), 0.0, true));
-        assert!(ink_white(true, Some(0.46), 0.0, true) && !ink_white(false, Some(0.46), 0.0, true), "it keeps its ink between the two marks");
+        assert!(ink_white(true, Some(0.71), 0.0, true) && !ink_white(false, Some(0.71), 0.0, true), "it keeps its ink between the two marks");
         assert!(!ink_white(true, None, 0.0, true) && ink_white(false, None, 0.0, false), "without a backdrop it follows the tone");
         let desk = Some(0.93);
-        assert!(!ink_white(true, desk, glass_alpha(true, DEFAULT_GLASS_TINT), true), "light glass over a light desktop: dark ink");
-        assert!(!ink_white(true, Some(0.8), glass_alpha(true, 40), true), "a 40% overlay over a light window still reads dark");
-        assert!(!ink_white(true, desk, glass_alpha(true, 100), true), "even the heaviest overlay leaves the light glass bright enough");
+        assert!(!ink_white(true, desk, glass_alpha(true, 0), true), "clear light glass over a light desktop: dark ink");
+        assert!(!ink_white(true, desk, glass_alpha(true, 40), true), "a 40% overlay over a light desktop still reads dark");
+        assert!(ink_white(false, desk, glass_alpha(true, 50), true), "from about half the overlay the ink is white even over a light desktop");
+        assert!(ink_white(false, Some(0.6), glass_alpha(true, 0), true), "a mid-grey wallpaper keeps white ink");
         assert!(ink_white(false, Some(0.3), glass_alpha(true, 0), true), "light glass over a dark wallpaper: white ink");
         assert!(ink_white(false, desk, glass_alpha(false, 0), false), "the dark tone always keeps white ink");
         assert_eq!(ink_step(1.0, false, 0.15), 0.5, "it fades over 0.3 s");
