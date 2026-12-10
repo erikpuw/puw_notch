@@ -212,7 +212,7 @@ struct App {
     health: health::Health,
     activity: activity::Watch,
     reminder: Option<BubbleKind>,
-    task_bubble: Option<Option<f32>>,
+    task_bubble: Option<(Option<f32>, &'static str)>,
     bubble_kind: Option<BubbleKind>,
     bubble_since: Instant,
     focus: Focus,
@@ -341,7 +341,7 @@ impl App {
     }
 
     fn bubble_wanted(&self) -> Option<BubbleKind> {
-        self.reminder.or(self.task_bubble.map(BubbleKind::Task)).or(self.focus.running().then_some(BubbleKind::Focus))
+        self.reminder.or(self.task_bubble.map(|(p, glyph)| BubbleKind::Task(p, glyph))).or(self.focus.running().then_some(BubbleKind::Focus))
     }
 
     fn sync_bubble(&mut self) -> bool {
@@ -372,7 +372,7 @@ impl App {
                 self.reminder = None;
                 Page::Health
             }
-            BubbleKind::Task(_) => return true,
+            BubbleKind::Task(..) => return true,
         };
         if render::page_shown(page) {
             self.cancel_task_edit();
@@ -849,7 +849,7 @@ impl App {
     }
 
     fn activity_banner(&mut self, current: Option<activity::LiveActivity>) {
-        self.task_bubble = current.map(|a| a.progress);
+        self.task_bubble = current.map(|a| (a.progress, activity_icon(a.kind)));
         if self.task_bubble.is_none() {
             if let Some(a) = self.activity.take_finished() {
                 self.show_activity(activity_toast(&a), ALERT_MS);
@@ -2182,14 +2182,24 @@ fn is_activity_app(app: &str) -> bool {
     [tr("Tệp", "Files"), tr("Tải xuống", "Download"), tr("Build", "Build")].contains(&app)
 }
 
+fn activity_icon(kind: activity::ActivityKind) -> &'static str {
+    use activity::ActivityKind::*;
+    match kind {
+        FileOp => render::ICON_COPY,
+        Move => render::ICON_MOVE,
+        Delete => render::ICON_TRASH,
+        Download => render::ICON_DOWNLOAD,
+        Build => render::ICON_BUILD,
+    }
+}
+
 fn activity_toast(a: &activity::LiveActivity) -> Toast {
     use activity::ActivityKind::*;
-    let (app, icon) = match a.kind {
-        FileOp => (tr("Tệp", "Files"), render::ICON_COPY),
-        Move => (tr("Tệp", "Files"), render::ICON_MOVE),
-        Delete => (tr("Tệp", "Files"), render::ICON_TRASH),
-        Download => (tr("Tải xuống", "Download"), render::ICON_DOWNLOAD),
-        Build => (tr("Build", "Build"), render::ICON_BUILD),
+    let icon = activity_icon(a.kind);
+    let app = match a.kind {
+        FileOp | Move | Delete => tr("Tệp", "Files"),
+        Download => tr("Tải xuống", "Download"),
+        Build => tr("Build", "Build"),
     };
     match (a.kind, a.result) {
         (Download, Some(true)) => {

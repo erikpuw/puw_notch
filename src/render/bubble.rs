@@ -5,7 +5,7 @@ pub enum BubbleKind {
     Focus,
     Drink,
     Stand,
-    Task(Option<f32>),
+    Task(Option<f32>, &'static str),
 }
 
 impl BubbleKind {
@@ -152,11 +152,12 @@ impl Renderer {
             BubbleKind::Stand => {
                 (c.text)(ICON_WALK, F_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, color(ORANGE.0, ORANGE.1, ORANGE.2, a))?;
             }
-            BubbleKind::Task(Some(p)) => {
+            BubbleKind::Task(Some(p), glyph) => {
                 self.draw_ring_on((x, y), ring_d, RING_W * s, p, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a)?;
-                figure(&((p * 100.0).round() as u32).min(99).to_string())?;
+                (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, color(BLUE.0, BLUE.1, BLUE.2, a))?;
             }
-            BubbleKind::Task(None) => {
+            BubbleKind::Task(None, glyph) => {
+                (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, color(BLUE.0, BLUE.1, BLUE.2, a))?;
                 busy = true;
                 let turn = (b.age / SPIN_TURN_S).fract() * 360.0;
                 let base = unsafe { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
@@ -209,7 +210,7 @@ mod tests {
 
     #[test]
     fn bubble_slots_compare_by_kind_not_by_value() {
-        assert!(BubbleKind::Task(Some(0.2)).same_slot(BubbleKind::Task(None)));
+        assert!(BubbleKind::Task(Some(0.2), ICON_COPY).same_slot(BubbleKind::Task(None, ICON_BUILD)));
         assert!(!BubbleKind::Drink.same_slot(BubbleKind::Stand));
     }
 }
