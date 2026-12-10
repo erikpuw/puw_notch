@@ -325,7 +325,7 @@ impl App {
             page_age: self.page_since.elapsed().as_secs_f32(),
             unit: self.unit, sun_view: self.sun_view, cal,
             task: render::TaskView { tasks: Some(&self.tasks), now, sel: self.task_sel, pick: (self.settings_open == Some(Card::TaskDate)).then_some(self.task_pick) },
-            bubble: self.bubble_kind.filter(|_| !self.notch.bubble_gone()).map(|kind| Bubble { kind, t: self.notch.bubble(), rising: self.notch.bubble_rising(), vel: self.notch.bubble_vel(), age: self.bubble_since.elapsed().as_secs_f32() }),
+            bubble: self.bubble_kind.filter(|_| !self.notch.bubble_gone()).map(|kind| Bubble { kind, t: self.notch.bubble(), round: self.notch.bubble_round(), age: self.bubble_since.elapsed().as_secs_f32() }),
         };
         self.icons_morphing = self.renderer.present(self.hwnd, x, y, w, h, self.scale, &view).unwrap_or(false);
         if self.icons_morphing && !self.animating {

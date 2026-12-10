@@ -41,7 +41,6 @@ cbuffer Params : register(b0) {
     float2 blur_dir;
     float reveal;
     float4 bubble;
-    float4 neck;
 };
 
 struct VSOut {
@@ -97,21 +96,12 @@ float sdBubble(float2 lp) {
     return (length((lp - bubble.xy) / bubble.zw) - 1.0) * r;
 }
 
-float sdNeck(float2 lp) {
-    float x = clamp(lp.x, neck.x, neck.y);
-    return length(lp - float2(x, neck.z)) - neck.w;
-}
-
 float sdNotch(float2 lp) {
     float d = sdBody(lp);
     if (bubble.z <= 0.05) {
         return d;
     }
-    d = min(d, sdBubble(lp));
-    if (neck.w > 0.05) {
-        d = min(d, sdNeck(lp));
-    }
-    return d;
+    return min(d, sdBubble(lp));
 }
 
 float bubbleSide(float2 lp) {
@@ -223,7 +213,6 @@ struct ShaderParams {
     blur_dir: [f32; 2],
     reveal: f32,
     bubble: [f32; 4],
-    neck: [f32; 4],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
@@ -268,7 +257,6 @@ pub(super) struct LiquidParams {
     pub is_pill: bool,
     pub open: f32,
     pub bubble: [f32; 4],
-    pub neck: [f32; 4],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -752,7 +740,6 @@ impl LiquidPass {
                 blur_dir: [0.0, 0.0],
                 reveal,
                 bubble: p.bubble,
-                neck: p.neck,
             };
 
             ctx.RSSetState(&self.raster);

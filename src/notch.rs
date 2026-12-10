@@ -150,6 +150,8 @@ pub fn hover_stale(mode: Mode, hover_in: bool, editing: bool, inside: bool) -> b
 
 pub const DWELL_MS: u32 = 80;
 const BUBBLE_MAX_H: f32 = 40.0;
+const BUBBLE_POP_AT: f32 = 0.8;
+const BUBBLE_SQUASHED: f32 = 0.35;
 
 pub struct Notch {
     pub mode: Mode,
@@ -166,11 +168,12 @@ pub struct Notch {
     size: [Spring; 3],
     bubble_on: bool,
     bubble: Spring,
+    bubble_round: Spring,
 }
 
 impl Notch {
     pub fn new(minimal: bool) -> Self {
-        let mut n = Notch { mode: Mode::Collapsed, minimal, live: false, alert_lines: 0, alert_width: 0.0, alert_rows: 0, alert_choice: false, wide: false, panel: [target(Mode::Expanded, false)[0], target(Mode::Expanded, false)[1]], obstructed: false, clear_checks: 0, size: [Spring::default(); 3], bubble_on: false, bubble: Spring::default() };
+        let mut n = Notch { mode: Mode::Collapsed, minimal, live: false, alert_lines: 0, alert_width: 0.0, alert_rows: 0, alert_choice: false, wide: false, panel: [target(Mode::Expanded, false)[0], target(Mode::Expanded, false)[1]], obstructed: false, clear_checks: 0, size: [Spring::default(); 3], bubble_on: false, bubble: Spring::default(), bubble_round: Spring::default() };
         n.mode = n.rest_mode();
         for (s, t) in n.size.iter_mut().zip(target(Mode::Mini, false)) {
             s.pos = t;
@@ -333,11 +336,21 @@ impl Notch {
         for (s, t) in self.size.iter_mut().zip(t) {
             moving |= s.step(t, dt, Tuning::NOTCH);
         }
-        let room = self.bubble_rising();
+        let room = self.bubble_room();
         if self.bubble_on && !room {
-            self.bubble = Spring { pos: 0.0, vel: 0.0 };
+            self.bubble = Spring::default();
+            self.bubble_round = Spring::default();
         }
-        moving |= self.bubble.step(if room { 1.0 } else { 0.0 }, dt, if room { Tuning::BUBBLE_SPLIT } else { Tuning::BUBBLE });
+        if room {
+            moving |= self.bubble.step(1.0, dt, Tuning::BUBBLE);
+            let arrived = self.bubble.pos > BUBBLE_POP_AT;
+            moving |= self.bubble_round.step(if arrived { 1.0 } else { 0.0 }, dt, Tuning::BUBBLE_POP);
+        } else {
+            moving |= self.bubble_round.step(0.0, dt, Tuning::BUBBLE_SQUASH);
+            if self.bubble_round.pos < BUBBLE_SQUASHED {
+                moving |= self.bubble.step(0.0, dt, Tuning::BUBBLE);
+            }
+        }
         moving
     }
 
@@ -351,12 +364,12 @@ impl Notch {
         self.bubble.pos
     }
 
-    pub fn bubble_rising(&self) -> bool {
+    fn bubble_room(&self) -> bool {
         self.bubble_on && matches!(self.mode, Mode::Collapsed | Mode::Peek) && self.size[1].pos <= BUBBLE_MAX_H
     }
 
-    pub fn bubble_vel(&self) -> f32 {
-        self.bubble.vel
+    pub fn bubble_round(&self) -> f32 {
+        self.bubble_round.pos
     }
 
     pub fn bubble_gone(&self) -> bool {
@@ -399,23 +412,29 @@ mod tests {
     }
 
     #[test]
-    fn the_bubble_springs_past_its_place_when_it_splits_and_merges_without_poking_in() {
+    fn the_bubble_slides_out_flat_pops_round_there_and_squashes_before_it_slides_in() {
         let mut n = Notch::new(false);
         n.set_bubble(true);
-        let mut peak = 0.0f32;
-        for _ in 0..240 {
-            n.step(1.0 / 120.0);
+        let (mut peak, mut rounded_on_the_way, mut ms, mut there) = (0.0f32, false, 0, None);
+        while n.step(1.0 / 120.0) {
             peak = peak.max(n.bubble());
+            rounded_on_the_way |= n.bubble() < 0.7 && n.bubble_round() > 0.05;
+            ms += 8;
+            if there.is_none() && n.bubble() > 0.98 {
+                there = Some(ms);
+            }
         }
-        assert!((1.08..1.25).contains(&peak), "it overshoots like a soft spring, then settles: peak {peak}");
-        assert!((n.bubble() - 1.0).abs() < 0.01);
+        assert!(peak <= 1.0 + 1e-3, "no overshoot past its place: {peak}");
+        assert!(!rounded_on_the_way, "it stays flat while it slides out");
+        assert!(there.is_some_and(|t| (300..700).contains(&t)), "it gets there in about half a second: {there:?} ms");
+        assert_eq!((n.bubble(), n.bubble_round()), (1.0, 1.0));
         n.set_bubble(false);
-        let mut low = 1.0f32;
-        for _ in 0..240 {
-            n.step(1.0 / 120.0);
-            low = low.min(n.bubble());
+        let mut moved_while_round = false;
+        while n.step(1.0 / 120.0) {
+            moved_while_round |= n.bubble() < 0.98 && n.bubble_round() > 0.4;
         }
-        assert!(low > -0.02, "merging does not overshoot into the notch: {low}");
+        assert!(!moved_while_round, "it squashes first, then slides in");
+        assert!(n.bubble_gone());
     }
 
     #[test]
