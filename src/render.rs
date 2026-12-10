@@ -2095,8 +2095,8 @@ impl Renderer {
         let liquid_rendered = liquid_reveal.is_some();
         let lumas = self.liquid.as_ref().map_or((None, None), |p| (p.body_luma(), p.bubble_luma()));
         let light = self.light();
-        self.body_white = !liquid_rendered || glass::ink_white(self.body_white, lumas.0, light);
-        self.bubble_white = !liquid_rendered || glass::ink_white(self.bubble_white, lumas.1, light);
+        self.body_white = !liquid_rendered || glass::ink_white(self.body_white, lumas.0, bg_alpha, light);
+        self.bubble_white = !liquid_rendered || glass::ink_white(self.bubble_white, lumas.1, bg_alpha, light);
         let ink_dt = self.ink_at.elapsed().as_secs_f32().min(0.1);
         self.ink_at = Instant::now();
         self.body_ink = glass::ink_step(self.body_ink, self.body_white, ink_dt);
