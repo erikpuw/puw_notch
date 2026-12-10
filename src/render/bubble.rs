@@ -29,7 +29,7 @@ const PILL_INSET: f32 = 6.0;
 const EARS_RADIUS: f32 = 14.0;
 const EARS_GAP: f32 = 8.0;
 const EARS_INSET: f32 = 4.0;
-const EARS_CENTRE_Y: f32 = 16.0;
+const EARS_CORNER: f32 = 14.0;
 const SWELL: f32 = 0.4;
 const EARS_TOP: f32 = 2.0;
 const LET_GO: f32 = 0.85;
@@ -60,17 +60,17 @@ pub(super) fn bubble_circle(pill: bool, right: f32, nh: f32, s: f32, b: &Bubble)
     if rad < 0.3 {
         return None;
     }
+    let stretch = 1.0 + (b.vel.abs() * STRETCH).min(STRETCH_MAX);
+    let (rx, ry) = (rad * stretch, rad / stretch.sqrt());
+    let y = if pill { nh / 2.0 } else { (nh - ry).max(EARS_TOP * s + ry) };
     let x = if b.rising {
-        let sit = right - EDGE_OVERLAP * s;
+        let sit = edge_at(pill, right, nh, s, y) - EDGE_OVERLAP * s;
         let pull = smoothstep(SIT_UNTIL, 1.0, e);
-        sit + rad + (end - sit - radius * s) * pull + (end - right) * BOUNCE_REACH * (e - 1.0).max(0.0)
+        sit + rx + (end - sit - radius * s) * pull + (end - right) * BOUNCE_REACH * (e - 1.0).max(0.0)
     } else {
         let start = right - inset * s;
         start + (end - start) * e
     };
-    let stretch = 1.0 + (b.vel.abs() * STRETCH).min(STRETCH_MAX);
-    let (rx, ry) = (rad * stretch, rad / stretch.sqrt());
-    let y = if pill { nh / 2.0 } else { (EARS_CENTRE_Y * s).max(EARS_TOP * s + ry) };
     Some((x, y, rx, ry))
 }
 
@@ -79,13 +79,20 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-pub(super) fn neck(right: f32, s: f32, (x, y, rx, ry): (f32, f32, f32, f32), reach: f32) -> Option<(f32, f32, f32, f32)> {
-    let gap = x - rx - right;
+pub(super) fn edge_at(pill: bool, right: f32, nh: f32, s: f32, y: f32) -> f32 {
+    let corner = if pill { nh / 2.0 } else { EARS_CORNER * s };
+    let below = (y - (nh - corner)).max(if pill { (nh - corner) - y } else { 0.0 });
+    right - corner + (corner * corner - below.min(corner).powi(2)).sqrt()
+}
+
+pub(super) fn neck(pill: bool, right: f32, nh: f32, s: f32, (x, y, rx, ry): (f32, f32, f32, f32), reach: f32) -> Option<(f32, f32, f32, f32)> {
+    let edge = edge_at(pill, right, nh, s, y);
+    let gap = x - rx - edge;
     if gap >= reach {
         return None;
     }
     let width = ry * NECK_WIDTH * (1.0 - gap.max(0.0) / reach).powf(NECK_TAPER);
-    (width >= 0.5 * s).then_some((right - EDGE_OVERLAP * s, x - rx * 0.8, y, width))
+    (width >= 0.5 * s).then_some((edge - EDGE_OVERLAP * s, x - rx * 0.8, y, width))
 }
 
 impl Renderer {
@@ -99,11 +106,11 @@ impl Renderer {
         }
     }
 
-    pub(super) fn with_bubble(&self, shape: &ID2D1PathGeometry, right: f32, s: f32, bub: (f32, f32, f32, f32), reach: f32) -> Result<ID2D1PathGeometry> {
+    pub(super) fn with_bubble(&self, shape: &ID2D1PathGeometry, pill: bool, right: f32, nh: f32, s: f32, bub: (f32, f32, f32, f32), reach: f32) -> Result<ID2D1PathGeometry> {
         unsafe {
             let ellipse = self.factory.CreateEllipseGeometry(&D2D1_ELLIPSE { point: Vector2 { X: bub.0, Y: bub.1 }, radiusX: bub.2, radiusY: bub.3 })?;
             let mut out = self.union_with(shape, &ellipse.cast()?)?;
-            if let Some((ax, bx, y, w)) = neck(right, s, bub, reach) {
+            if let Some((ax, bx, y, w)) = neck(pill, right, nh, s, bub, reach) {
                 let (half, pinch, mx) = (w / 2.0, w * NECK_PINCH, (ax + bx) / 2.0);
                 let path = self.factory.CreatePathGeometry()?;
                 let sink = path.Open()?;
@@ -208,11 +215,36 @@ mod tests {
 
     #[test]
     fn the_neck_is_a_thin_thread_that_thins_out_and_snaps() {
-        let near = neck(300.0, 1.0, (316.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).unwrap();
-        let far = neck(300.0, 1.0, (325.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).unwrap();
+        let near = neck(true, 300.0, 30.0, 1.0, (316.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).unwrap();
+        let far = neck(true, 300.0, 30.0, 1.0, (325.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).unwrap();
         assert!(near.3 <= 15.0 * 0.55 + 1e-3, "never thicker than half the bubble: {}", near.3);
         assert!(far.3 < near.3, "it thins as the gap grows");
-        assert!(neck(300.0, 1.0, (330.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).is_none(), "15 px apart it has snapped");
+        assert!(neck(true, 300.0, 30.0, 1.0, (330.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).is_none(), "15 px apart it has snapped");
+    }
+
+    #[test]
+    fn on_ears_the_drop_sits_on_the_rounded_corner_low_and_clear_of_the_ear() {
+        for (t, vel) in [(0.1, 3.0), (0.2, 4.0), (0.3, 3.0), (0.5, 2.0)] {
+            let (x, y, rx, ry) = bubble_circle(false, 300.0, 30.0, 1.0, &at(t, true, vel)).unwrap();
+            assert!((y + ry - 30.0).abs() < 1e-3, "t {t}: its bottom is level with the notch bottom");
+            let ear = 10.5f32;
+            let touches = (0..=16).map(|i| i as f32 / 16.0 * std::f32::consts::FRAC_PI_2).any(|a| {
+                let (px, py) = (300.0 + ear - ear * a.cos(), ear - ear * a.sin());
+                ((px - x) / rx).powi(2) + ((py - y) / ry).powi(2) < 0.95
+            });
+            assert!(!touches, "t {t}: it stays clear of the ear");
+            if t <= 0.3 {
+                assert!((x - rx - (edge_at(false, 300.0, 30.0, 1.0, y) - 1.0)).abs() < 1e-3, "t {t}: it touches the rounded corner");
+            }
+        }
+    }
+
+    #[test]
+    fn the_edge_follows_the_ends_of_the_pill_and_the_ears_corner() {
+        assert_eq!(edge_at(true, 300.0, 30.0, 1.0, 15.0), 300.0);
+        assert!(edge_at(true, 300.0, 30.0, 1.0, 27.0) < 295.0, "the pill end is round");
+        assert_eq!(edge_at(false, 300.0, 30.0, 1.0, 12.0), 300.0, "ears: straight above the corner");
+        assert!(edge_at(false, 300.0, 30.0, 1.0, 26.0) < 296.0, "ears: the corner curves in");
     }
 
     #[test]

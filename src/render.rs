@@ -2039,7 +2039,7 @@ impl Renderer {
         self.last_canvas = (x, y, w, h);
         let bubble_c = v.bubble.and_then(|b| bubble::bubble_circle(self.style == notch::Style::Pill, r, nh, s, &b));
         let bubble_reach = if v.bubble.is_some_and(|b| bubble::joined(&b)) { bubble::NECK_REACH * s } else { 0.0 };
-        let bubble_neck = bubble_c.and_then(|b| bubble::neck(r, s, b, bubble_reach));
+        let bubble_neck = bubble_c.and_then(|b| bubble::neck(self.style == notch::Style::Pill, r, nh, s, b, bubble_reach));
         self.bubble_at = bubble_c;
 
         if !(self.glass && self.glass_style == notch::GlassStyle::Liquid) {
@@ -2205,7 +2205,7 @@ impl Renderer {
             rt.SetTransform(&Matrix3x2::translation(0.0, gy));
             let shape = self.notch_shape(l, r, nh, nr, ear, true)?;
             let shape = match bubble_c {
-                Some(b) => self.with_bubble(&shape, r, s, b, bubble_reach)?,
+                Some(b) => self.with_bubble(&shape, self.style == notch::Style::Pill, r, nh, s, b, bubble_reach)?,
                 None => shape,
             };
             let prep = Prep { weather_line: &weather_line, weather_empty: &weather_empty, hour_lines: &hour_lines, focus_icons: &focus_icons, figure_icons: &figure_icons, player_icons: &player_icons,
