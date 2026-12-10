@@ -1059,7 +1059,7 @@ pub struct Renderer {
     notch_area: (i32, i32, i32, i32),
     clip: Option<(i32, i32, i32, i32)>,
     region: (i32, i32, i32, i32),
-    bubble_at: Option<(f32, f32, f32)>,
+    bubble_at: Option<(f32, f32, f32, f32)>,
     shift: i32,
     moving: bool,
     pub usage: crate::usage::Snapshot,
@@ -1354,7 +1354,7 @@ impl Renderer {
     }
 
     pub fn bubble_hit(&self, x: f32, y: f32) -> bool {
-        self.bubble_at.is_some_and(|(bx, by, br)| (x - bx).powi(2) + (y - by).powi(2) <= br * br)
+        self.bubble_at.is_some_and(|(bx, by, rx, ry)| ((x - bx) / rx).powi(2) + ((y - by) / ry).powi(2) <= 1.0)
     }
 
     pub fn canvas_point(&self, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LPARAM {
@@ -2037,8 +2037,9 @@ impl Renderer {
         let ear = if self.style == notch::Style::Pill { 0.0 } else { notch::ear(v.size[1]) * s };
         let bg_alpha = glass::bg_alpha(glass_active, glass::glass_alpha(light, self.glass_tint));
         self.last_canvas = (x, y, w, h);
-        let bubble_c = v.bubble.and_then(|b| bubble::bubble_circle(self.style == notch::Style::Pill, r, nh, s, b.t, b.rising));
-        let bubble_join = if v.bubble.is_some_and(|b| bubble::joined(&b)) { 1.0 } else { 0.0 };
+        let bubble_c = v.bubble.and_then(|b| bubble::bubble_circle(self.style == notch::Style::Pill, r, nh, s, &b));
+        let bubble_reach = if v.bubble.is_some_and(|b| bubble::joined(&b)) { bubble::NECK_REACH * s } else { 0.0 };
+        let bubble_neck = bubble_c.and_then(|b| bubble::neck(r, s, b, bubble_reach));
         self.bubble_at = bubble_c;
 
         if !(self.glass && self.glass_style == notch::GlassStyle::Liquid) {
@@ -2079,7 +2080,8 @@ impl Renderer {
                     tint_alpha: bg_alpha,
                     is_pill,
                     open,
-                    bubble: bubble_c.map_or([0.0; 4], |(bx, by, br)| [bx - l, by, br, bubble::BLEND_K * s * bubble_join]),
+                    bubble: bubble_c.map_or([0.0; 4], |(bx, by, rx, ry)| [bx - l, by, rx, ry]),
+                    neck: bubble_neck.map_or([0.0; 4], |(ax, bx, y, w)| [ax - l, bx - l, y, w / 2.0]),
                 };
                 match pass.render(&self.d3d, &surface.swap, lp) {
                     Ok(reveal) => liquid_reveal = reveal,
@@ -2203,7 +2205,7 @@ impl Renderer {
             rt.SetTransform(&Matrix3x2::translation(0.0, gy));
             let shape = self.notch_shape(l, r, nh, nr, ear, true)?;
             let shape = match bubble_c {
-                Some(b) => self.with_bubble(&shape, bubble::body_end(self.style == notch::Style::Pill, r, nh, s), b, bubble::NECK_REACH * s * bubble_join)?,
+                Some(b) => self.with_bubble(&shape, r, s, b, bubble_reach)?,
                 None => shape,
             };
             let prep = Prep { weather_line: &weather_line, weather_empty: &weather_empty, hour_lines: &hour_lines, focus_icons: &focus_icons, figure_icons: &figure_icons, player_icons: &player_icons,
@@ -2390,7 +2392,7 @@ impl Renderer {
             let reach_below = if open > 0.0 { reach } else { CLOSED_MARGIN_BELOW * s };
             let nh_hit = if nav_open() && v.mode == Mode::Expanded { nh.max((panel_size(v.page)[1] + NAV_EXTRA) * s) } else { nh };
             let (right, bottom) = match bubble_c {
-                Some((bx, by, br)) => ((r + ear + reach).max(bx + br + 1.0), (gy + nh_hit + reach_below).max(gy + by + br + 1.0)),
+                Some((bx, by, rx, ry)) => ((r + ear + reach).max(bx + rx + 1.0), (gy + nh_hit + reach_below).max(gy + by + ry + 1.0)),
                 None => (r + ear + reach, gy + nh_hit + reach_below),
             };
             let region = (((l - ear - reach).floor() as i32).max(0), 0, (right.ceil() as i32).min(w), (bottom.ceil() as i32).min(h));
@@ -3753,7 +3755,7 @@ mod tests {
                 let eyes = |face, gaze: (f32, f32)| Some(Eyes { face, alpha: 1.0, gaze, curious: 0.0, open: 1.0, time: 0.4 });
                 let robot = match name { "robot" => eyes(Face::Normal, (0.5, 0.9)), "robot-happy" => eyes(Face::Happy, (0.0, 0.0)), _ => None };
                 let view = View { mode, size, time, date, battery, banner: None, music, live, robot, phase: 1.3, banner_age: 0.0, lyrics, hovered: nav.then_some(Button::GoPage(Page::Todo)), page,
-                    leaving: None, todos: &[], notes: &[], weather: wx, page_age: std::env::var("PUW_PREVIEW_AGE").ok().and_then(|s| s.parse().ok()).unwrap_or(9.0), unit: weather::Unit::C, cal: crate::calendar::CalView { year: 2026, month: 11, sel: 7, today: (2026, 11, 7), zone: name.starts_with("page-calendar").then_some(7.0), lunar_on: name == "page-calendar-lunar" }, task: TaskView { tasks: (name == "page-task").then_some(&tasks), now: 202611071000, sel: None, pick: None }, bubble: (name == "pill-focus").then_some(Bubble { kind: BubbleKind::Focus, t: 1.0, rising: true, age: 9.0 }), sun_view: matches!(name, "page-weather-sun" | "page-weather-night"),
+                    leaving: None, todos: &[], notes: &[], weather: wx, page_age: std::env::var("PUW_PREVIEW_AGE").ok().and_then(|s| s.parse().ok()).unwrap_or(9.0), unit: weather::Unit::C, cal: crate::calendar::CalView { year: 2026, month: 11, sel: 7, today: (2026, 11, 7), zone: name.starts_with("page-calendar").then_some(7.0), lunar_on: name == "page-calendar-lunar" }, task: TaskView { tasks: (name == "page-task").then_some(&tasks), now: 202611071000, sel: None, pick: None }, bubble: (name == "pill-focus").then_some(Bubble { kind: BubbleKind::Focus, t: 1.0, rising: true, vel: 0.0, age: 9.0 }), sun_view: matches!(name, "page-weather-sun" | "page-weather-night"),
                     list: ListView { counts: (0, 0), remind_before: 15, now: 202610290205, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
                     focus: if name.ends_with("-focus") { &running_focus } else { &Focus::default() }, health: HealthView { h: &health, now: 1_000_000, minute_of_day: 840, settings: None } };
                 let mut renderer = Renderer::new().unwrap();
@@ -3837,7 +3839,7 @@ mod tests {
                     let size = match banner { Some(t) if t.choices.is_empty() => { let mut size = notch::alert_size(if t.icon.is_some() { 0 } else { 1 }); size[1] += notch::ROW_H * t.rows.len() as f32; size } Some(t) => notch::alert_size_choice(if t.body.chars().count() > 60 { 2 } else { 1 }), None if mode == Mode::Expanded => { let [w, h] = panel_size(page); [w, h, target(mode, live)[2]] } None => target(mode, live) };
                     let view = View { mode, size, time: "20:50", date: en_date("T2, 26/10"), battery: charging(76), banner, music, live, robot: None, phase: 1.3, banner_age: 9.0, lyrics: false, hovered: None, page,
                         leaving: None, todos: if page == Page::Todo { &tasks } else { &[] }, notes: if page == Page::Notify { &notes } else { &[] }, weather: &none, page_age: 9.0, unit: weather::Unit::C, sun_view: false, cal: Default::default(), task: Default::default(),
-                        bubble: match name { "bubble-water" => Some(Bubble { kind: BubbleKind::Drink, t: 1.0, rising: true, age: 9.0 }), "bubble-standup" => Some(Bubble { kind: BubbleKind::Stand, t: 1.0, rising: true, age: 9.0 }), _ => None },
+                        bubble: match name { "bubble-water" => Some(Bubble { kind: BubbleKind::Drink, t: 1.0, rising: true, vel: 0.0, age: 9.0 }), "bubble-standup" => Some(Bubble { kind: BubbleKind::Stand, t: 1.0, rising: true, vel: 0.0, age: 9.0 }), _ => None },
                         list: ListView { counts: if page == Page::Todo { (3, 1) } else { (0, 0) }, remind_before: 15, now: crate::todo::stamp(20261029, 2, 5), draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
                         focus: &Focus::default(), health: HealthView { h: &health, now: 1_000_000, minute_of_day: 840, settings: None } };
                     let mut renderer = Renderer::new().unwrap();

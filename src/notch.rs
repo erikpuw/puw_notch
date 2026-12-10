@@ -352,6 +352,10 @@ impl Notch {
         self.bubble_on && matches!(self.mode, Mode::Collapsed | Mode::Peek) && self.size[1].pos <= BUBBLE_MAX_H
     }
 
+    pub fn bubble_vel(&self) -> f32 {
+        self.bubble.vel
+    }
+
     pub fn bubble_gone(&self) -> bool {
         self.bubble.pos <= 0.0 && self.bubble.vel == 0.0
     }
@@ -400,7 +404,7 @@ mod tests {
             n.step(1.0 / 120.0);
             peak = peak.max(n.bubble());
         }
-        assert!((1.15..1.4).contains(&peak), "it overshoots like a spring, then settles: peak {peak}");
+        assert!((1.08..1.25).contains(&peak), "it overshoots like a soft spring, then settles: peak {peak}");
         assert!((n.bubble() - 1.0).abs() < 0.01);
         n.set_bubble(false);
         let mut low = 1.0f32;

@@ -19,6 +19,7 @@ pub struct Bubble {
     pub kind: BubbleKind,
     pub t: f32,
     pub rising: bool,
+    pub vel: f32,
     pub age: f32,
 }
 
@@ -36,64 +37,55 @@ const LET_GO: f32 = 0.85;
 pub(super) fn joined(b: &Bubble) -> bool {
     !(b.rising && b.t > LET_GO)
 }
-const EARS_ANCHOR: f32 = 12.0;
-pub(super) const NECK_REACH: f32 = 4.0;
-pub(super) const BLEND_K: f32 = 6.0;
+pub(super) const NECK_REACH: f32 = 14.0;
+const NECK_WIDTH: f32 = 0.55;
+const NECK_TAPER: f32 = 1.3;
+const NECK_PINCH: f32 = 0.15;
+const EDGE_OVERLAP: f32 = 1.0;
+const SIT_UNTIL: f32 = 0.3;
+const BOUNCE_REACH: f32 = 0.9;
+const STRETCH: f32 = 0.16;
+const STRETCH_MAX: f32 = 0.35;
 const RING_INSET: f32 = 5.0;
 const RING_W: f32 = 2.2;
 const SPIN_TURN_S: f32 = 1.0;
 
-pub(super) fn bubble_circle(pill: bool, right: f32, nh: f32, s: f32, t: f32, rising: bool) -> Option<(f32, f32, f32)> {
+pub(super) fn bubble_circle(pill: bool, right: f32, nh: f32, s: f32, b: &Bubble) -> Option<(f32, f32, f32, f32)> {
     let (radius, gap, inset) = if pill { (PILL_RADIUS, PILL_GAP, PILL_INSET) } else { (EARS_RADIUS, EARS_GAP, EARS_INSET) };
-    let e = t.clamp(0.0, 1.4);
-    let start = right - inset * s;
+    let e = b.t.clamp(0.0, 1.4);
     let end = right + (gap + radius) * s;
-    let grow = if rising { ((e - 0.02) / 0.45).clamp(0.0, 1.0).powf(0.6) } else { ((e - 0.05) / 0.75).clamp(0.0, 1.0).powf(0.8) };
+    let grow = if b.rising { ((e - 0.02) / 0.45).clamp(0.0, 1.0).powf(0.6) } else { ((e - 0.05) / 0.75).clamp(0.0, 1.0).powf(0.8) };
     let swell = 1.0 + SWELL * (e - 1.0).max(0.0);
     let rad = radius * s * grow * swell;
     if rad < 0.3 {
         return None;
     }
-    let cy = if pill { nh / 2.0 } else { (EARS_CENTRE_Y * s).max(EARS_TOP * s + rad) };
-    Some((start + (end - start) * e, cy, rad))
-}
-
-pub(super) fn body_end(pill: bool, right: f32, nh: f32, s: f32) -> (f32, f32, f32) {
-    if pill {
-        (right - nh / 2.0, nh / 2.0, nh / 2.0)
+    let x = if b.rising {
+        let sit = right - EDGE_OVERLAP * s;
+        let pull = smoothstep(SIT_UNTIL, 1.0, e);
+        sit + rad + (end - sit - radius * s) * pull + (end - right) * BOUNCE_REACH * (e - 1.0).max(0.0)
     } else {
-        (right - EARS_ANCHOR * s, EARS_CENTRE_Y * s, EARS_ANCHOR * s)
-    }
+        let start = right - inset * s;
+        start + (end - start) * e
+    };
+    let stretch = 1.0 + (b.vel.abs() * STRETCH).min(STRETCH_MAX);
+    let (rx, ry) = (rad * stretch, rad / stretch.sqrt());
+    let y = if pill { nh / 2.0 } else { (EARS_CENTRE_Y * s).max(EARS_TOP * s + ry) };
+    Some((x, y, rx, ry))
 }
 
-pub(super) fn neck(body: (f32, f32, f32), bub: (f32, f32, f32), reach: f32) -> Option<[Vector2; 8]> {
-    use std::f32::consts::{FRAC_PI_2, PI};
-    let (x1, y1, r1) = body;
-    let (x2, y2, r2) = bub;
-    let d = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
-    let gap = d - r1 - r2;
-    if gap >= reach || d <= (r1 - r2).abs() + 1e-3 {
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+pub(super) fn neck(right: f32, s: f32, (x, y, rx, ry): (f32, f32, f32, f32), reach: f32) -> Option<(f32, f32, f32, f32)> {
+    let gap = x - rx - right;
+    if gap >= reach {
         return None;
     }
-    let v = 0.5 * (1.0 - gap.max(0.0) / reach);
-    let (u1, u2) = if gap < 0.0 {
-        (((r1 * r1 + d * d - r2 * r2) / (2.0 * r1 * d)).clamp(-1.0, 1.0).acos(), ((r2 * r2 + d * d - r1 * r1) / (2.0 * r2 * d)).clamp(-1.0, 1.0).acos())
-    } else {
-        (0.0, 0.0)
-    };
-    let a1 = (y2 - y1).atan2(x2 - x1);
-    let a2 = ((r1 - r2) / d).clamp(-1.0, 1.0).acos();
-    let a1a = a1 + u1 + (a2 - u1) * v;
-    let a1b = a1 - u1 - (a2 - u1) * v;
-    let a2a = a1 + PI - u2 - (PI - u2 - a2) * v;
-    let a2b = a1 - PI + u2 + (PI - u2 - a2) * v;
-    let at = |x: f32, y: f32, r: f32, a: f32| Vector2 { X: x + r * a.cos(), Y: y + r * a.sin() };
-    let (p1a, p1b, p2a, p2b) = (at(x1, y1, r1, a1a), at(x1, y1, r1, a1b), at(x2, y2, r2, a2a), at(x2, y2, r2, a2b));
-    let span = ((p1a.X - p2a.X).powi(2) + (p1a.Y - p2a.Y).powi(2)).sqrt();
-    let k = (v * 2.4).min(span / (r1 + r2)) * (d * 2.0 / (r1 + r2)).min(1.0);
-    let (h1, h2) = (at(p1a.X, p1a.Y, r1 * k, a1a - FRAC_PI_2), at(p2a.X, p2a.Y, r2 * k, a2a + FRAC_PI_2));
-    let (h3, h4) = (at(p2b.X, p2b.Y, r2 * k, a2b - FRAC_PI_2), at(p1b.X, p1b.Y, r1 * k, a1b + FRAC_PI_2));
-    Some([p1a, h1, h2, p2a, p2b, h3, h4, p1b])
+    let width = ry * NECK_WIDTH * (1.0 - gap.max(0.0) / reach).powf(NECK_TAPER);
+    (width >= 0.5 * s).then_some((right - EDGE_OVERLAP * s, x - rx * 0.8, y, width))
 }
 
 impl Renderer {
@@ -107,18 +99,18 @@ impl Renderer {
         }
     }
 
-    pub(super) fn with_bubble(&self, shape: &ID2D1PathGeometry, body: (f32, f32, f32), bub: (f32, f32, f32), reach: f32) -> Result<ID2D1PathGeometry> {
+    pub(super) fn with_bubble(&self, shape: &ID2D1PathGeometry, right: f32, s: f32, bub: (f32, f32, f32, f32), reach: f32) -> Result<ID2D1PathGeometry> {
         unsafe {
-            let circle = self.factory.CreateEllipseGeometry(&D2D1_ELLIPSE { point: Vector2 { X: bub.0, Y: bub.1 }, radiusX: bub.2, radiusY: bub.2 })?;
-            let mut out = self.union_with(shape, &circle.cast()?)?;
-            if let Some(n) = neck(body, bub, reach) {
+            let ellipse = self.factory.CreateEllipseGeometry(&D2D1_ELLIPSE { point: Vector2 { X: bub.0, Y: bub.1 }, radiusX: bub.2, radiusY: bub.3 })?;
+            let mut out = self.union_with(shape, &ellipse.cast()?)?;
+            if let Some((ax, bx, y, w)) = neck(right, s, bub, reach) {
+                let (half, pinch, mx) = (w / 2.0, w * NECK_PINCH, (ax + bx) / 2.0);
                 let path = self.factory.CreatePathGeometry()?;
                 let sink = path.Open()?;
-                sink.SetFillMode(D2D1_FILL_MODE_WINDING);
-                sink.BeginFigure(n[0], D2D1_FIGURE_BEGIN_FILLED);
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: n[1], point2: n[2], point3: n[3] });
-                sink.AddLine(n[4]);
-                sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: n[5], point2: n[6], point3: n[7] });
+                sink.BeginFigure(Vector2 { X: ax, Y: y - half }, D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: Vector2 { X: mx, Y: y - pinch }, point2: Vector2 { X: bx, Y: y - half } });
+                sink.AddLine(Vector2 { X: bx, Y: y + half });
+                sink.AddQuadraticBezier(&D2D1_QUADRATIC_BEZIER_SEGMENT { point1: Vector2 { X: mx, Y: y + pinch }, point2: Vector2 { X: ax, Y: y + half } });
                 sink.EndFigure(D2D1_FIGURE_END_CLOSED);
                 sink.Close()?;
                 out = self.union_with(&out, &path.cast()?)?;
@@ -127,7 +119,8 @@ impl Renderer {
         }
     }
 
-    pub(super) fn draw_bubble(&self, c: &Ctx, b: Bubble, (x, y, rad): (f32, f32, f32)) -> Result<bool> {
+    pub(super) fn draw_bubble(&self, c: &Ctx, b: Bubble, (x, y, rx, ry): (f32, f32, f32, f32)) -> Result<bool> {
+        let rad = rx.min(ry);
         let a = ((b.t - 0.75) / 0.25).clamp(0.0, 1.0);
         if a <= 0.0 {
             return Ok(false);
@@ -182,57 +175,62 @@ impl Renderer {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_bubble_grows_from_a_dot_at_the_edge_to_its_full_size_beside_the_notch() {
-        assert!(bubble_circle(true, 300.0, 30.0, 1.0, 0.0, true).is_none(), "nothing shows while it is in");
-        let (x, y, r) = bubble_circle(true, 300.0, 30.0, 1.0, 1.0, true).unwrap();
-        assert_eq!((x, y, r), (321.0, 15.0, 15.0), "pill: 6 px from the pill, 30 px wide, level with it");
-        let (x, y, r) = bubble_circle(false, 300.0, 30.0, 1.0, 1.0, false).unwrap();
-        assert_eq!((x, y, r), (322.0, 16.0, 14.0), "ears: 8 px from the notch body, not from the ear tip");
-        assert_eq!(y + r, 30.0, "ears: its bottom is level with the bottom of the notch");
-        assert_eq!(y - r, 2.0, "ears: as big as it gets while it stays clear of the screen edge");
-        let (_, _, small) = bubble_circle(true, 300.0, 30.0, 1.0, 0.3, false).unwrap();
-        assert!(small < 15.0 * 0.6, "merging: it is still small near the notch, so it does not bulge");
-        let (_, _, plump) = bubble_circle(true, 300.0, 30.0, 1.0, 0.3, true).unwrap();
-        assert!(plump > 15.0 * 0.75, "splitting: it swells early, so the neck is thick like a drop pulled out");
+    fn at(t: f32, rising: bool, vel: f32) -> Bubble {
+        Bubble { kind: BubbleKind::Focus, t, rising, vel, age: 0.0 }
     }
 
     #[test]
-    fn the_neck_thins_out_and_snaps_once_the_bubble_is_far_enough() {
-        let body = body_end(true, 300.0, 30.0, 1.0);
-        let near = neck(body, (313.0, 15.0, 12.0), NECK_REACH).unwrap();
-        let far = neck(body, (314.5, 15.0, 12.0), NECK_REACH).unwrap();
-        let width = |n: [Vector2; 8]| ((n[0].X - n[7].X).powi(2) + (n[0].Y - n[7].Y).powi(2)).sqrt();
-        assert!(width(far) < width(near), "the neck narrows as the gap grows");
-        assert!(neck(body, (324.0, 15.0, 15.0), NECK_REACH).is_none(), "9 px apart it has snapped");
-        assert!(neck(body, (321.0, 15.0, 15.0), NECK_REACH).is_none(), "at rest, 6 px apart, they are two shapes");
-        assert!(neck(body, (290.0, 15.0, 5.0), NECK_REACH).is_none(), "a dot inside the notch needs no neck");
+    fn at_rest_the_bubble_sits_beside_the_notch() {
+        assert!(bubble_circle(true, 300.0, 30.0, 1.0, &at(0.0, true, 0.0)).is_none(), "nothing shows while it is in");
+        assert_eq!(bubble_circle(true, 300.0, 30.0, 1.0, &at(1.0, true, 0.0)), Some((321.0, 15.0, 15.0, 15.0)), "pill: 6 px from the pill, 30 px wide");
+        let (x, y, rx, ry) = bubble_circle(false, 300.0, 30.0, 1.0, &at(1.0, false, 0.0)).unwrap();
+        assert_eq!((x, y, rx), (322.0, 16.0, 14.0), "ears: 8 px from the notch body");
+        assert_eq!((y + ry, y - ry), (30.0, 2.0), "ears: bottom level with the notch, 2 px under the screen edge");
+    }
+
+    #[test]
+    fn splitting_it_swells_on_the_edge_and_never_comes_out_of_the_notch() {
+        for t in [0.05, 0.1, 0.2, 0.3] {
+            let (x, _, rx, _) = bubble_circle(true, 300.0, 30.0, 1.0, &at(t, true, 0.0)).unwrap();
+            assert!((x - rx - 299.0).abs() < 1e-3, "t {t}: it touches the edge from outside, left side at {}", x - rx);
+        }
+        let (_, _, small, _) = bubble_circle(true, 300.0, 30.0, 1.0, &at(0.3, false, 0.0)).unwrap();
+        assert!(small < 15.0 * 0.6, "merging: it is still small near the notch, so it does not bulge");
+    }
+
+    #[test]
+    fn while_it_flies_it_stretches_along_the_way_and_keeps_its_area() {
+        let (_, _, rx, ry) = bubble_circle(true, 300.0, 30.0, 1.0, &at(1.0, true, 1.0)).unwrap();
+        assert!(rx > 15.0 && ry < 15.0, "longer than tall: {rx} x {ry}");
+        let (_, _, rx, ry) = bubble_circle(true, 300.0, 30.0, 1.0, &at(1.0, true, 50.0)).unwrap();
+        assert!((rx / 15.0 - 1.35).abs() < 1e-3 && ry < 15.0, "the stretch has a limit: {rx}");
+    }
+
+    #[test]
+    fn the_neck_is_a_thin_thread_that_thins_out_and_snaps() {
+        let near = neck(300.0, 1.0, (316.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).unwrap();
+        let far = neck(300.0, 1.0, (325.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).unwrap();
+        assert!(near.3 <= 15.0 * 0.55 + 1e-3, "never thicker than half the bubble: {}", near.3);
+        assert!(far.3 < near.3, "it thins as the gap grows");
+        assert!(neck(300.0, 1.0, (330.0, 15.0, 15.0, 15.0), NECK_REACH * 1.0).is_none(), "15 px apart it has snapped");
     }
 
     #[test]
     fn on_ears_the_swelling_bubble_keeps_clear_of_the_screen_edge() {
-        let (_, y, r) = bubble_circle(false, 300.0, 30.0, 1.0, 1.3, true).unwrap();
-        assert!(y - r >= 2.0 - 1e-4, "top {}", y - r);
+        let (_, y, _, ry) = bubble_circle(false, 300.0, 30.0, 1.0, &at(1.3, true, 0.0)).unwrap();
+        assert!(y - ry >= 2.0 - 1e-4, "top {}", y - ry);
     }
 
     #[test]
     fn once_out_the_bouncing_bubble_does_not_join_the_notch_again() {
-        assert!(!joined(&Bubble { kind: BubbleKind::Focus, t: 0.92, rising: true, age: 0.0 }));
-        assert!(joined(&Bubble { kind: BubbleKind::Focus, t: 0.92, rising: false, age: 0.0 }), "merging still joins");
+        assert!(!joined(&at(0.92, true, 0.0)));
+        assert!(joined(&at(0.92, false, 0.0)), "merging still joins");
     }
 
     #[test]
     fn past_its_place_the_bubble_swells_a_little() {
-        let (_, _, r) = bubble_circle(true, 300.0, 30.0, 1.0, 1.25, true).unwrap();
+        let (_, _, r, _) = bubble_circle(true, 300.0, 30.0, 1.0, &at(1.25, true, 0.0)).unwrap();
         assert!((r - 15.0 * 1.1).abs() < 0.01, "a quarter past its place it is 10% bigger: {r}");
-    }
-
-    #[test]
-    fn on_ears_the_neck_holds_on_below_the_screen_edge() {
-        let body = body_end(false, 300.0, 30.0, 1.0);
-        let bub = bubble_circle(false, 300.0, 30.0, 1.0, 0.55, true).unwrap();
-        let n = neck(body, bub, NECK_REACH).unwrap();
-        assert!(n.iter().all(|p| p.Y >= 3.0), "no thin sliver along the top edge of the screen: {n:?}");
     }
 
     #[test]
