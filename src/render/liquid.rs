@@ -133,11 +133,11 @@ float4 glass_px(VSOut inp) {
     float2 nrm = (glen > 1e-4) ? (grad / glen) : float2(0.0, 1.0);
 
     float top_mask = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, 16.0 * scale, lp.y);
-    float meniscus = saturate(max(-sdf, 0.0) / (18.0 * scale));
+    float meniscus = saturate(max(-sdf, 0.0) / (22.0 * scale));
     float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
     float rim_f = 1.0 - height;
     float bend = pow(rim_f, 1.85) * top_mask;
-    float2 q = p - nrm * bend * 18.0 * scale;
+    float2 q = p - nrm * bend * 24.0 * scale;
 
     float2 prism = nrm * 1.5 * scale * smoothstep(-2.0 * scale, 0.0, sdf);
     float sharp_mix = pow(rim_f, 0.8);
