@@ -29,6 +29,10 @@ const EARS_GAP: f32 = 8.0;
 const EARS_CENTRE_Y: f32 = 16.0;
 const EARS_TOP: f32 = 2.0;
 const INSIDE: f32 = 0.8;
+const EARS_CORNER: f32 = 14.0;
+pub(super) const GOO_REACH: f32 = 4.5;
+const GOO_SPREAD: f32 = 0.5;
+const GOO_HANDLE: f32 = 2.4;
 const RING_INSET: f32 = 5.0;
 const RING_W: f32 = 2.2;
 const SPIN_TURN_S: f32 = 1.0;
@@ -46,6 +50,50 @@ pub(super) fn bubble_shape(pill: bool, right: f32, nh: f32, s: f32, b: &Bubble) 
     Some((start + (end - start) * b.t.clamp(0.0, 1.0), y, rad, rad))
 }
 
+fn body_end(pill: bool, right: f32, nh: f32, s: f32) -> (f32, f32, f32) {
+    if pill {
+        (right - nh / 2.0, nh / 2.0, nh / 2.0)
+    } else {
+        (right - EARS_CORNER * s, nh - EARS_CORNER * s, EARS_CORNER * s)
+    }
+}
+
+fn toward(x: f32, y: f32, r: f32, a: f32) -> (f32, f32) {
+    (x + r * a.cos(), y + r * a.sin())
+}
+
+pub(super) fn goo_bridge(pill: bool, right: f32, nh: f32, s: f32, (x2, y2, r2, _): (f32, f32, f32, f32)) -> Option<[(f32, f32); 8]> {
+    let (x1, y1, r1) = body_end(pill, right, nh, s);
+    let radius = if pill { PILL_RADIUS } else { EARS_RADIUS } * s;
+    let d = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
+    let gap = d - r1 - radius;
+    let reach = GOO_REACH * s;
+    if gap >= reach || d <= (r1 - r2).abs() || r2 <= 0.0 {
+        return None;
+    }
+    let v = GOO_SPREAD * (1.0 - gap.max(0.0) / reach);
+    let touching = d < r1 + r2;
+    let u1 = if touching { ((r1 * r1 + d * d - r2 * r2) / (2.0 * r1 * d)).clamp(-1.0, 1.0).acos() } else { 0.0 };
+    let u2 = if touching { ((r2 * r2 + d * d - r1 * r1) / (2.0 * r2 * d)).clamp(-1.0, 1.0).acos() } else { 0.0 };
+    let between = (y2 - y1).atan2(x2 - x1);
+    let spread = ((r1 - r2) / d).clamp(-1.0, 1.0).acos();
+    let pi = std::f32::consts::PI;
+    let a1 = between + u1 + (spread - u1) * v;
+    let a2 = between - u1 - (spread - u1) * v;
+    let a3 = between + pi - u2 - (pi - u2 - spread) * v;
+    let a4 = between - pi + u2 + (pi - u2 - spread) * v;
+    let (p1, p2) = (toward(x1, y1, r1, a1), toward(x1, y1, r1, a2));
+    let (p3, p4) = (toward(x2, y2, r2, a3), toward(x2, y2, r2, a4));
+    let reach13 = ((p3.0 - p1.0).powi(2) + (p3.1 - p1.1).powi(2)).sqrt() / (r1 + r2);
+    let handle = (v * GOO_HANDLE).min(reach13) * (d * 2.0 / (r1 + r2)).min(1.0);
+    let half = pi / 2.0;
+    let h1 = toward(p1.0, p1.1, r1 * handle, a1 - half);
+    let h2 = toward(p2.0, p2.1, r1 * handle, a2 + half);
+    let h3 = toward(p3.0, p3.1, r2 * handle, a3 + half);
+    let h4 = toward(p4.0, p4.1, r2 * handle, a4 - half);
+    Some([p1, h1, h3, p3, p4, h4, h2, p2])
+}
+
 impl Renderer {
     fn union_with(&self, a: &ID2D1PathGeometry, b: &ID2D1Geometry) -> Result<ID2D1PathGeometry> {
         unsafe {
@@ -57,10 +105,23 @@ impl Renderer {
         }
     }
 
-    pub(super) fn with_bubble(&self, shape: &ID2D1PathGeometry, (x, y, rx, ry): (f32, f32, f32, f32)) -> Result<ID2D1PathGeometry> {
+    pub(super) fn with_bubble(&self, shape: &ID2D1PathGeometry, (x, y, rx, ry): (f32, f32, f32, f32), bridge: Option<[(f32, f32); 8]>) -> Result<ID2D1PathGeometry> {
         unsafe {
             let ellipse = self.factory.CreateEllipseGeometry(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: rx, radiusY: ry })?;
-            self.union_with(shape, &ellipse.cast()?)
+            let shape = self.union_with(shape, &ellipse.cast()?)?;
+            let Some([p1, h1, h3, p3, p4, h4, h2, p2]) = bridge else {
+                return Ok(shape);
+            };
+            let p = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
+            let neck = self.factory.CreatePathGeometry()?;
+            let sink = neck.Open()?;
+            sink.BeginFigure(p(p1), D2D1_FIGURE_BEGIN_FILLED);
+            sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: p(h1), point2: p(h3), point3: p(p3) });
+            sink.AddLine(p(p4));
+            sink.AddBezier(&D2D1_BEZIER_SEGMENT { point1: p(h4), point2: p(h2), point3: p(p2) });
+            sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink.Close()?;
+            self.union_with(&shape, &neck.cast()?)
         }
     }
 
@@ -148,6 +209,28 @@ mod tests {
         assert!(y - ry >= 2.0 - 1e-4, "top {}", y - ry);
         let (_, _, r, _) = bubble_shape(true, 300.0, 30.0, 1.0, &at(1.0, 1.2)).unwrap();
         assert!((r - 18.0).abs() < 1e-3, "the pill bubble pops freely: {r}");
+    }
+
+    #[test]
+    fn goo_bridge_holds_the_drop_while_it_leaves_and_lets_go_before_it_rests() {
+        for pill in [true, false] {
+            let near = bubble_shape(pill, 300.0, 30.0, 1.0, &at(0.6, 0.75)).unwrap();
+            assert!(goo_bridge(pill, 300.0, 30.0, 1.0, near).is_some(), "pill {pill}: joined while close");
+            let rest = bubble_shape(pill, 300.0, 30.0, 1.0, &at(1.0, 1.2)).unwrap();
+            assert!(goo_bridge(pill, 300.0, 30.0, 1.0, rest).is_none(), "pill {pill}: apart at rest, even while it pops");
+        }
+    }
+
+    #[test]
+    fn the_goo_bridge_narrows_to_nothing_as_it_lets_go() {
+        let (x1, y1, r1) = body_end(true, 300.0, 30.0, 1.0);
+        let width = |gap: f32| {
+            let b = (x1 + r1 + 15.0 + gap, y1, 15.0, 15.0);
+            goo_bridge(true, 300.0, 30.0, 1.0, b).map(|[p1, .., p2]| (p1.1 - p2.1).abs())
+        };
+        let (wide, thin) = (width(0.5).unwrap(), width(GOO_REACH - 0.1).unwrap());
+        assert!(thin < wide * 0.1, "{wide} -> {thin}");
+        assert!(width(GOO_REACH + 0.1).is_none());
     }
 
     #[test]

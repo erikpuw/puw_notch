@@ -2202,7 +2202,7 @@ impl Renderer {
             rt.SetTransform(&Matrix3x2::translation(0.0, gy));
             let shape = self.notch_shape(l, r, nh, nr, ear, true)?;
             let shape = match bubble_c {
-                Some(b) => self.with_bubble(&shape, b)?,
+                Some(b) => self.with_bubble(&shape, b, bubble::goo_bridge(self.style == notch::Style::Pill, r, nh, s, b))?,
                 None => shape,
             };
             let prep = Prep { weather_line: &weather_line, weather_empty: &weather_empty, hour_lines: &hour_lines, focus_icons: &focus_icons, figure_icons: &figure_icons, player_icons: &player_icons,

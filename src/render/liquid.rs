@@ -102,7 +102,7 @@ float sdNotch(float2 lp) {
         return d;
     }
     float bub = sdBubble(lp);
-    float k = 6.0 * scale;
+    float k = 8.0 * scale;
     float h = max(k - abs(d - bub), 0.0) / k;
     return min(d, bub) - h * h * k * 0.25;
 }
