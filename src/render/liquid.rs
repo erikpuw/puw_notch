@@ -138,13 +138,13 @@ float shadowAlpha(float2 lp, float sh_top) {
 }
 
 float edgeShadow(float2 lp, float sdf) {
-    if (sdf <= -0.5 || sdf > 5.0 * scale) {
+    if (sdf <= -0.5 || sdf > 3.0 * scale) {
         return 0.0;
     }
     float e = 0.75 * scale;
     float2 g = float2(sdNotch(lp + float2(e, 0.0)) - sdNotch(lp - float2(e, 0.0)), sdNotch(lp + float2(0.0, e)) - sdNotch(lp - float2(0.0, e)));
     float side = smoothstep(0.3, 1.0, abs(g.x) / max(length(g), 1e-4));
-    float t = 1.0 - saturate(max(sdf, 0.0) / (4.0 * scale));
+    float t = 1.0 - saturate(max(sdf, 0.0) / (2.0 * scale));
     return t * t * 0.22 * side;
 }
 
