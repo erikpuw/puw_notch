@@ -29,6 +29,13 @@ const EARS_RADIUS: f32 = 14.0;
 const EARS_GAP: f32 = 8.0;
 const EARS_INSET: f32 = 4.0;
 const EARS_CENTRE_Y: f32 = 16.0;
+const SWELL: f32 = 0.4;
+const EARS_TOP: f32 = 2.0;
+const LET_GO: f32 = 0.85;
+
+pub(super) fn joined(b: &Bubble) -> bool {
+    !(b.rising && b.t > LET_GO)
+}
 const EARS_ANCHOR: f32 = 12.0;
 pub(super) const NECK_REACH: f32 = 4.0;
 pub(super) const BLEND_K: f32 = 6.0;
@@ -38,15 +45,16 @@ const SPIN_TURN_S: f32 = 1.0;
 
 pub(super) fn bubble_circle(pill: bool, right: f32, nh: f32, s: f32, t: f32, rising: bool) -> Option<(f32, f32, f32)> {
     let (radius, gap, inset) = if pill { (PILL_RADIUS, PILL_GAP, PILL_INSET) } else { (EARS_RADIUS, EARS_GAP, EARS_INSET) };
-    let e = t.clamp(0.0, 1.15);
+    let e = t.clamp(0.0, 1.4);
     let start = right - inset * s;
     let end = right + (gap + radius) * s;
     let grow = if rising { ((e - 0.02) / 0.45).clamp(0.0, 1.0).powf(0.6) } else { ((e - 0.05) / 0.75).clamp(0.0, 1.0).powf(0.8) };
-    let rad = radius * s * grow;
+    let swell = 1.0 + SWELL * (e - 1.0).max(0.0);
+    let rad = radius * s * grow * swell;
     if rad < 0.3 {
         return None;
     }
-    let cy = if pill { nh / 2.0 } else { EARS_CENTRE_Y * s };
+    let cy = if pill { nh / 2.0 } else { (EARS_CENTRE_Y * s).max(EARS_TOP * s + rad) };
     Some((start + (end - start) * e, cy, rad))
 }
 
@@ -199,6 +207,24 @@ mod tests {
         assert!(neck(body, (324.0, 15.0, 15.0), NECK_REACH).is_none(), "9 px apart it has snapped");
         assert!(neck(body, (321.0, 15.0, 15.0), NECK_REACH).is_none(), "at rest, 6 px apart, they are two shapes");
         assert!(neck(body, (290.0, 15.0, 5.0), NECK_REACH).is_none(), "a dot inside the notch needs no neck");
+    }
+
+    #[test]
+    fn on_ears_the_swelling_bubble_keeps_clear_of_the_screen_edge() {
+        let (_, y, r) = bubble_circle(false, 300.0, 30.0, 1.0, 1.3, true).unwrap();
+        assert!(y - r >= 2.0 - 1e-4, "top {}", y - r);
+    }
+
+    #[test]
+    fn once_out_the_bouncing_bubble_does_not_join_the_notch_again() {
+        assert!(!joined(&Bubble { kind: BubbleKind::Focus, t: 0.92, rising: true, age: 0.0 }));
+        assert!(joined(&Bubble { kind: BubbleKind::Focus, t: 0.92, rising: false, age: 0.0 }), "merging still joins");
+    }
+
+    #[test]
+    fn past_its_place_the_bubble_swells_a_little() {
+        let (_, _, r) = bubble_circle(true, 300.0, 30.0, 1.0, 1.25, true).unwrap();
+        assert!((r - 15.0 * 1.1).abs() < 0.01, "a quarter past its place it is 10% bigger: {r}");
     }
 
     #[test]

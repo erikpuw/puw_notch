@@ -333,8 +333,8 @@ impl Notch {
         for (s, t) in self.size.iter_mut().zip(t) {
             moving |= s.step(t, dt, Tuning::NOTCH);
         }
-        let room = self.bubble_on && matches!(self.mode, Mode::Collapsed | Mode::Peek) && self.size[1].pos <= BUBBLE_MAX_H;
-        moving |= self.bubble.step(if room { 1.0 } else { 0.0 }, dt, Tuning::BUBBLE);
+        let room = self.bubble_rising();
+        moving |= self.bubble.step(if room { 1.0 } else { 0.0 }, dt, if room { Tuning::BUBBLE_SPLIT } else { Tuning::BUBBLE });
         moving
     }
 
@@ -349,7 +349,7 @@ impl Notch {
     }
 
     pub fn bubble_rising(&self) -> bool {
-        self.bubble.vel >= 0.0
+        self.bubble_on && matches!(self.mode, Mode::Collapsed | Mode::Peek) && self.size[1].pos <= BUBBLE_MAX_H
     }
 
     pub fn bubble_gone(&self) -> bool {
@@ -389,6 +389,26 @@ mod tests {
         n.set_bubble(false);
         settle(&mut n);
         assert!(n.bubble_gone(), "nothing to show merges it back");
+    }
+
+    #[test]
+    fn the_bubble_springs_past_its_place_when_it_splits_and_merges_without_poking_in() {
+        let mut n = Notch::new(false);
+        n.set_bubble(true);
+        let mut peak = 0.0f32;
+        for _ in 0..240 {
+            n.step(1.0 / 120.0);
+            peak = peak.max(n.bubble());
+        }
+        assert!((1.15..1.4).contains(&peak), "it overshoots like a spring, then settles: peak {peak}");
+        assert!((n.bubble() - 1.0).abs() < 0.01);
+        n.set_bubble(false);
+        let mut low = 1.0f32;
+        for _ in 0..240 {
+            n.step(1.0 / 120.0);
+            low = low.min(n.bubble());
+        }
+        assert!(low > -0.02, "merging does not overshoot into the notch: {low}");
     }
 
     #[test]
