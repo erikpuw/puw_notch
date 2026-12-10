@@ -137,6 +137,17 @@ float shadowAlpha(float2 lp, float sh_top) {
     return t * t * 0.13 * open_amt * sh_top;
 }
 
+float edgeShadow(float2 lp, float sdf) {
+    if (sdf <= -0.5 || sdf > 5.0 * scale) {
+        return 0.0;
+    }
+    float e = 0.75 * scale;
+    float2 g = float2(sdNotch(lp + float2(e, 0.0)) - sdNotch(lp - float2(e, 0.0)), sdNotch(lp + float2(0.0, e)) - sdNotch(lp - float2(0.0, e)));
+    float side = smoothstep(0.3, 1.0, abs(g.x) / max(length(g), 1e-4));
+    float t = 1.0 - saturate(max(sdf, 0.0) / (4.0 * scale));
+    return t * t * 0.22 * side;
+}
+
 float4 glass_px(VSOut inp) {
     float2 p = inp.uv * canvas_size;
     float2 lp = p - notch_origin;
@@ -145,7 +156,7 @@ float4 glass_px(VSOut inp) {
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
 
     if (mask <= 0.0001) {
-        return float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top));
+        return float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top));
     }
 
     float eps = max(0.75 * scale, 0.75);
@@ -180,8 +191,8 @@ float4 glass_px(VSOut inp) {
     col *= 1.0 - 0.07 * inner * inner * (0.55 + 0.45 * lit_bottom);
 
     float fresnel = smoothstep(-1.0 * scale, 0.0, sdf) * (1.0 - smoothstep(0.0, 0.6 * scale, sdf));
-    float facing_up = smoothstep(0.0, 0.6, -nrm.y);
-    col = lerp(col, float3(1.0, 1.0, 1.0), fresnel * top_mask * facing_up * (0.18 + 0.34 * lit_top));
+    float3 rim_col = saturate(clearAt(p + nrm * 3.0 * scale) * 1.3 + 0.1);
+    col = lerp(col, rim_col, fresnel * (0.25 + 0.55 * abs(nrm.y)) * ((nrm.y < 0.0) ? top_mask : 1.0));
     col = lerp(col, float3(1.0, 1.0, 1.0), ((is_pill > 0.5) ? pow(rim_f, 2.6) * 0.22 : pow(rim_f, 1.3) * 0.34) * lit_top * (1.0 - fresnel));
     if (is_pill > 0.5) {
         float upper = saturate((notch_size.y * 0.5 - lp.y) / (notch_size.y * 0.5));
@@ -190,7 +201,7 @@ float4 glass_px(VSOut inp) {
 
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999) {
-        return glass_pm + float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top)) * (1.0 - mask);
+        return glass_pm + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top)) * (1.0 - mask);
     }
     return glass_pm;
 }
