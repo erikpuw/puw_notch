@@ -89,20 +89,24 @@ pub(super) fn bg_alpha(glass_active: bool, glass_alpha: f32) -> f32 {
     if glass_active { glass_alpha } else { 1.0 }
 }
 
-const INK_TO_DARK: f32 = 0.64;
-const INK_TO_WHITE: f32 = 0.58;
+const INK_TO_DARK: f32 = 0.5;
+const INK_TO_WHITE: f32 = 0.42;
 const INK_FADE_S: f32 = 0.3;
 const DARK_INK: f32 = 0.04;
 const DARK_GREY_SPAN: f32 = 0.75;
 const COLOUR_DEEPENED_FROM: f32 = 0.3;
+const DEEP_COLOUR_LUMA: f32 = 0.22;
 const SHADOW_ALPHA: f32 = 0.6;
 
 pub(super) fn ink_white(was_white: bool, backdrop: Option<f32>, veil: f32, light: bool) -> bool {
+    if !light {
+        return true;
+    }
     match backdrop.map(|l| l * (1.0 - veil.clamp(0.0, 1.0))) {
         Some(l) if l > INK_TO_DARK => false,
         Some(l) if l < INK_TO_WHITE => true,
         Some(_) => was_white,
-        None => !light,
+        None => false,
     }
 }
 
@@ -118,11 +122,14 @@ pub(super) fn inked(c: D2D1_COLOR_F, ink: f32) -> D2D1_COLOR_F {
     if ink >= 1.0 || shadow {
         return c;
     }
-    let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let luma_of = |r: f32, g: f32, b: f32| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let luma = luma_of(c.r, c.g, c.b);
     let flipped = DARK_INK + (1.0 - luma) * DARK_GREY_SPAN;
+    let rich = luma_of(c.r.powf(1.8), c.g.powf(1.8), c.b.powf(1.8));
+    let deep = (DEEP_COLOUR_LUMA / rich.max(1e-4)).min(1.0);
     let dark = |v: f32| {
         if !neutral && luma >= COLOUR_DEEPENED_FROM {
-            v.powf(1.8) * 0.9
+            v.powf(1.8) * deep
         } else if flipped > luma {
             v + (1.0 - v) * (flipped - luma) / (1.0 - luma)
         } else {
@@ -427,14 +434,16 @@ mod tests {
 
     #[test]
     fn the_ink_turns_dark_over_a_light_backdrop_and_back_with_a_dead_band() {
-        assert!(!ink_white(true, Some(0.7), 0.0, false));
-        assert!(ink_white(false, Some(0.4), 0.0, true));
-        assert!(ink_white(true, Some(0.6), 0.0, true) && !ink_white(false, Some(0.6), 0.0, false), "it keeps its ink between the two marks");
-        assert!(!ink_white(true, None, 0.0, true) && ink_white(false, None, 0.0, false), "without a backdrop it follows the theme");
+        assert!(!ink_white(true, Some(0.7), 0.0, true));
+        assert!(ink_white(false, Some(0.3), 0.0, true));
+        assert!(ink_white(true, Some(0.46), 0.0, true) && !ink_white(false, Some(0.46), 0.0, true), "it keeps its ink between the two marks");
+        assert!(!ink_white(true, None, 0.0, true) && ink_white(false, None, 0.0, false), "without a backdrop it follows the tone");
         let desk = Some(0.93);
         assert!(!ink_white(true, desk, glass_alpha(true, DEFAULT_GLASS_TINT), true), "light glass over a light desktop: dark ink");
-        assert!(ink_white(false, desk, glass_alpha(false, DEFAULT_GLASS_TINT), false), "the darker glass of the dark tone over the same desktop: white ink");
-        assert!(ink_white(false, desk, glass_alpha(true, 100), true), "the heaviest veil keeps white ink");
+        assert!(!ink_white(true, Some(0.8), glass_alpha(true, 40), true), "a 40% overlay over a light window still reads dark");
+        assert!(!ink_white(true, desk, glass_alpha(true, 100), true), "even the heaviest overlay leaves the light glass bright enough");
+        assert!(ink_white(false, Some(0.3), glass_alpha(true, 0), true), "light glass over a dark wallpaper: white ink");
+        assert!(ink_white(false, desk, glass_alpha(false, 0), false), "the dark tone always keeps white ink");
         assert_eq!(ink_step(1.0, false, 0.15), 0.5, "it fades over 0.3 s");
         assert_eq!(ink_step(0.9, true, 0.15), 1.0);
     }
@@ -443,8 +452,13 @@ mod tests {
     fn dark_ink_flips_greys_and_dark_tints_keeps_alpha_deepens_colour_and_leaves_shadows() {
         let white = inked(rgb(1.0, 1.0, 1.0), 0.0);
         assert!((white.r - DARK_INK).abs() < 1e-5 && white.a == 0.7);
+        for (r, g, b) in [(0.3, 0.62, 1.0), (0.2, 0.84, 0.29), (1.0, 0.6, 0.2)] {
+            let d = inked(rgb(r, g, b), 0.0);
+            let l = 0.2126 * d.r + 0.7152 * d.g + 0.0722 * d.b;
+            assert!(l <= DEEP_COLOUR_LUMA + 1e-3, "deep enough to stand out on light glass: {l}");
+        }
         let blue = inked(rgb(0.3, 0.62, 1.0), 0.0);
-        assert!(blue.b > blue.g && blue.g > blue.r && blue.b < 1.0 && blue.g < 0.62, "same hue, deeper");
+        assert!(blue.b > blue.g && blue.g > blue.r, "same hue");
         let track = inked(D2D1_COLOR_F { r: 0.12, g: 0.12, b: 0.12, a: 1.0 }, 0.0);
         let chip_text = inked(D2D1_COLOR_F { r: 0.05, g: 0.05, b: 0.05, a: 1.0 }, 0.0);
         assert!(track.r > 0.6 && chip_text.r > 0.7, "dark fills and the dark text on a white chip turn light: {} {}", track.r, chip_text.r);
