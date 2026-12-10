@@ -92,6 +92,50 @@ pub(super) fn bg_alpha(glass_active: bool, glass_alpha: f32) -> f32 {
 /// Lifts muted neutral grey text (`0.18..0.99`) to translucent white over frosted glass so
 /// secondary labels and out-of-month calendar dates stay legible, while leaving dark-on-white
 /// pill text (`< 0.18`) and colored accents untouched.
+const INK_TO_DARK: f32 = 0.6;
+const INK_TO_WHITE: f32 = 0.5;
+const INK_FADE_S: f32 = 0.3;
+const DARK_INK: f32 = 0.04;
+const DARK_GREY_SPAN: f32 = 0.75;
+const COLOUR_DEEPENED_FROM: f32 = 0.3;
+const SHADOW_ALPHA: f32 = 0.6;
+
+pub(super) fn ink_white(was_white: bool, backdrop: Option<f32>, light: bool) -> bool {
+    match backdrop {
+        Some(l) if l > INK_TO_DARK => false,
+        Some(l) if l < INK_TO_WHITE => true,
+        Some(_) => was_white,
+        None => !light,
+    }
+}
+
+pub(super) fn ink_step(ink: f32, white: bool, dt: f32) -> f32 {
+    let goal = if white { 1.0 } else { 0.0 };
+    let reach = dt / INK_FADE_S;
+    ink + (goal - ink).clamp(-reach, reach)
+}
+
+pub(super) fn inked(c: D2D1_COLOR_F, ink: f32) -> D2D1_COLOR_F {
+    let neutral = c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b) < 0.08;
+    let shadow = neutral && c.r.max(c.g).max(c.b) < 0.02 && c.a < SHADOW_ALPHA;
+    if ink >= 1.0 || shadow {
+        return c;
+    }
+    let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    let flipped = DARK_INK + (1.0 - luma) * DARK_GREY_SPAN;
+    let dark = |v: f32| {
+        if !neutral && luma >= COLOUR_DEEPENED_FROM {
+            v.powf(1.8) * 0.9
+        } else if flipped > luma {
+            v + (1.0 - v) * (flipped - luma) / (1.0 - luma)
+        } else {
+            v * flipped / luma.max(1e-4)
+        }
+    };
+    let toward = |v: f32| dark(v) + (v - dark(v)) * ink;
+    D2D1_COLOR_F { r: toward(c.r), g: toward(c.g), b: toward(c.b), a: c.a }
+}
+
 pub(super) fn vibrant_text(c: D2D1_COLOR_F, on_glass: bool) -> D2D1_COLOR_F {
     if !on_glass {
         return c;
@@ -376,6 +420,38 @@ impl GlassSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rgb(r: f32, g: f32, b: f32) -> D2D1_COLOR_F {
+        D2D1_COLOR_F { r, g, b, a: 0.7 }
+    }
+
+    #[test]
+    fn the_ink_turns_dark_over_a_light_backdrop_and_back_with_a_dead_band() {
+        assert!(!ink_white(true, Some(0.7), false));
+        assert!(ink_white(false, Some(0.4), true));
+        assert!(ink_white(true, Some(0.55), true) && !ink_white(false, Some(0.55), false), "it keeps its ink between the two marks");
+        assert!(!ink_white(true, None, true) && ink_white(false, None, false), "without a backdrop it follows the theme");
+        assert_eq!(ink_step(1.0, false, 0.15), 0.5, "it fades over 0.3 s");
+        assert_eq!(ink_step(0.9, true, 0.15), 1.0);
+    }
+
+    #[test]
+    fn dark_ink_flips_greys_and_dark_tints_keeps_alpha_deepens_colour_and_leaves_shadows() {
+        let white = inked(rgb(1.0, 1.0, 1.0), 0.0);
+        assert!((white.r - DARK_INK).abs() < 1e-5 && white.a == 0.7);
+        let blue = inked(rgb(0.3, 0.62, 1.0), 0.0);
+        assert!(blue.b > blue.g && blue.g > blue.r && blue.b < 1.0 && blue.g < 0.62, "same hue, deeper");
+        let track = inked(D2D1_COLOR_F { r: 0.12, g: 0.12, b: 0.12, a: 1.0 }, 0.0);
+        let chip_text = inked(D2D1_COLOR_F { r: 0.05, g: 0.05, b: 0.05, a: 1.0 }, 0.0);
+        assert!(track.r > 0.6 && chip_text.r > 0.7, "dark fills and the dark text on a white chip turn light: {} {}", track.r, chip_text.r);
+        let hairline = inked(rgb(0.28, 0.28, 0.28), 0.0);
+        assert!(hairline.r > white.r && hairline.r < track.r, "the order of greys is turned round");
+        let shade = D2D1_COLOR_F { r: 0.0, g: 0.0, b: 0.0, a: 0.2 };
+        assert_eq!(inked(shade, 0.0), shade, "shadows stay dark");
+        let track = inked(rgb(0.04, 0.17, 0.06), 0.0);
+        assert!(track.r > 0.6 && track.g > track.r && track.g > track.b, "a dark green track turns into a light green: {track:?}");
+        assert_eq!(inked(rgb(0.3, 0.62, 1.0), 1.0), rgb(0.3, 0.62, 1.0), "white ink changes nothing");
+    }
 
     #[test]
     fn glass_applies_to_whole_notch_when_on_and_solid_black_when_off() {

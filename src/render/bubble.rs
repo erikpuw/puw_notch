@@ -33,10 +33,6 @@ const EARS_CORNER: f32 = 14.0;
 pub(super) const GOO_REACH: f32 = 4.5;
 const GOO_SPREAD: f32 = 0.5;
 const GOO_HANDLE: f32 = 2.4;
-const INK_TO_DARK: f32 = 0.6;
-const INK_TO_WHITE: f32 = 0.5;
-pub(super) const INK_FADE_S: f32 = 0.3;
-const DARK_INK: (f32, f32, f32) = (0.08, 0.08, 0.09);
 const RING_INSET: f32 = 5.0;
 const RING_W: f32 = 2.2;
 const SPIN_TURN_S: f32 = 1.0;
@@ -98,23 +94,6 @@ pub(super) fn goo_bridge(pill: bool, right: f32, nh: f32, s: f32, (x2, y2, r2, _
     Some([p1, h1, h3, p3, p4, h4, h2, p2])
 }
 
-pub(super) fn ink_white(was_white: bool, backdrop: Option<f32>, light: bool) -> bool {
-    match backdrop {
-        Some(l) if l > INK_TO_DARK => false,
-        Some(l) if l < INK_TO_WHITE => true,
-        Some(_) => was_white,
-        None => !light,
-    }
-}
-
-fn deepen((r, g, b): (f32, f32, f32)) -> (f32, f32, f32) {
-    (r.powf(1.8) * 0.9, g.powf(1.8) * 0.9, b.powf(1.8) * 0.9)
-}
-
-fn toward_ink(c: (f32, f32, f32), dark: (f32, f32, f32), ink: f32) -> (f32, f32, f32) {
-    (dark.0 + (c.0 - dark.0) * ink, dark.1 + (c.1 - dark.1) * ink, dark.2 + (c.2 - dark.2) * ink)
-}
-
 impl Renderer {
     fn union_with(&self, a: &ID2D1PathGeometry, b: &ID2D1Geometry) -> Result<ID2D1PathGeometry> {
         unsafe {
@@ -146,7 +125,7 @@ impl Renderer {
         }
     }
 
-    pub(super) fn draw_bubble(&self, c: &Ctx, b: Bubble, (x, y, rx, ry): (f32, f32, f32, f32), ink: f32) -> Result<bool> {
+    pub(super) fn draw_bubble(&self, c: &Ctx, b: Bubble, (x, y, rx, ry): (f32, f32, f32, f32)) -> Result<bool> {
         let rad = rx.min(ry);
         let a = ((b.t - 0.75) / 0.25).clamp(0.0, 1.0);
         if a <= 0.0 {
@@ -155,13 +134,10 @@ impl Renderer {
         let s = c.s;
         let rt = &self.rt;
         let ring_d = 2.0 * (rad - RING_INSET * s) + RING_W * s;
-        let mono = toward_ink((1.0, 1.0, 1.0), DARK_INK, ink);
-        let tinted = |c: (f32, f32, f32)| toward_ink(c, deepen(c), ink);
-        let paint = |c: (f32, f32, f32), alpha: f32| color(c.0, c.1, c.2, alpha);
         let figure = |label: &str| -> Result<()> {
             let base = unsafe { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
             unsafe { rt.SetTransform(&(translate(-x, -y) * scaling(0.85) * translate(x, y) * base)) };
-            (c.text)(label, F_LABEL, rect(x - rad, y - 9.0 * s, x + rad, y + 9.0 * s), DWRITE_TEXT_ALIGNMENT_CENTER, paint(mono, a))?;
+            (c.text)(label, F_LABEL, rect(x - rad, y - 9.0 * s, x + rad, y + 9.0 * s), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
             unsafe { rt.SetTransform(&base) };
             Ok(())
         };
@@ -169,8 +145,8 @@ impl Renderer {
         match b.kind {
             BubbleKind::Focus => {
                 let now = std::time::Instant::now();
-                let hue = tinted(if c.v.focus.kind() == focus::Kind::Focus { CORAL } else { GREEN });
-                self.draw_ring_on((x, y), ring_d, RING_W * s, c.v.focus.fill(c.v.focus.seg, now), hue, paint(hue, 0.25 * a), a)?;
+                let hue = if c.v.focus.kind() == focus::Kind::Focus { CORAL } else { GREEN };
+                self.draw_ring_on((x, y), ring_d, RING_W * s, c.v.focus.fill(c.v.focus.seg, now), hue, color(hue.0, hue.1, hue.2, 0.25 * a), a)?;
                 figure(&c.v.focus.remaining(now).as_secs().div_ceil(60).to_string())?;
             }
             BubbleKind::Drink => {
@@ -178,24 +154,22 @@ impl Renderer {
                 let size = 15.0 * s;
                 let hop = icons::drop_motion(b.age).dy * (size / 24.0);
                 let g = self.water_drop(x, y + hop, size)?;
-                unsafe { rt.FillGeometry(&g, &self.brush(paint(tinted(BLUE), a))?, None) };
+                unsafe { rt.FillGeometry(&g, &self.brush(color(BLUE.0, BLUE.1, BLUE.2, a))?, None) };
             }
             BubbleKind::Stand => {
-                (c.text)(ICON_WALK, F_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, paint(tinted(ORANGE), a))?;
+                (c.text)(ICON_WALK, F_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, color(ORANGE.0, ORANGE.1, ORANGE.2, a))?;
             }
             BubbleKind::Task(Some(p), glyph) => {
-                let hue = tinted(BLUE);
-                self.draw_ring_on((x, y), ring_d, RING_W * s, p, hue, paint(hue, 0.25 * a), a)?;
-                (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, paint(mono, a))?;
+                self.draw_ring_on((x, y), ring_d, RING_W * s, p, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a)?;
+                (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
             }
             BubbleKind::Task(None, glyph) => {
-                (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, paint(mono, a))?;
+                (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
                 busy = true;
                 let turn = (b.age / SPIN_TURN_S).fract() * 360.0;
                 let base = unsafe { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
                 unsafe { rt.SetTransform(&(translate(-x, -y) * rotation(turn) * translate(x, y) * base)) };
-                let hue = tinted(BLUE);
-                self.draw_ring_on((x, y), ring_d, RING_W * s, 0.28, hue, paint(hue, 0.25 * a), a)?;
+                self.draw_ring_on((x, y), ring_d, RING_W * s, 0.28, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a)?;
                 unsafe { rt.SetTransform(&base) };
             }
         }
@@ -257,22 +231,6 @@ mod tests {
         let (wide, thin) = (width(0.5).unwrap(), width(GOO_REACH - 0.1).unwrap());
         assert!(thin < wide * 0.1, "{wide} -> {thin}");
         assert!(width(GOO_REACH + 0.1).is_none());
-    }
-
-    #[test]
-    fn the_ink_turns_dark_over_a_light_backdrop_and_back_with_a_dead_band() {
-        assert!(!ink_white(true, Some(0.7), false));
-        assert!(ink_white(false, Some(0.4), true));
-        assert!(ink_white(true, Some(0.55), true) && !ink_white(false, Some(0.55), false), "it keeps its ink between the two marks");
-        assert!(!ink_white(true, None, true) && ink_white(false, None, false), "without a backdrop it follows the theme");
-    }
-
-    #[test]
-    fn deep_inks_keep_their_hue_but_are_darker() {
-        let d = deepen(BLUE);
-        assert!(d.0 < BLUE.0 && d.1 < BLUE.1 && d.2 < BLUE.2 && d.2 > d.1 && d.1 > d.0);
-        assert_eq!(toward_ink(BLUE, d, 1.0), BLUE);
-        assert_eq!(toward_ink(BLUE, d, 0.0), d);
     }
 
     #[test]

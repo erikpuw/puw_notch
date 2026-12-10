@@ -220,7 +220,14 @@ struct ShaderParams {
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
 const UNDER_NOTCH_REFRESH: Duration = Duration::from_millis(500);
-const LUMA_SIDE: u32 = 64;
+const LUMA_PATCH: u32 = 16;
+const LUMA_GRID: u32 = 4;
+
+type Luma = (u64, (i32, i32, i32, i32), f32);
+
+fn area_key((x0, y0, x1, y1): (f32, f32, f32, f32)) -> (i32, i32, i32, i32) {
+    ((x0 / 8.0) as i32, (y0 / 8.0) as i32, (x1 / 8.0) as i32, (y1 / 8.0) as i32)
+}
 
 fn mean_luma(data: &[u8], w: usize, h: usize, pitch: usize) -> f32 {
     let mut sum = 0.0f32;
@@ -315,7 +322,9 @@ pub(super) struct LiquidPass {
     last_copy: Instant,
     retry_after: Option<Instant>,
     luma_tex: Option<ID3D11Texture2D>,
-    bubble_luma: Option<f32>,
+    bubble_luma: Option<Luma>,
+    body_luma: Option<Luma>,
+    frame_no: u64,
 }
 
 fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
@@ -471,6 +480,8 @@ impl LiquidPass {
                 retry_after: None,
                 luma_tex: None,
                 bubble_luma: None,
+                body_luma: None,
+                frame_no: 0,
             })
         }
     }
@@ -694,6 +705,7 @@ impl LiquidPass {
             return cached;
         }
         self.last_copy = Instant::now();
+        self.frame_no += 1;
         if !self.has_frame {
             self.reveal_start = Some(Instant::now());
         }
@@ -708,32 +720,44 @@ impl LiquidPass {
         let tex = self.bg_tex.as_ref().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
         unsafe { d3d.GetImmediateContext()?.UpdateSubresource(tex, 0, None, bgra.as_ptr() as _, w * 4, 0) };
         self.has_frame = true;
+        self.frame_no += 1;
         self.reveal_start = None;
         self.retry_after = Some(Instant::now() + Duration::from_secs(3600));
         Ok(())
     }
 
-    pub(super) fn backdrop_luma(&self) -> Option<f32> {
-        self.bubble_luma
+    pub(super) fn bubble_luma(&self) -> Option<f32> {
+        self.bubble_luma.map(|(.., l)| l)
     }
 
-    fn measure_luma(&mut self, d3d: &ID3D11Device, (cx, cy, r): (f32, f32, f32)) -> Result<Option<f32>> {
-        let Some(bg) = self.bg_tex.as_ref() else {
+    pub(super) fn body_luma(&self) -> Option<f32> {
+        self.body_luma.map(|(.., l)| l)
+    }
+
+    fn luma_at(&mut self, d3d: &ID3D11Device, kept: Option<Luma>, area: (f32, f32, f32, f32)) -> Option<Luma> {
+        let key = (self.frame_no, area_key(area));
+        if let Some(k) = kept.filter(|k| (k.0, k.1) == key) {
+            return Some(k);
+        }
+        self.measure_luma(d3d, area).ok().flatten().map(|l| (key.0, key.1, l))
+    }
+
+    fn measure_luma(&mut self, d3d: &ID3D11Device, (x0, y0, x1, y1): (f32, f32, f32, f32)) -> Result<Option<f32>> {
+        let Some(bg) = self.bg_tex.clone() else {
             return Ok(None);
         };
         let (bw, bh) = self.bg_size;
-        let half = r.min(LUMA_SIDE as f32 / 2.0);
-        let left = (cx - half).max(0.0) as u32;
-        let top = (cy - half).max(0.0) as u32;
-        let right = ((cx + half).max(0.0) as u32).min(bw);
-        let bottom = ((cy + half).max(0.0) as u32).min(bh);
+        let left = x0.max(0.0) as u32;
+        let top = y0.max(0.0) as u32;
+        let right = (x1.max(0.0) as u32).min(bw);
+        let bottom = (y1.max(0.0) as u32).min(bh);
         if right <= left || bottom <= top {
             return Ok(None);
         }
         if self.luma_tex.is_none() {
             let desc = D3D11_TEXTURE2D_DESC {
-                Width: LUMA_SIDE,
-                Height: LUMA_SIDE,
+                Width: LUMA_PATCH * LUMA_GRID,
+                Height: LUMA_PATCH * LUMA_GRID,
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -749,18 +773,33 @@ impl LiquidPass {
         let Some(staging) = self.luma_tex.as_ref() else {
             return Ok(None);
         };
-        let (w, h) = ((right - left).min(LUMA_SIDE), (bottom - top).min(LUMA_SIDE));
+        let (cw, ch) = ((right - left) / LUMA_GRID, (bottom - top) / LUMA_GRID);
+        let (pw, ph) = (cw.clamp(1, LUMA_PATCH), ch.clamp(1, LUMA_PATCH));
+        let (cols, rows) = (if cw == 0 { 1 } else { LUMA_GRID }, if ch == 0 { 1 } else { LUMA_GRID });
         unsafe {
             let ctx = d3d.GetImmediateContext()?;
-            let area = D3D11_BOX { left, top, front: 0, right: left + w, bottom: top + h, back: 1 };
-            ctx.CopySubresourceRegion(staging, 0, 0, 0, 0, bg, 0, Some(&area));
+            for gy in 0..rows {
+                for gx in 0..cols {
+                    let sx = (left + gx * cw + cw.saturating_sub(pw) / 2).min(right - pw.min(right - left));
+                    let sy = (top + gy * ch + ch.saturating_sub(ph) / 2).min(bottom - ph.min(bottom - top));
+                    let patch = D3D11_BOX { left: sx, top: sy, front: 0, right: sx + pw.min(right - left), bottom: sy + ph.min(bottom - top), back: 1 };
+                    ctx.CopySubresourceRegion(staging, 0, gx * LUMA_PATCH, gy * LUMA_PATCH, 0, &bg, 0, Some(&patch));
+                }
+            }
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
             let pitch = mapped.RowPitch as usize;
-            let data = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * h as usize);
-            let luma = mean_luma(data, w as usize, h as usize, pitch);
+            let data = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * (LUMA_PATCH * LUMA_GRID) as usize);
+            let (pw, ph) = (pw.min(right - left) as usize, ph.min(bottom - top) as usize);
+            let mut sum = 0.0;
+            for gy in 0..rows as usize {
+                for gx in 0..cols as usize {
+                    let start = gy * LUMA_PATCH as usize * pitch + gx * LUMA_PATCH as usize * 4;
+                    sum += mean_luma(&data[start..], pw, ph, pitch);
+                }
+            }
             ctx.Unmap(staging, 0);
-            Ok(Some(luma))
+            Ok(Some(sum / (rows * cols) as f32))
         }
     }
 
@@ -788,7 +827,13 @@ impl LiquidPass {
             return Ok(None);
         };
         self.bubble_luma = if self.has_frame && p.bubble[2] > 0.05 {
-            self.measure_luma(d3d, (p.bubble[0] + p.notch_l, p.bubble[1] + p.notch_gy, p.bubble[2])).unwrap_or(None)
+            let (bx, by, r) = (p.bubble[0] + p.notch_l, p.bubble[1] + p.notch_gy, p.bubble[2]);
+            self.luma_at(d3d, self.bubble_luma, (bx - r, by - r, bx + r, by + r))
+        } else {
+            None
+        };
+        self.body_luma = if self.has_frame {
+            self.luma_at(d3d, self.body_luma, (p.notch_l, p.notch_gy, p.notch_l + p.notch_w, p.notch_gy + p.notch_h))
         } else {
             None
         };

@@ -1061,8 +1061,11 @@ pub struct Renderer {
     region: (i32, i32, i32, i32),
     bubble_at: Option<(f32, f32, f32, f32)>,
     bubble_ink: f32,
-    ink_white: bool,
+    bubble_white: bool,
+    body_ink: f32,
+    body_white: bool,
     ink_at: Instant,
+    ink_now: std::cell::Cell<f32>,
     shift: i32,
     moving: bool,
     pub usage: crate::usage::Snapshot,
@@ -1218,7 +1221,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, ink_white: true, ink_at: Instant::now(), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -1638,7 +1641,7 @@ impl Renderer {
     }
 
     fn brush(&self, c: D2D1_COLOR_F) -> Result<ID2D1SolidColorBrush> {
-        unsafe { self.rt.CreateSolidColorBrush(&c, None) }
+        unsafe { self.rt.CreateSolidColorBrush(&glass::inked(c, self.ink_now.get()), None) }
     }
 
     fn notch_shape(&self, l: f32, r: f32, h: f32, radius: f32, ear: f32, closed: bool) -> Result<ID2D1PathGeometry> {
@@ -2090,12 +2093,15 @@ impl Renderer {
             }
         }
         let liquid_rendered = liquid_reveal.is_some();
-        let backdrop = self.liquid.as_ref().and_then(|p| p.backdrop_luma());
-        self.ink_white = !liquid_rendered || bubble::ink_white(self.ink_white, backdrop, self.light());
-        let ink_goal = if self.ink_white { 1.0 } else { 0.0 };
+        let lumas = self.liquid.as_ref().map_or((None, None), |p| (p.body_luma(), p.bubble_luma()));
+        let light = self.light();
+        self.body_white = !liquid_rendered || glass::ink_white(self.body_white, lumas.0, light);
+        self.bubble_white = !liquid_rendered || glass::ink_white(self.bubble_white, lumas.1, light);
         let ink_dt = self.ink_at.elapsed().as_secs_f32().min(0.1);
         self.ink_at = Instant::now();
-        self.bubble_ink = if v.bubble.is_none() { ink_goal } else { self.bubble_ink + (ink_goal - self.bubble_ink).clamp(-ink_dt / bubble::INK_FADE_S, ink_dt / bubble::INK_FADE_S) };
+        self.body_ink = glass::ink_step(self.body_ink, self.body_white, ink_dt);
+        self.bubble_ink = if v.bubble.is_none() { glass::ink_step(self.bubble_ink, self.bubble_white, 1.0) } else { glass::ink_step(self.bubble_ink, self.bubble_white, ink_dt) };
+        let ink_settled = self.body_ink == if self.body_white { 1.0 } else { 0.0 } && self.bubble_ink == if self.bubble_white { 1.0 } else { 0.0 };
         let liquid_wanted = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
         if liquid_wanted && liquid_rendered != self.liquid_drawn {
             crate::system::log(if liquid_rendered { "liquid: glass drawn by the liquid pass" } else { "liquid: fell back to the plain glass (no backdrop)" });
@@ -2204,6 +2210,7 @@ impl Renderer {
             };
 
             rt.BeginDraw();
+            self.ink_now.set(1.0);
             if !liquid_rendered {
                 rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
             }
@@ -2354,17 +2361,19 @@ impl Renderer {
 
             let fade = |from: f32, span: f32| ((nh - from * s) / (span * s)).clamp(0.0, 1.0);
             let small_a = 1.0 - fade(39.0, 20.0);
+            self.ink_now.set(self.body_ink);
             if nh >= 20.0 * s && small_a > 0.0 && v.mode != Mode::Alert {
                 self.draw_pill(&ctx, &weather_line, bars_level, small_a)?;
             }
 
-            let mut icon_busy = false;
+            let mut icon_busy = !ink_settled;
             if let (Some(b), Some(at)) = (v.bubble, bubble_c) {
-                icon_busy |= self.draw_bubble(&ctx, b, at, self.bubble_ink)?;
-                icon_busy |= self.bubble_ink != ink_goal;
+                self.ink_now.set(self.bubble_ink);
+                icon_busy |= self.draw_bubble(&ctx, b, at)?;
+                self.ink_now.set(self.body_ink);
             }
             if let (Mode::Alert, Some(t)) = (v.mode, v.banner) {
-                icon_busy = self.draw_banner(&ctx, t, &banner_line, &banner_image, &banner_app)?;
+                icon_busy |= self.draw_banner(&ctx, t, &banner_line, &banner_image, &banner_app)?;
             }
 
             let a = fade(110.0, 50.0);
@@ -2374,6 +2383,7 @@ impl Renderer {
                 let ph = panel_size(v.page)[1];
                 self.draw_nav(&ctx, &weather_empty, a, ph)?;
             }
+            self.ink_now.set(1.0);
             if let Err(e) = rt.EndDraw(None, None) {
                 if e.code() != D2DERR_RECREATE_TARGET {
                     return Err(e);
