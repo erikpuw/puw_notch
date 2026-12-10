@@ -334,6 +334,9 @@ impl Notch {
             moving |= s.step(t, dt, Tuning::NOTCH);
         }
         let room = self.bubble_rising();
+        if self.bubble_on && !room {
+            self.bubble = Spring { pos: 0.0, vel: 0.0 };
+        }
         moving |= self.bubble.step(if room { 1.0 } else { 0.0 }, dt, if room { Tuning::BUBBLE_SPLIT } else { Tuning::BUBBLE });
         moving
     }
@@ -413,6 +416,18 @@ mod tests {
             low = low.min(n.bubble());
         }
         assert!(low > -0.02, "merging does not overshoot into the notch: {low}");
+    }
+
+    #[test]
+    fn opening_the_panel_hides_the_bubble_at_once_instead_of_merging_it() {
+        let mut n = Notch::new(false);
+        n.set_bubble(true);
+        settle(&mut n);
+        n.open_panel();
+        n.step(1.0 / 120.0);
+        assert_eq!(n.bubble(), 0.0, "no merge animation while the panel opens");
+        n.set_bubble(false);
+        assert!(n.bubble_gone());
     }
 
     #[test]
