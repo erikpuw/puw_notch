@@ -24,6 +24,7 @@ use windows::Win32::Graphics::Dxgi::{
 
 const HLSL_SRC: &str = r#"
 Texture2D bgTex : register(t0);
+Texture2D rawTex : register(t1);
 SamplerState bgSamp : register(s0);
 
 cbuffer Params : register(b0) {
@@ -36,11 +37,9 @@ cbuffer Params : register(b0) {
     float blur_sigma;
     float tint_alpha;
     float is_pill;
-    float is_light;
     float open_amt;
     float2 blur_dir;
     float reveal;
-    float3 pad_;
 };
 
 struct VSOut {
@@ -56,7 +55,6 @@ VSOut vs_main(uint id : SV_VertexID) {
     return o;
 }
 
-// Separable 9-tap Gaussian blur (uses hardware bilinear filtering on half-res target)
 float4 ps_blur(VSOut inp) : SV_TARGET {
     static const float OFF[5] = { 0.0, 1.38461538, 3.23076923, 5.10, 7.0 };
     static const float W[5]   = { 0.20, 0.25, 0.10, 0.038, 0.012 };
@@ -97,30 +95,35 @@ float3 saturateColor(float3 c, float sat) {
     return saturate(lerp(float3(luma, luma, luma), c, sat));
 }
 
+float3 frostAt(float2 px) {
+    return bgTex.SampleLevel(bgSamp, clamp(px / canvas_size, 0.001, 0.999), 0).rgb;
+}
+
+float3 clearAt(float2 px) {
+    return rawTex.SampleLevel(bgSamp, clamp(px / canvas_size, 0.001, 0.999), 0).rgb;
+}
+
+float shadowAlpha(float2 lp, float sh_top) {
+    if (open_amt <= 0.001 || sh_top <= 0.001) {
+        return 0.0;
+    }
+    float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
+    float max_sh = 13.0 * scale;
+    float t = saturate(1.0 - max(sh_d, 0.0) / max_sh);
+    return t * t * 0.13 * open_amt * sh_top;
+}
+
 float4 glass_px(VSOut inp) {
     float2 p = inp.uv * canvas_size;
     float2 lp = p - notch_origin;
     float sdf = sdNotch(lp);
-
-    // Exact 1px linear SDF coverage (no fwidth 2x2 quad stepping, no hard threshold branch)
     float mask = saturate(0.5 - sdf);
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
 
-    // Pure outside pixel: smooth drop shadow only
     if (mask <= 0.0001) {
-        if (open_amt > 0.001 && sh_top > 0.001) {
-            float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
-            float max_sh = 13.0 * scale;
-            if (sh_d < max_sh) {
-                float t = 1.0 - max(sh_d, 0.0) / max_sh;
-                float a = t * t * 0.13 * open_amt * sh_top;
-                return float4(0.0, 0.0, 0.0, a);
-            }
-        }
-        return float4(0.0, 0.0, 0.0, 0.0);
+        return float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top));
     }
 
-    // Analytic SDF gradient for smooth per-pixel surface normal
     float eps = max(0.75 * scale, 0.75);
     float2 grad = float2(
         sdNotch(lp + float2(eps, 0.0)) - sdNotch(lp - float2(eps, 0.0)),
@@ -129,58 +132,41 @@ float4 glass_px(VSOut inp) {
     float glen = length(grad);
     float2 nrm = (glen > 1e-4) ? (grad / glen) : float2(0.0, 1.0);
 
-    // Optical curved-lens refraction near the perimeter
-    float dist_in = max(-sdf, 0.0);
-    float bezel = clamp(min(notch_size.x, notch_size.y) * 0.24, 14.0 * scale, 34.0 * scale);
-    float edge_t = 1.0 - saturate(dist_in / bezel);
-
-    // For Ears (flush against top screen edge), fade out top-edge refraction and rim
     float top_mask = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, 16.0 * scale, lp.y);
+    float meniscus = saturate(max(-sdf, 0.0) / (18.0 * scale));
+    float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
+    float rim_f = 1.0 - height;
+    float bend = pow(rim_f, 1.85) * top_mask;
+    float2 q = p - nrm * bend * 18.0 * scale;
 
-    // Convex glass refraction profile: pulls outer desktop pixels inward along -normal
-    float bend = pow(edge_t, 2.0) * top_mask;
-    float refract_px = 18.0 * scale;
-    float2 disp_uv = (-nrm * bend * refract_px) / canvas_size;
+    float2 prism = nrm * 1.5 * scale * smoothstep(-2.0 * scale, 0.0, sdf);
+    float sharp_mix = pow(rim_f, 0.8);
+    float3 col = float3(
+        lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
+        lerp(frostAt(q).g, clearAt(q).g, sharp_mix),
+        lerp(frostAt(q - prism).b, clearAt(q - prism).b, sharp_mix)
+    );
 
-    // 1 to 3 fast texture fetches from the pre-blurred (or sharp at 0%) background texture
-    float3 col;
-    if (bend > 0.015) {
-        float2 uv_r = clamp(inp.uv + disp_uv * 0.88, 0.001, 0.999);
-        float2 uv_g = clamp(inp.uv + disp_uv * 1.00, 0.001, 0.999);
-        float2 uv_b = clamp(inp.uv + disp_uv * 1.14, 0.001, 0.999);
-        col = float3(
-            bgTex.SampleLevel(bgSamp, uv_r, 0).r,
-            bgTex.SampleLevel(bgSamp, uv_g, 0).g,
-            bgTex.SampleLevel(bgSamp, uv_b, 0).b
-        );
-    } else {
-        col = bgTex.SampleLevel(bgSamp, clamp(inp.uv, 0.001, 0.999), 0).rgb;
-    }
-
-    // Natural glass vibrancy from the real background behind the notch
     col = saturateColor(col, 1.42);
-
-    // Dark veil driven strictly by user's Settings (Theme + Dark veil slider)
     col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
 
-    // Subtle top specular gleam (Pill only — never illuminates the top screen edge on Ears)
-    if (is_pill > 0.5) {
-        float2 rel = (lp - float2(notch_size.x * 0.5, 0.0)) / float2(notch_size.x * 0.52, max(notch_size.y * 0.16, 7.0 * scale));
-        float gleam = saturate(1.0 - dot(rel, rel));
-        float gleam_a = (is_light > 0.5) ? 0.14 : 0.08;
-        col = lerp(col, float3(1.0, 1.0, 1.0), gleam * gleam * gleam_a);
-    }
+    float lit_top = smoothstep(0.0, 0.95, -nrm.y) * top_mask;
+    float lit_bottom = smoothstep(0.25, 0.9, nrm.y);
+    float inner = smoothstep(-16.0 * scale, 0.0, sdf);
+    col *= 1.0 - 0.07 * inner * inner * (0.55 + 0.45 * lit_bottom);
 
-    // Blend smoothly with outer drop shadow on the anti-aliased boundary pixel
-    // (The crisp 1.0px diagonal specular rim is drawn by Direct2D analytic AA on top so corners have zero dots)
+    float fresnel = smoothstep(-1.0 * scale, 0.0, sdf) * (1.0 - smoothstep(0.0, 0.6 * scale, sdf));
+    col = lerp(col, float3(1.0, 1.0, 1.0), fresnel * top_mask * (0.18 + 0.34 * lit_top + 0.12 * lit_bottom));
+    col = lerp(col, float3(1.0, 1.0, 1.0), pow(rim_f, 1.3) * lit_top * (1.0 - fresnel) * 0.34);
+    if (is_pill > 0.5) {
+        float upper = saturate((notch_size.y * 0.5 - lp.y) / (notch_size.y * 0.5));
+        col = lerp(col, float3(1.0, 1.0, 1.0), smoothstep(0.05, 1.0, upper) * (1.0 - fresnel) * 0.11);
+    }
+    col = lerp(col, float3(1.0, 1.0, 1.0), pow(rim_f, 1.6) * lit_bottom * (1.0 - fresnel) * 0.14);
+
     float4 glass_pm = float4(col * mask, mask);
-    if (mask < 0.999 && open_amt > 0.001 && sh_top > 0.001) {
-        float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
-        float max_sh = 13.0 * scale;
-        float t = saturate(1.0 - max(sh_d, 0.0) / max_sh);
-        float sh_a = t * t * 0.13 * open_amt * sh_top;
-        float4 sh_pm = float4(0.0, 0.0, 0.0, sh_a);
-        return glass_pm + sh_pm * (1.0 - mask);
+    if (mask < 0.999) {
+        return glass_pm + float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top)) * (1.0 - mask);
     }
     return glass_pm;
 }
@@ -202,11 +188,9 @@ struct ShaderParams {
     blur_sigma: f32,
     tint_alpha: f32,
     is_pill: f32,
-    is_light: f32,
     open_amt: f32,
     blur_dir: [f32; 2],
     reveal: f32,
-    pad: [f32; 3],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
@@ -249,7 +233,6 @@ pub(super) struct LiquidParams {
     pub blur_sigma: f32,
     pub tint_alpha: f32,
     pub is_pill: bool,
-    pub is_light: bool,
     pub open: f32,
 }
 
@@ -719,11 +702,9 @@ impl LiquidPass {
                 blur_sigma: p.blur_sigma,
                 tint_alpha: p.tint_alpha,
                 is_pill: if p.is_pill { 1.0 } else { 0.0 },
-                is_light: if p.is_light { 1.0 } else { 0.0 },
                 open_amt: p.open,
                 blur_dir: [0.0, 0.0],
                 reveal,
-                pad: [0.0, 0.0, 0.0],
             };
 
             ctx.RSSetState(&self.raster);
@@ -780,7 +761,6 @@ impl LiquidPass {
                 &bg_srv
             };
 
-            // Final refraction composite pass (only 1..3 texture fetches per pixel!)
             let vp = D3D11_VIEWPORT {
                 TopLeftX: 0.0,
                 TopLeftY: 0.0,
@@ -795,11 +775,10 @@ impl LiquidPass {
             ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
             ctx.PSSetShader(&self.ps, None);
-            ctx.PSSetShaderResources(0, Some(&[Some(final_srv.clone())]));
+            ctx.PSSetShaderResources(0, Some(&[Some(final_srv.clone()), Some(bg_srv.clone())]));
             ctx.Draw(3, 0);
 
-            // Unbind RTV and SRV so Direct2D can draw UI content cleanly on top
-            ctx.PSSetShaderResources(0, Some(&[None]));
+            ctx.PSSetShaderResources(0, Some(&[None, None]));
             ctx.OMSetRenderTargets(None, None);
         }
         Ok(Some(reveal))

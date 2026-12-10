@@ -2068,7 +2068,6 @@ impl Renderer {
                     blur_sigma: glass::glass_blur_sigma(self.glass_blur),
                     tint_alpha: bg_alpha,
                     is_pill,
-                    is_light: light,
                     open,
                 };
                 match pass.render(&self.d3d, &surface.swap, lp) {
@@ -2206,48 +2205,7 @@ impl Renderer {
                 }
                 rt.SetTransform(&base);
             }
-            if liquid_rendered {
-                // Real optical-refraction liquid glass already rendered by HLSL; draw crisp 1px analytic-AA rim with D2D
-                let is_pill = self.style == notch::Style::Pill;
-                let rim_shape = if is_pill { shape.clone() } else { self.notch_shape(l, r, nh, nr, ear, false)? };
-                let params = D2D1_LAYER_PARAMETERS {
-                    contentBounds: rect(l - ear, 0.0, r + ear, nh),
-                    geometricMask: std::mem::ManuallyDrop::new(Some(shape.clone().into())),
-                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                    maskTransform: Matrix3x2::identity(),
-                    opacity: liquid_reveal.unwrap_or(1.0),
-                    opacityBrush: std::mem::ManuallyDrop::new(None),
-                    layerOptions: D2D1_LAYER_OPTIONS_NONE,
-                };
-                rt.PushLayer(&params, None);
-                let (rim_line, rim_stops_arr) = if is_pill {
-                    let (hi, mid, lo) = if light { (0.38, 0.08, 0.22) } else { (0.28, 0.05, 0.16) };
-                    (
-                        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: l, Y: 0.0 }, endPoint: Vector2 { X: r, Y: nh } },
-                        [
-                            D2D1_GRADIENT_STOP { position: 0.00, color: color(1.0, 1.0, 1.0, hi) },
-                            D2D1_GRADIENT_STOP { position: 0.36, color: color(1.0, 1.0, 1.0, mid) },
-                            D2D1_GRADIENT_STOP { position: 0.68, color: color(1.0, 1.0, 1.0, mid) },
-                            D2D1_GRADIENT_STOP { position: 1.00, color: color(1.0, 1.0, 1.0, lo) },
-                        ],
-                    )
-                } else {
-                    let (mid, bot) = if light { (0.07, 0.22) } else { (0.05, 0.16) };
-                    (
-                        D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } },
-                        [
-                            D2D1_GRADIENT_STOP { position: 0.00, color: color(0.0, 0.0, 0.0, 0.0) },
-                            D2D1_GRADIENT_STOP { position: 0.30, color: color(0.0, 0.0, 0.0, 0.0) },
-                            D2D1_GRADIENT_STOP { position: 0.62, color: color(1.0, 1.0, 1.0, mid) },
-                            D2D1_GRADIENT_STOP { position: 1.00, color: color(1.0, 1.0, 1.0, bot) },
-                        ],
-                    )
-                };
-                let rim_coll = rt.CreateGradientStopCollection(&rim_stops_arr, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
-                rt.DrawGeometry(&rim_shape, &rt.CreateLinearGradientBrush(&rim_line, None, &rim_coll)?, glass::RIM_WIDTH * s, &self.round);
-                rt.PopLayer();
-                drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
-            } else if bg_alpha < 0.999 {
+            if !liquid_rendered && bg_alpha < 0.999 {
                 self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
                 rt.FillGeometry(&shape, &self.brush(color(0.0, 0.0, 0.0, bg_alpha))?, None);
                 self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
@@ -2351,7 +2309,7 @@ impl Renderer {
                         drop(std::mem::ManuallyDrop::into_inner(params.geometricMask));
                     }
                 }
-            } else {
+            } else if !liquid_rendered {
                 rt.FillGeometry(&shape, &self.brush(grey(0.0, 1.0))?, None);
             }
             let gate = match v.leaving {
