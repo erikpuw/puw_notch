@@ -5,6 +5,10 @@ the picture a desktop would have behind it.
 
     python tools/readme_shots.py                 # Vietnamese set -> assets/screenshots
     python tools/readme_shots.py --lang en       # English set (PUW_README_LANG=en for the cargo test) -> assets/screenshots/en
+    python tools/readme_shots.py --backdrop      # target/readme/liquid-backdrop.bgra, the desktop `cargo test readme_liquid_shots` refracts
+
+Liquid Glass bends the desktop behind it, so its pictures are laid over the same 900 x 340 backdrop the
+shader was given rather than one cut to the picture's own size.
 
 The English set holds only the pictures with words in them (pages and banners); the pills, the robot and
 the style pills read the same in both languages and are shared.
@@ -30,6 +34,7 @@ SIZES = {
     "page-tasks": (580, 218), "page-notifications": (580, 218), "page-calendar": (580, 218), "page-calendar-lunar": (580, 218),
     "page-usage-claude": (580, 218), "page-usage-codex": (580, 218), "page-usage-antigravity": (580, 218),
     "style-pill-page": (580, 224),
+    "liquid-ears": (580, 218), "liquid-pill": (580, 224),
     "page-music-lyrics": (900, 218),
     "banner": (500, None), "banner-water": (500, None), "banner-water-goal": (500, None), "banner-standup": (500, None), "banner-wifi": (500, None), "banner-airplane-off": (500, None), "banner-airplane-on": (500, None), "banner-bluetooth": (500, None), "banner-approve-claude": (580, None), "banner-approve-antigravity": (580, None),
 }
@@ -56,7 +61,7 @@ def backdrop(width, height):
 
 
 # The pictures that carry words (page titles, dates, sample content, buttons): each language has its own.
-TEXTUAL = [n for n in SIZES if n.startswith(("page-", "banner-approve")) or n in ("style-pill-page", "banner", "banner-water", "banner-water-goal", "banner-standup", "banner-wifi", "banner-airplane-off", "banner-airplane-on", "banner-bluetooth")]
+TEXTUAL = [n for n in SIZES if n.startswith(("page-", "banner-approve", "liquid-")) or n in ("style-pill-page", "banner", "banner-water", "banner-water-goal", "banner-standup", "banner-wifi", "banner-airplane-off", "banner-airplane-on", "banner-bluetooth")]
 
 
 def main(names):
@@ -72,12 +77,23 @@ def main(names):
             height = im.getchannel("A").getbbox()[3] + 18
         left = max(0, CENTRE - width // 2)
         shot = im.crop((left, 0, left + width, height))
-        picture = backdrop(width, height)
+        picture = backdrop(900, 340).crop((left, 0, left + width, height)) if name.startswith("liquid-") else backdrop(width, height)
         picture.alpha_composite(shot)
         picture.convert("RGB").save(os.path.join(DST, name + ".png"), optimize=True)
         print("wrote", name, (width, height))
 
 
+def write_backdrop():
+    """The 900 x 340 backdrop as raw BGRA, for the Liquid Glass shader in `cargo test readme_liquid_shots`."""
+    out = os.path.join(ROOT, "target", "readme", "liquid-backdrop.bgra")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    open(out, "wb").write(backdrop(900, 340).tobytes("raw", "BGRA"))
+    print("wrote", out)
+
+
 if __name__ == "__main__":
+    if "--backdrop" in sys.argv:
+        write_backdrop()
+        sys.exit()
     args = [a for i, a in enumerate(sys.argv[1:], 1) if a != "--lang" and sys.argv[i - 1] != "--lang"]
     main(args or (TEXTUAL if ENGLISH else list(SIZES)))

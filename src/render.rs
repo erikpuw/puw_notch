@@ -3842,6 +3842,53 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "writes target/readme/liquid-<style>.bmp over target/readme/liquid-backdrop.bgra (python tools/readme_shots.py --backdrop writes it): the README pictures of Liquid Glass"]
+    fn readme_liquid_shots() {
+        unsafe {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (w, h) = (900, 340);
+            let english = std::env::var("PUW_README_LANG").is_ok_and(|v| v == "en");
+            crate::i18n::set_english(english);
+            let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+            let backdrop = std::fs::read(root.join("target/readme/liquid-backdrop.bgra")).expect("run python tools/readme_shots.py --backdrop first");
+            let dir = root.join(if english { "target/readme-en" } else { "target/readme" });
+            std::fs::create_dir_all(&dir).unwrap();
+            let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("README liquid shots"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
+            let (wx, health) = (weather::State::default(), Health::default());
+            let [pw, ph] = panel_size(Page::Calendar);
+            for (name, style) in [("liquid-ears", notch::Style::Ears), ("liquid-pill", notch::Style::Pill)] {
+                let view = View { mode: Mode::Expanded, size: [pw, ph, target(Mode::Expanded, false)[2]], time: "04:21", date: if english { "Sat, 7/11" } else { "T7, 7/11" },
+                    battery: Some(Battery { percent: 78, charging: true, saver: false }), banner: None, music: None, live: false, robot: None, phase: 1.3, banner_age: 0.0, lyrics: false, hovered: None,
+                    page: Page::Calendar, leaving: None, todos: &[], notes: &[], weather: &wx, page_age: 9.0, unit: weather::Unit::C, sun_view: false,
+                    cal: crate::calendar::CalView { year: 2026, month: 11, sel: 7, today: (2026, 11, 7), zone: Some(7.0), lunar_on: false }, task: Default::default(),
+                    list: ListView { counts: (0, 0), remind_before: 15, now: 0, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
+                    focus: &Focus::default(), health: HealthView { h: &health, now: 1_000_000, minute_of_day: 840, settings: None } };
+                let mut renderer = Renderer::new().unwrap();
+                renderer.grab = true;
+                (renderer.style, renderer.glass_style) = (style, notch::GlassStyle::Liquid);
+                let mut pass = liquid::LiquidPass::new(&renderer.d3d).unwrap();
+                pass.hold_backdrop(&renderer.d3d, w as u32, h as u32, &backdrop).unwrap();
+                renderer.liquid = Some(pass);
+                for _ in 0..90 {
+                    renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                }
+                assert!(renderer.liquid_drawn, "{name}: the liquid pass drew the glass");
+                let pixels = &renderer.grabbed[..];
+                let mut bytes = Vec::new(); bytes.extend_from_slice(b"BM");
+                bytes.extend_from_slice(&(54u32 + pixels.len() as u32).to_le_bytes()); bytes.extend_from_slice(&[0; 4]);
+                bytes.extend_from_slice(&54u32.to_le_bytes()); bytes.extend_from_slice(&40u32.to_le_bytes());
+                bytes.extend_from_slice(&w.to_le_bytes()); bytes.extend_from_slice(&(-h).to_le_bytes());
+                bytes.extend_from_slice(&1u16.to_le_bytes()); bytes.extend_from_slice(&32u16.to_le_bytes());
+                bytes.extend_from_slice(&[0; 24]); bytes.extend_from_slice(pixels);
+                std::fs::write(dir.join(format!("{name}.bmp")), bytes).unwrap();
+            }
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
     #[ignore = "writes target/battery-preview.bmp: the resting pill at each battery state, stacked"]
     fn battery_preview() {
         unsafe {

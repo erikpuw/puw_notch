@@ -8,7 +8,7 @@
 
 <p align="center">
   Nhạc, việc, thông báo, thời tiết, lịch và một chú robot nhỏ, gói gọn ở mép trên màn hình theo kiểu Dynamic Island.<br>
-  Viết bằng Rust, exe ~1215 KB, không WebView, không cần cài Visual C++ Redistributable.
+  Viết bằng Rust, exe ~1213 KB, không WebView, không cần cài Visual C++ Redistributable.
 </p>
 
 <p align="center"><b>Tiếng Việt</b> · <a href="README.en.md">English</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=B%E1%BA%A3n%20m%E1%BB%9Bi%20nh%E1%BA%A5t" alt="Bản mới nhất" valign="middle"></a></p>
@@ -103,11 +103,17 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![](assets/screenshots/banner-approve-claude.png) | ![](assets/screenshots/banner-approve-antigravity.png) |
 
-**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** chọn **Kính nổi** (mặc định, có viền và ánh sáng ở mép) hoặc **Kính phẳng** (không viền, chỉ có nền mờ). Mục **Màu kính** có ba lựa chọn: **Theo Windows** (mặc định, đổi sáng hoặc tối cùng hệ thống), **Sáng** (kính như thường) và **Tối** (thêm một lớp đen lên kính, vẫn trong suốt). Bảng Cài đặt luôn tối.
+**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** có ba lựa chọn: **Kính nổi** (mặc định, có viền và ánh sáng ở mép), **Kính phẳng** (không viền, chỉ có nền mờ) và **Liquid Glass** (mép kính bẻ cong hình phía sau như thủy tinh thật). Mục **Màu kính** có ba lựa chọn: **Theo Windows** (mặc định, đổi sáng hoặc tối cùng hệ thống), **Sáng** (kính như thường) và **Tối** (thêm một lớp đen lên kính, vẫn trong suốt). Bảng Cài đặt luôn tối.
 
 | Tai thỏ | Viên thuốc |
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
+
+**Liquid Glass**: giữa kính mờ theo thanh trượt **Độ mờ kính**, còn mép kính vẫn nét và bẻ cong những gì nằm phía sau. Viền sáng nằm ở mép trên và hai cạnh, đáy không có vạch sáng. Để làm được vậy, notch phải tự đọc hình desktop phía sau nó, nên khi bật kiểu này thì ảnh chụp, video quay màn hình và chia sẻ màn hình sẽ không thấy notch. Vì thế hai ảnh dưới đây được dựng bằng chính shader của app trên một hình nền mẫu, không phải ảnh chụp màn hình.
+
+| Tai thỏ | Viên thuốc |
+|---|---|
+| ![](assets/screenshots/liquid-ears.png) | ![](assets/screenshots/liquid-pill.png) |
 
 **Kiểu viên thuốc** (Cài đặt, Giao diện, Kiểu notch): nổi cách mép trên màn hình, bo tròn đủ bốn góc. Mặc định vẫn là tai thỏ.
 
@@ -143,7 +149,7 @@ Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài �
 
 ## Tải về và chạy
 
-Tải bản cài đặt `puw-notch-setup-*-x64.exe` (~1073 KB, chọn thư mục, tự khởi động cùng Windows và gỡ trong Settings → Apps) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài (chỉ tải ở đây, xem lưu ý ở đầu trang). Nếu PUW Notch đang chạy, hãy tắt trước khi cài đặt hoặc cập nhật (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
+Tải bản cài đặt `puw-notch-setup-*-x64.exe` (~1072 KB, chọn thư mục, tự khởi động cùng Windows và gỡ trong Settings → Apps) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài (chỉ tải ở đây, xem lưu ý ở đầu trang). Nếu PUW Notch đang chạy, hãy tắt trước khi cài đặt hoặc cập nhật (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
 
 App chưa có chữ ký số, nên không có gì khác ngoài nguồn này để xác nhận file là của tác giả, và Windows có thể chặn:
 

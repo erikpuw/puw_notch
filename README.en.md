@@ -8,7 +8,7 @@
 
 <p align="center">
   Music, tasks, notifications, weather, a calendar and a tiny robot, tucked into the top edge of your screen, Dynamic Island style.<br>
-  Written in Rust, ~1215 KB exe, no WebView, no Visual C++ Redistributable to install.
+  Written in Rust, ~1213 KB exe, no WebView, no Visual C++ Redistributable to install.
 </p>
 
 <p align="center"><a href="README.md">Tiếng Việt</a> · <b>English</b> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=Latest" alt="Latest release" valign="middle"></a></p>
@@ -103,11 +103,17 @@ Turn on in **Settings → Features → Live activities** (off by default). One t
 |---|---|
 | ![](assets/screenshots/en/banner-approve-claude.png) | ![](assets/screenshots/en/banner-approve-antigravity.png) |
 
-**Frosted glass pages** (Settings, Look): expanded pages are see-through, with a lightly blurred backdrop and a light rim around the edge. The ears style leaves the top edge open, so no bright line sits against the screen edge. Under **Glass style** pick **Raised** (the default, with a rim and edge light) or **Flat** (no rim, just the blurred backdrop). **Glass tone** has three choices: **Windows** (the default, follows light or dark with the system), **Light** (the glass as usual) and **Dark** (an extra black layer over the glass, still see-through). The settings window always stays dark.
+**Frosted glass pages** (Settings, Look): expanded pages are see-through, with a lightly blurred backdrop and a light rim around the edge. The ears style leaves the top edge open, so no bright line sits against the screen edge. Under **Glass style** there are three choices: **Raised** (the default, with a rim and edge light), **Flat** (no rim, just the blurred backdrop) and **Liquid Glass** (the edge bends what is behind it, like real glass). **Glass tone** has three choices: **Windows** (the default, follows light or dark with the system), **Light** (the glass as usual) and **Dark** (an extra black layer over the glass, still see-through). The settings window always stays dark.
 
 | Ears | Pill |
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
+
+**Liquid Glass**: the middle of the glass is blurred as much as the **Glass blur** slider says, while the edge stays sharp and bends whatever sits behind it. The light rim runs along the top and the sides, with no bright line at the bottom. To do this the notch has to read the desktop behind it, so with this style on it does not show in screenshots, screen recordings or screen shares. That is why the two pictures below were rendered by the app's own shader over a sample backdrop instead of taken as screenshots.
+
+| Ears | Pill |
+|---|---|
+| ![](assets/screenshots/en/liquid-ears.png) | ![](assets/screenshots/en/liquid-pill.png) |
 
 **Pill style** (Settings, Look, Notch style): floats below the top edge of the screen with all four corners round. The ears remain the default.
 
@@ -143,7 +149,7 @@ Right-click the tray icon for three items: **Settings…**, **About** and **Quit
 
 ## Download and run
 
-Get the installer `puw-notch-setup-*-x64.exe` (~1073 KB, with folder picker, Windows startup task and Settings → Apps uninstall) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install (download only from here, see the note at the top). If PUW Notch is already running, close it before installing or updating (right-click the tray icon → **Quit**).
+Get the installer `puw-notch-setup-*-x64.exe` (~1072 KB, with folder picker, Windows startup task and Settings → Apps uninstall) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install (download only from here, see the note at the top). If PUW Notch is already running, close it before installing or updating (right-click the tray icon → **Quit**).
 
 The app is not code-signed, so nothing but this source confirms a file is the author's, and Windows may block it:
 

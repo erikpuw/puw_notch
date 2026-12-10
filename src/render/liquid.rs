@@ -661,6 +661,17 @@ impl LiquidPass {
         if wanted { CaptureStatus::Updated } else { CaptureStatus::Reused }
     }
 
+    #[cfg(test)]
+    pub(super) fn hold_backdrop(&mut self, d3d: &ID3D11Device, w: u32, h: u32, bgra: &[u8]) -> Result<()> {
+        self.ensure_textures(d3d, w, h)?;
+        let tex = self.bg_tex.as_ref().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        unsafe { d3d.GetImmediateContext()?.UpdateSubresource(tex, 0, None, bgra.as_ptr() as _, w * 4, 0) };
+        self.has_frame = true;
+        self.reveal_start = None;
+        self.retry_after = Some(Instant::now() + Duration::from_secs(3600));
+        Ok(())
+    }
+
     fn upload_params(&self, ctx: &ID3D11DeviceContext, params: &ShaderParams) -> Result<()> {
         unsafe {
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
