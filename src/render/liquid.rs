@@ -192,8 +192,11 @@ float4 glass_px(VSOut inp) {
     float fresnel = smoothstep(-1.0 * scale, 0.0, sdf) * (1.0 - smoothstep(0.0, 0.6 * scale, sdf));
     float3 rim_src = frostAt(p + nrm * 3.0 * scale);
     float rim_lum = dot(rim_src, float3(0.2126, 0.7152, 0.0722));
-    float3 rim_col = lerp(rim_src, float3(1.0, 1.0, 1.0), 0.45);
-    col = lerp(col, rim_col, fresnel * (0.1 + 0.75 * rim_lum) * smoothstep(0.15, 0.6, abs(nrm.y)) * ((nrm.y < 0.0) ? top_mask : 1.0));
+    float3 rim_col = lerp(float3(1.0, 1.0, 1.0), saturateColor(rim_src, 1.6), 0.35);
+    float rim_on = smoothstep(0.15, 0.6, abs(nrm.y)) * ((nrm.y < 0.0) ? top_mask : 1.0);
+    float halo = smoothstep(-3.5 * scale, 0.0, sdf);
+    col = lerp(col, rim_col, halo * halo * (1.0 - fresnel) * (0.12 + 0.1 * rim_lum) * rim_on);
+    col = lerp(col, rim_col, fresnel * (0.6 + 0.25 * rim_lum) * rim_on);
 
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999) {
