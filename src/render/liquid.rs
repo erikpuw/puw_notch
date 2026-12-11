@@ -191,11 +191,7 @@ float4 glass_px(VSOut inp) {
 
     float fresnel = smoothstep(-1.0 * scale, 0.0, sdf) * (1.0 - smoothstep(0.0, 0.6 * scale, sdf));
     float3 rim_col = saturate(clearAt(p + nrm * 3.0 * scale) * 1.3 + 0.1);
-    col = lerp(col, rim_col, fresnel * 0.8 * smoothstep(0.35, 0.85, abs(nrm.y)) * ((nrm.y < 0.0) ? top_mask : 1.0));
-    if (is_pill > 0.5) {
-        float upper = saturate((notch_size.y * 0.5 - lp.y) / (notch_size.y * 0.5));
-        col = lerp(col, float3(1.0, 1.0, 1.0), smoothstep(0.05, 1.0, upper) * (1.0 - fresnel) * 0.11);
-    }
+    col = lerp(col, rim_col, fresnel * 0.8 * smoothstep(0.15, 0.6, abs(nrm.y)) * ((nrm.y < 0.0) ? top_mask : 1.0));
 
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999) {
