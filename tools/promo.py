@@ -26,7 +26,7 @@ from scipy.signal import butter, lfilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H, FPS = 1080, 1920, 30
-INTRO, SECONDS = 1.6, 37.0  # the notch layer's clock starts after the intro
+INTRO, SECONDS = 1.6, 38.3  # the notch layer's clock starts after the intro
 LAYER_W, LAYER_H = 1680, 680
 CANVAS_H = 1400  # the virtual desktop behind the notch, at the layer's 2x
 SCREEN = (40, 250, 1040, 1090)
@@ -44,13 +44,13 @@ def version():
 
 
 # Times below are on the notch's clock; they match the events in src/render.rs promo_layer.
-CLICKS = [7.2, 8.5, 9.8, 11.1, 12.4, 13.7, 15.0]
-GLASS_CUTS = [28.4, 30.2, 32.0]
-CARD_AT = 34.0
-PUNCHES = [0.0, 1.6, 4.3, 4.9, *CLICKS, 16.8, 17.2, 17.9, 18.6, 19.3, 20.4, 21.8, 23.3, 24.7, 26.3, *GLASS_CUTS]
-FLASHES = [0.0, 4.3, 17.2, 20.4, 23.3, 26.3, *GLASS_CUTS]
-POINTER = [(3.4, 1500, 1100), (4.0, 840, 40), (6.5, 846, 44), (7.0, 1290, 194), (16.4, 1290, 194), (16.9, 1460, 900)]
-POINTER_SHOW = (3.4, 17.0)
+CLICKS = [7.2, 8.5, 9.8, 11.1, 12.4, 13.7, 15.0, 16.3]
+GLASS_CUTS = [29.7, 31.5, 33.3]
+CARD_AT = 35.3
+PUNCHES = [0.0, 1.6, 4.3, 4.9, *CLICKS, 18.1, 18.5, 19.2, 19.9, 20.6, 21.7, 23.1, 24.6, 26.0, 27.6, *GLASS_CUTS]
+FLASHES = [0.0, 4.3, 18.5, 21.7, 24.6, 27.6, *GLASS_CUTS]
+POINTER = [(3.4, 1500, 1100), (4.0, 840, 40), (6.5, 846, 44), (7.0, 1290, 194), (17.7, 1290, 194), (18.2, 1460, 900)]
+POINTER_SHOW = (3.4, 18.3)
 
 CAPTIONS = {
     "vi": [
@@ -58,38 +58,40 @@ CAPTIONS = {
         (1.6, 4.1, "Nhạc ngay trên notch", "Bìa đĩa, aurora theo màu bìa"),
         (4.3, 7.0, "Lời bài hát chạy theo nhạc", "Rê chuột vào là mở"),
         (7.2, 8.4, "Ghi chú & nhắc việc", "Gõ “Họp 20:00 mai” là xong"),
-        (8.5, 9.7, "Tập trung", "Pomodoro ngay trên notch"),
-        (9.8, 11.0, "Thông báo", "Bấm một dòng để mở app"),
-        (11.1, 12.3, "Sức khỏe", "Nhắc uống nước, đứng dậy"),
-        (12.4, 13.6, "Thời tiết", "Nhiệt độ từng giờ, mặt trời, mặt trăng"),
-        (13.7, 14.9, "Lịch", "Dương lịch và âm lịch"),
-        (15.0, 16.7, "Giới hạn AI", "Claude · Codex · Antigravity"),
-        (17.2, 20.0, "Wi-Fi · Bluetooth · Máy bay · Sạc", "Có gì là notch báo liền"),
-        (20.4, 22.9, "Copy, di chuyển, xóa, build", "Tiến độ ngay trên notch, có cả +N"),
-        (23.3, 25.9, "AI xin duyệt?", "Bấm Đồng ý ngay trên notch"),
-        (26.3, 28.2, "Rời máy? Robot trông giúp", "Quay lại là nó cười chào"),
-        (28.4, 30.1, "Kính phẳng", "Mờ tối giản, gọn sạch không viền"),
-        (30.2, 31.9, "Kính nổi", "Ánh sáng mép và viền mảnh 1px"),
-        (32.0, 33.8, "Liquid Glass", "Khúc xạ thật theo nền, chỉ ~1% GPU"),
+        (8.5, 9.7, "Công việc định kỳ", "Nhắc hàng tuần, hàng tháng, không quên hạn"),
+        (9.8, 11.0, "Tập trung", "Pomodoro ngay trên notch"),
+        (11.1, 12.3, "Thông báo", "Bấm một dòng để mở app"),
+        (12.4, 13.6, "Sức khỏe", "Nhắc uống nước, đứng dậy"),
+        (13.7, 14.9, "Thời tiết", "Nhiệt độ từng giờ, mặt trời, mặt trăng"),
+        (15.0, 16.2, "Lịch", "Dương lịch và âm lịch"),
+        (16.3, 18.0, "Giới hạn AI", "Claude · Codex · Antigravity"),
+        (18.5, 21.3, "Wi-Fi · Bluetooth · Máy bay · Sạc", "Có gì là notch báo liền"),
+        (21.7, 24.2, "Copy, di chuyển, xóa, build", "Tiến độ ngay trên notch, có cả +N"),
+        (24.6, 27.2, "AI xin duyệt?", "Bấm Đồng ý ngay trên notch"),
+        (27.6, 29.5, "Rời máy? Robot trông giúp", "Quay lại là nó cười chào"),
+        (29.7, 31.4, "Kính phẳng", "Mờ tối giản, gọn sạch không viền"),
+        (31.5, 33.2, "Kính nổi", "Ánh sáng mép và viền mảnh 1px"),
+        (33.3, 35.1, "Liquid Glass", "Khúc xạ thật theo nền, chỉ ~1% GPU"),
     ],
     "en": [
         (0.1, 1.5, "Windows is missing something…", ""),
         (1.6, 4.1, "Music, right in the notch", "Cover art, aurora in its colours"),
         (4.3, 7.0, "Lyrics that follow along", "Hover to open"),
         (7.2, 8.4, "Notes & reminders", "Type “Call 8pm tomorrow”, done"),
-        (8.5, 9.7, "Focus", "Pomodoro in the notch"),
-        (9.8, 11.0, "Notifications", "Click a row to open its app"),
-        (11.1, 12.3, "Health", "Water and stand-up reminders"),
-        (12.4, 13.6, "Weather", "Hourly temps, sun and moon"),
-        (13.7, 14.9, "Calendar", "Solar and lunar"),
-        (15.0, 16.7, "AI limits", "Claude · Codex · Antigravity"),
-        (17.2, 20.0, "Wi-Fi · Bluetooth · Airplane · Charging", "It tells you right away"),
-        (20.4, 22.9, "Copy, move, delete, build", "Progress in the notch, with +N"),
-        (23.3, 25.9, "AI needs approval?", "Allow it from the notch"),
-        (26.3, 28.2, "Away? A robot keeps watch", "It grins when you come back"),
-        (28.4, 30.1, "Flat glass", "Clean minimal frost, no extra rim"),
-        (30.2, 31.9, "Raised glass", "Top sheen and a crisp 1px rim"),
-        (32.0, 33.8, "Liquid Glass", "Live backdrop refraction, ~1% GPU"),
+        (8.5, 9.7, "Recurring tasks", "Weekly & monthly reminders, never miss a due date"),
+        (9.8, 11.0, "Focus", "Pomodoro in the notch"),
+        (11.1, 12.3, "Notifications", "Click a row to open its app"),
+        (12.4, 13.6, "Health", "Water and stand-up reminders"),
+        (13.7, 14.9, "Weather", "Hourly temps, sun and moon"),
+        (15.0, 16.2, "Calendar", "Solar and lunar"),
+        (16.3, 18.0, "AI limits", "Claude · Codex · Antigravity"),
+        (18.5, 21.3, "Wi-Fi · Bluetooth · Airplane · Charging", "It tells you right away"),
+        (21.7, 24.2, "Copy, move, delete, build", "Progress in the notch, with +N"),
+        (24.6, 27.2, "AI needs approval?", "Allow it from the notch"),
+        (27.6, 29.5, "Away? A robot keeps watch", "It grins when you come back"),
+        (29.7, 31.4, "Flat glass", "Clean minimal frost, no extra rim"),
+        (31.5, 33.2, "Raised glass", "Top sheen and a crisp 1px rim"),
+        (33.3, 35.1, "Liquid Glass", "Live backdrop refraction, ~1% GPU"),
     ],
 }
 # (video seconds, line): each line starts at its time or just after the previous one ends.
@@ -99,40 +101,42 @@ VO = {
         (3.3, "Nhạc đang phát? Hiện ngay trên notch."),
         (6.0, "Rê chuột vào, lời bài hát chạy theo luôn."),
         (8.85, "Ghi chú,"),
-        (10.15, "tập trung,"),
-        (11.45, "thông báo,"),
-        (12.75, "nhắc uống nước,"),
-        (14.05, "thời tiết,"),
-        (15.35, "lịch âm dương,"),
-        (16.65, "cả hạn mức AI!"),
-        (18.9, "Wi-Fi, Bluetooth, cắm sạc, notch báo liền."),
-        (22.1, "Copy file hay build code, có tiến độ luôn."),
-        (25.0, "AI xin quyền? Duyệt ngay trên notch."),
-        (28.0, "Đi đâu thì có robot trông nhà."),
-        (30.1, "Kính phẳng gọn sạch,"),
-        (31.9, "kính nổi sắc nét,"),
-        (33.7, "và Liquid Glass khúc xạ thật!"),
-        (35.8, "PUW Notch, miễn phí trên GitHub!"),
+        (10.15, "công việc định kỳ,"),
+        (11.45, "tập trung,"),
+        (12.75, "thông báo,"),
+        (14.05, "nhắc uống nước,"),
+        (15.35, "thời tiết,"),
+        (16.65, "lịch âm dương,"),
+        (17.95, "cả hạn mức AI!"),
+        (20.2, "Wi-Fi, Bluetooth, cắm sạc, notch báo liền."),
+        (23.4, "Copy file hay build code, có tiến độ luôn."),
+        (26.3, "AI xin quyền? Duyệt ngay trên notch."),
+        (29.3, "Đi đâu thì có robot trông nhà."),
+        (31.4, "Kính phẳng gọn sạch,"),
+        (33.2, "kính nổi sắc nét,"),
+        (35.0, "và Liquid Glass khúc xạ thật!"),
+        (37.1, "PUW Notch, miễn phí trên GitHub!"),
     ],
     "en": [
         (0.15, "Windows is missing something. Meet PUW Notch!"),
         (3.3, "Music? Right up here."),
         (6.0, "Hover in, the lyrics roll along."),
         (8.85, "Notes,"),
-        (10.15, "Pomodoro,"),
-        (11.45, "notifications,"),
-        (12.75, "water breaks,"),
-        (14.05, "weather,"),
-        (15.35, "calendar,"),
-        (16.65, "even your AI limits!"),
-        (18.9, "Wi-Fi, Bluetooth, charging, instantly."),
-        (22.1, "Copying or building? Live progress."),
-        (25.0, "AI needs permission? Approve it here."),
-        (28.0, "Step away, the robot keeps watch."),
-        (30.1, "Flat glass,"),
-        (31.9, "raised glass,"),
-        (33.7, "and real refracting Liquid Glass!"),
-        (35.8, "PUW Notch. Free on GitHub!"),
+        (10.15, "recurring tasks,"),
+        (11.45, "Pomodoro,"),
+        (12.75, "notifications,"),
+        (14.05, "water breaks,"),
+        (15.35, "weather,"),
+        (16.65, "calendar,"),
+        (17.95, "even your AI limits!"),
+        (20.2, "Wi-Fi, Bluetooth, charging, instantly."),
+        (23.4, "Copying or building? Live progress."),
+        (26.3, "AI needs permission? Approve it here."),
+        (29.3, "Step away, the robot keeps watch."),
+        (31.4, "Flat glass,"),
+        (33.2, "raised glass,"),
+        (35.0, "and real refracting Liquid Glass!"),
+        (37.1, "PUW Notch. Free on GitHub!"),
     ],
 }
 CARD = {
@@ -492,21 +496,21 @@ def soundtrack(path, lang, ffmpeg):
         put(sfx, click(), v(c), 0.7, pan=0.25)                    # pointer clicks
         put(sfx, whoosh(0.25), v(c) + 0.02, 0.3, pan=-0.25)        # page slides
         put(sfx, sweep(120, 50, 0.25, 0.001, 0.08), v(c), 0.35)    # and lands
-    put(sfx, whoosh(0.4, up=False), v(16.8), 0.35)                # panel closes
-    for i, s in enumerate((17.2, 17.9, 18.6, 19.3)):              # status banners
+    put(sfx, whoosh(0.4, up=False), v(18.1), 0.35)                # panel closes
+    for i, s in enumerate((18.5, 19.2, 19.9, 20.6)):              # status banners
         put(sfx, sweep(380 * 1.26 ** i, 1100 * 1.26 ** i, 0.14, 0.003, 0.06), v(s), 0.35)
         put(sfx, impact(0.2), v(s), 0.25)
-    put(sfx, whoosh(0.35), v(20.4) - 0.1, 0.35)                   # copy starts
+    put(sfx, whoosh(0.35), v(21.7) - 0.1, 0.35)                   # copy starts
     for i in range(9):
-        put(sfx, click(), v(20.5) + i * 0.15, 0.18, pan=0.2 * (-1) ** i)
+        put(sfx, click(), v(21.8) + i * 0.15, 0.18, pan=0.2 * (-1) ** i)
     for f, d in ((1047, 0), (1568, 0.1)):                         # build finished
-        put(sfx, bell(f, 1.0, 0.35), v(21.8) + d, 0.25)
-    for s in (23.3, 24.7):                                        # approval banners
+        put(sfx, bell(f, 1.0, 0.35), v(23.1) + d, 0.25)
+    for s in (24.6, 26.0):                                        # approval banners
         for f, d in ((988, 0), (1319, 0.12)):
             put(sfx, bell(f, 1.0, 0.3), v(s) + d, 0.28)
         put(sfx, impact(0.3), v(s), 0.3)
     for i, note in enumerate((84, 88, 91, 96)):                   # the robot shows up
-        put(sfx, sweep(hz(note), hz(note) * 1.02, 0.09, 0.003, 0.05), v(26.3) + i * 0.07, 0.25)
+        put(sfx, sweep(hz(note), hz(note) * 1.02, 0.09, 0.003, 0.05), v(27.6) + i * 0.07, 0.25)
     for i, s in enumerate(GLASS_CUTS):                            # 3 glass styles showcase
         put(sfx, whoosh(0.28), v(s), 0.32, pan=(i - 1) * 0.2)
         put(sfx, bell(hz(79 + i * 5), 1.1, 0.35), v(s) + 0.03, 0.24)

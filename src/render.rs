@@ -4041,7 +4041,7 @@ mod tests {
         use weather::{Now, Place, Sky, State};
         crate::i18n::set_english(english);
         let tl = |vi: &'static str, en: &'static str| if english { en } else { vi };
-        let (w, h, scale, fps, frames) = (1680, 680, 2.0, 30.0, 1110);
+        let (w, h, scale, fps, frames) = (1680, 680, 2.0, 30.0, 1149);
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/promo");
         std::fs::create_dir_all(&out).unwrap();
         let backdrop = std::fs::read(out.join("backdrop.bgra")).ok().filter(|b| b.len() == (w * h * 4) as usize);
@@ -4063,6 +4063,17 @@ mod tests {
         let todos = vec![item(tl("Gửi báo cáo tuần", "Send the weekly report"), false, Some(stamp(20261111, 9, 0))), item(tl("Uống thuốc", "Take vitamins"), false, Some(stamp(20261111, 10, 15))),
             item(tl("Họp nhóm dự án", "Project sync"), false, Some(stamp(20261111, 20, 0))), item(tl("Mua sữa và trứng", "Buy milk and eggs"), false, None),
             item(tl("Gọi cho khách hàng", "Call the client"), true, None)];
+        let mut promo_tasks = crate::task::Tasks::default();
+        promo_tasks.enabled = true;
+        let mk_task = |title: &str, repeat: crate::task::Repeat, day: u32, due: u64| crate::task::Task {
+            title: title.into(), repeat, day, due, slots: crate::task::SLOT_BOOT, snooze: 30,
+            done: Vec::new(), nag_at: None, told: 0, finished: false, due_fired: false,
+        };
+        promo_tasks.items = vec![
+            mk_task(tl("Đóng tiền điện tháng này", "Pay monthly electric bill"), crate::task::Repeat::Monthly, 11, stamp(20261111, 18, 0)),
+            mk_task(tl("Sao lưu mã nguồn dự án", "Back up project repo"), crate::task::Repeat::Weekly, 13, stamp(20261113, 9, 0)),
+            mk_task(tl("Gia hạn tên miền", "Renew domain name"), crate::task::Repeat::Quarterly, 15, stamp(20261115, 10, 0)),
+        ];
         let note = |app: &str, title: &str, body: &str, at: u64| Note { id: format!("promo.{app}"), app: app.into(), title: title.into(), body: body.into(), at, open: None };
         let notes = [note("Zalo", tl("Anh Minh", "Alex"), tl("Tối nay 8h họp nhóm nhé", "Team call at 8 tonight"), 202611110938),
             note("Outlook", tl("Lịch họp tuần", "Weekly planning"), tl("Phòng 3, 9:00 thứ Hai", "Room 3, Monday 9:00"), 202611110910),
@@ -4119,7 +4130,7 @@ mod tests {
             let (mut page, mut page_since, mut page_anim) = (Page::Music, 0.0f32, None::<(Page, f32)>);
             let (mut live, mut charging, mut lyrics) = (false, false, false);
             let (mut banner, mut banner_at) = (None::<Toast>, 0.0f32);
-            let clicks = [7.2, 8.5, 9.8, 11.1, 12.4, 13.7, 15.0];
+            let clicks = [7.2, 8.5, 9.8, 11.1, 12.4, 13.7, 15.0, 16.3];
             let start = Instant::now();
             for i in 0..frames {
                 let (now, before) = (i as f32 / fps, (i as f32 - 1.0) / fps);
@@ -4146,32 +4157,32 @@ mod tests {
                     page_since = now;
                     notch.set_panel(panel_size(page));
                 }
-                if at(16.8) {
+                if at(18.1) {
                     notch.on_leave();
                 }
-                for (s, t) in [(17.2, &wifi), (17.9, &bluetooth), (18.6, &airplane), (19.3, &plugged), (20.4, &copying(0.0)), (21.8, &built), (23.3, &claude), (24.7, &antigravity)] {
+                for (s, t) in [(18.5, &wifi), (19.2, &bluetooth), (19.9, &airplane), (20.6, &plugged), (21.7, &copying(0.0)), (23.1, &built), (24.6, &claude), (26.0, &antigravity)] {
                     if at(s) {
                         show = Some(t.clone());
                     }
                 }
-                if at(19.3) {
+                if at(20.6) {
                     charging = true;
                 }
-                if (20.4..21.8).contains(&now) && banner.as_ref().is_some_and(|b| b.icon == Some(ICON_COPY)) {
-                    let t = copying(((now - 20.4) / 1.3).min(1.0));
+                if (21.7..23.1).contains(&now) && banner.as_ref().is_some_and(|b| b.icon == Some(ICON_COPY)) {
+                    let t = copying(((now - 21.7) / 1.3).min(1.0));
                     notch.set_alert_width(renderer.status_banner_width(&t.title, &t.body, &t.rows, scale));
                     banner = Some(t);
                 }
-                if at(20.1) || at(23.0) || at(26.0) {
+                if at(21.4) || at(24.3) || at(27.3) {
                     notch.on_alert_end();
                     banner = None;
                 }
-                if at(26.3) {
+                if at(27.6) {
                     live = false;
                     notch.set_live(false);
                     robot.update(40, true);
                 }
-                if at(28.4) {
+                if at(29.7) {
                     robot = Robot::default();
                     live = true;
                     notch.set_live(true);
@@ -4189,13 +4200,13 @@ mod tests {
                         }
                     }
                 }
-                if at(30.2) {
+                if at(31.5) {
                     renderer.glass_style = GlassStyle::Raised;
                 }
-                if at(32.0) {
+                if at(33.3) {
                     renderer.glass_style = GlassStyle::Liquid;
                 }
-                if at(34.0) {
+                if at(35.3) {
                     notch.on_leave();
                 }
                 if let Some(t) = show {
@@ -4227,11 +4238,12 @@ mod tests {
                 let view = View { mode, size: notch.size(), time: "09:41", date, battery: Some(Battery { percent: 82, charging, saver: false }),
                     banner: if mode == Mode::Alert { banner.as_ref() } else { None }, music: live.then_some(&track), live: notch.live, robot: eyes, phase: now,
                     banner_age: now - banner_at, lyrics: lyrics && page == Page::Music,
-                    hovered: (mode == Mode::Expanded && (6.9..16.6).contains(&now)).then_some(Button::PageNext), page, leaving,
+                    hovered: (mode == Mode::Expanded && (6.9..17.9).contains(&now)).then_some(Button::PageNext), page, leaving,
                     list: ListView { counts: (4, 1), remind_before: 15, now: 202611110941, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
                     todos: &todos, notes: &notes, focus: if page == Page::Focus && mode == Mode::Expanded { &focus } else { &idle }, health: HealthView { h: &health, now: 1_000_000, minute_of_day: 9 * 60 + 41, settings: None },
                     weather: &wx, page_age: if mode == Mode::Expanded { now - page_since } else { 0.0 }, unit: weather::Unit::C, sun_view: false,
-                    cal: crate::calendar::CalView { year: 2026, month: 11, sel: 11, today: (2026, 11, 11), zone: Some(7.0), lunar_on: true }, task: Default::default(), bubble: None };
+                    cal: crate::calendar::CalView { year: 2026, month: 11, sel: 11, today: (2026, 11, 11), zone: Some(7.0), lunar_on: true },
+                    task: TaskView { tasks: Some(&promo_tasks), now: 202611110941, sel: None, pick: None }, bubble: None };
                 renderer.present(hwnd, 0, 0, w, h, scale, &view).unwrap();
                 pipe.write_all(&renderer.grabbed).unwrap();
             }
