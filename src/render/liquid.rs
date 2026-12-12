@@ -132,10 +132,10 @@ float shadowAlpha(float2 lp, float sh_top) {
     if (open_amt <= 0.001 || sh_top <= 0.001) {
         return 0.0;
     }
-    float sh_d = sdNotch(lp - float2(0.0, 2.0 * scale));
-    float max_sh = 13.0 * scale;
+    float sh_d = sdNotch(lp);
+    float max_sh = 8.0 * scale;
     float t = saturate(1.0 - max(sh_d, 0.0) / max_sh);
-    return t * t * 0.13 * open_amt * sh_top;
+    return t * t * t * 0.10 * open_amt * sh_top;
 }
 
 float4 glass_px(VSOut inp) {
