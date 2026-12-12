@@ -138,15 +138,14 @@ float shadowAlpha(float2 lp, float sh_top) {
     return t * t * 0.13 * open_amt * sh_top;
 }
 
-float edgeShadow(float2 lp, float sdf) {
-    if (sdf <= -0.5 || sdf > 3.0 * scale) {
+// Subtle soft shadow tucked underneath so the glass floats cleanly without a dark outline around the rim.
+float dropShadow(float2 lp) {
+    float d = sdNotch(lp - float2(0.0, 2.0 * scale));
+    if (d <= -0.5 || d > 3.5 * scale) {
         return 0.0;
     }
-    float e = 0.75 * scale;
-    float2 g = float2(sdNotch(lp + float2(e, 0.0)) - sdNotch(lp - float2(e, 0.0)), sdNotch(lp + float2(0.0, e)) - sdNotch(lp - float2(0.0, e)));
-    float side = smoothstep(0.3, 1.0, abs(g.x) / max(length(g), 1e-4));
-    float t = 1.0 - saturate(max(sdf, 0.0) / (2.0 * scale));
-    return t * t * 0.22 * side;
+    float t = 1.0 - saturate(max(d, 0.0) / (3.5 * scale));
+    return t * t * 0.09;
 }
 
 float4 glass_px(VSOut inp) {
@@ -157,12 +156,12 @@ float4 glass_px(VSOut inp) {
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
 
     if (mask <= 0.0001) {
-        return float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top));
+        return float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), dropShadow(lp) * sh_top));
     }
 
     if (plain > 0.5) {
         float3 frosted = lerp(frostAt(p), float3(0.0, 0.0, 0.0), saturate(tint_alpha));
-        return float4(frosted * mask, mask) + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top)) * (1.0 - mask);
+        return float4(frosted * mask, mask) + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), dropShadow(lp) * sh_top)) * (1.0 - mask);
     }
 
     float eps = max(0.75 * scale, 0.75);
@@ -178,35 +177,39 @@ float4 glass_px(VSOut inp) {
     float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
     float rim_f = 1.0 - height;
     float bend = pow(rim_f, 1.85) * top_mask;
-    float2 q = p - nrm * bend * 24.0 * scale;
+    float2 q = p - nrm * bend * 22.0 * scale;
 
     float2 prism = nrm * 1.5 * scale * smoothstep(-2.0 * scale, 0.0, sdf);
-    float sharp_mix = pow(rim_f, 0.8);
+    float sharp_mix = pow(rim_f, 1.5) * 0.45;
     float3 col = float3(
         lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
         lerp(frostAt(q).g, clearAt(q).g, sharp_mix),
         lerp(frostAt(q - prism).b, clearAt(q - prism).b, sharp_mix)
     );
 
-    col = saturateColor(col, 1.42);
+    col = saturateColor(col, 1.35);
+    // Soft luminous glass body lift so the shape floats cleanly instead of looking flat and muddy.
+    float glass_lift = 0.035 * (1.0 - saturate(tint_alpha));
+    col = lerp(col, float3(1.0, 1.0, 1.0), glass_lift);
     col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
 
-    float lit_bottom = smoothstep(0.25, 0.9, nrm.y);
-    float inner = smoothstep(-16.0 * scale, 0.0, sdf);
-    col *= 1.0 - 0.07 * inner * inner * (0.55 + 0.45 * lit_bottom);
-
-    float fresnel = smoothstep(-1.0 * scale, 0.0, sdf) * (1.0 - smoothstep(0.0, 0.6 * scale, sdf));
+    // Continuous soft glass rim + inner specular glow driven by backdrop luminance.
+    // Pill gets the full rim; notch fades the top edge out cleanly where it meets the screen top.
+    float fresnel = smoothstep(-2.0 * scale, -0.5 * scale, sdf) * (1.0 - smoothstep(-0.15 * scale, 0.5 * scale, sdf));
     float3 rim_src = frostAt(p + nrm * 3.0 * scale);
     float rim_lum = dot(rim_src, float3(0.2126, 0.7152, 0.0722));
-    float3 rim_col = lerp(float3(1.0, 1.0, 1.0), saturateColor(rim_src, 1.6), 0.35);
-    float rim_on = smoothstep(0.15, 0.6, abs(nrm.y)) * ((nrm.y < 0.0) ? top_mask : 1.0);
-    float halo = smoothstep(-3.5 * scale, 0.0, sdf);
-    col = lerp(col, rim_col, halo * halo * (1.0 - fresnel) * (0.12 + 0.1 * rim_lum) * rim_on);
-    col = lerp(col, rim_col, fresnel * (0.6 + 0.25 * rim_lum) * rim_on);
+    float3 rim_col = lerp(float3(1.0, 1.0, 1.0), saturateColor(rim_src, 1.65), 0.35);
+    float top_bias = smoothstep(0.2, -0.85, nrm.y);
+    float rim_base = lerp(0.22, lerp(0.78, 1.0, top_bias), smoothstep(0.15, 0.85, abs(nrm.y)));
+    float rim_top_fade = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 4.0 * scale, lp.y), bubbleSide(lp));
+    float rim_on = rim_base * ((nrm.y < 0.0) ? top_mask : rim_top_fade);
+    float halo = smoothstep(-5.5 * scale, -0.5 * scale, sdf);
+    col = lerp(col, rim_col, halo * halo * (1.0 - fresnel) * (0.03 + 0.02 * top_bias + 0.16 * rim_lum) * rim_on);
+    col = lerp(col, rim_col, fresnel * (0.14 + 0.04 * top_bias + 0.52 * rim_lum) * rim_on);
 
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999) {
-        return glass_pm + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top)) * (1.0 - mask);
+        return glass_pm + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), dropShadow(lp) * sh_top)) * (1.0 - mask);
     }
     return glass_pm;
 }
