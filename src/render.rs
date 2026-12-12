@@ -4033,7 +4033,7 @@ mod tests {
     }
 
     fn promo_layer(english: bool) {
-        use crate::notch::{Notch, Style};
+        use crate::notch::{GlassStyle, Notch, Style};
         use crate::robot::{Mood, Robot};
         use crate::todo::stamp;
         use crate::usage::{Bar, Snapshot};
@@ -4041,9 +4041,10 @@ mod tests {
         use weather::{Now, Place, Sky, State};
         crate::i18n::set_english(english);
         let tl = |vi: &'static str, en: &'static str| if english { en } else { vi };
-        let (w, h, scale, fps, frames) = (1680, 680, 2.0, 30.0, 942);
+        let (w, h, scale, fps, frames) = (1680, 680, 2.0, 30.0, 1110);
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/promo");
         std::fs::create_dir_all(&out).unwrap();
+        let backdrop = std::fs::read(out.join("backdrop.bgra")).ok().filter(|b| b.len() == (w * h * 4) as usize);
         let ffmpeg = std::env::var("PUW_FFMPEG").unwrap_or_else(|_| "ffmpeg".into());
         let mut enc = std::process::Command::new(ffmpeg)
             .args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", &format!("{w}x{h}"), "-r", "30", "-i", "-", "-c:v", "png"])
@@ -4169,6 +4170,33 @@ mod tests {
                     live = false;
                     notch.set_live(false);
                     robot.update(40, true);
+                }
+                if at(28.4) {
+                    robot = Robot::default();
+                    live = true;
+                    notch.set_live(true);
+                    page = Page::Music;
+                    page_since = now;
+                    notch.set_panel(panel_size(page));
+                    notch.on_enter();
+                    notch.on_dwell(true);
+                    renderer.glass = true;
+                    renderer.glass_style = GlassStyle::Flat;
+                    if let Some(bg) = backdrop.as_deref() {
+                        if let Ok(mut pass) = liquid::LiquidPass::new(&renderer.d3d) {
+                            let _ = pass.hold_backdrop(&renderer.d3d, w as u32, h as u32, bg);
+                            renderer.liquid = Some(pass);
+                        }
+                    }
+                }
+                if at(30.2) {
+                    renderer.glass_style = GlassStyle::Raised;
+                }
+                if at(32.0) {
+                    renderer.glass_style = GlassStyle::Liquid;
+                }
+                if at(34.0) {
+                    notch.on_leave();
                 }
                 if let Some(t) = show {
                     let opening = notch.mode != Mode::Alert;

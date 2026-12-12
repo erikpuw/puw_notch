@@ -26,7 +26,7 @@ from scipy.signal import butter, lfilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H, FPS = 1080, 1920, 30
-INTRO, SECONDS = 1.6, 31.4  # the notch layer's clock starts after the intro
+INTRO, SECONDS = 1.6, 37.0  # the notch layer's clock starts after the intro
 LAYER_W, LAYER_H = 1680, 680
 CANVAS_H = 1400  # the virtual desktop behind the notch, at the layer's 2x
 SCREEN = (40, 250, 1040, 1090)
@@ -45,9 +45,10 @@ def version():
 
 # Times below are on the notch's clock; they match the events in src/render.rs promo_layer.
 CLICKS = [7.2, 8.5, 9.8, 11.1, 12.4, 13.7, 15.0]
-CARD_AT = 28.4
-PUNCHES = [0.0, 1.6, 4.3, 4.9, *CLICKS, 16.8, 17.2, 17.9, 18.6, 19.3, 20.4, 21.8, 23.3, 24.7, 26.3]
-FLASHES = [0.0, 4.3, 17.2, 20.4, 23.3, 26.3]
+GLASS_CUTS = [28.4, 30.2, 32.0]
+CARD_AT = 34.0
+PUNCHES = [0.0, 1.6, 4.3, 4.9, *CLICKS, 16.8, 17.2, 17.9, 18.6, 19.3, 20.4, 21.8, 23.3, 24.7, 26.3, *GLASS_CUTS]
+FLASHES = [0.0, 4.3, 17.2, 20.4, 23.3, 26.3, *GLASS_CUTS]
 POINTER = [(3.4, 1500, 1100), (4.0, 840, 40), (6.5, 846, 44), (7.0, 1290, 194), (16.4, 1290, 194), (16.9, 1460, 900)]
 POINTER_SHOW = (3.4, 17.0)
 
@@ -67,6 +68,9 @@ CAPTIONS = {
         (20.4, 22.9, "Copy, di chuyển, xóa, build", "Tiến độ ngay trên notch, có cả +N"),
         (23.3, 25.9, "AI xin duyệt?", "Bấm Đồng ý ngay trên notch"),
         (26.3, 28.2, "Rời máy? Robot trông giúp", "Quay lại là nó cười chào"),
+        (28.4, 30.1, "Kính phẳng", "Mờ tối giản, gọn sạch không viền"),
+        (30.2, 31.9, "Kính nổi", "Ánh sáng mép và viền mảnh 1px"),
+        (32.0, 33.8, "Liquid Glass", "Khúc xạ thật theo nền, chỉ ~1% GPU"),
     ],
     "en": [
         (0.1, 1.5, "Windows is missing something…", ""),
@@ -83,6 +87,9 @@ CAPTIONS = {
         (20.4, 22.9, "Copy, move, delete, build", "Progress in the notch, with +N"),
         (23.3, 25.9, "AI needs approval?", "Allow it from the notch"),
         (26.3, 28.2, "Away? A robot keeps watch", "It grins when you come back"),
+        (28.4, 30.1, "Flat glass", "Clean minimal frost, no extra rim"),
+        (30.2, 31.9, "Raised glass", "Top sheen and a crisp 1px rim"),
+        (32.0, 33.8, "Liquid Glass", "Live backdrop refraction, ~1% GPU"),
     ],
 }
 # (video seconds, line): each line starts at its time or just after the previous one ends.
@@ -102,7 +109,10 @@ VO = {
         (22.1, "Copy file hay build code, có tiến độ luôn."),
         (25.0, "AI xin quyền? Duyệt ngay trên notch."),
         (28.0, "Đi đâu thì có robot trông nhà."),
-        (30.2, "PUW Notch, miễn phí trên GitHub!"),
+        (30.1, "Kính phẳng gọn sạch,"),
+        (31.9, "kính nổi sắc nét,"),
+        (33.7, "và Liquid Glass khúc xạ thật!"),
+        (35.8, "PUW Notch, miễn phí trên GitHub!"),
     ],
     "en": [
         (0.15, "Windows is missing something. Meet PUW Notch!"),
@@ -119,7 +129,10 @@ VO = {
         (22.1, "Copying or building? Live progress."),
         (25.0, "AI needs permission? Approve it here."),
         (28.0, "Step away, the robot keeps watch."),
-        (30.2, "PUW Notch. Free on GitHub!"),
+        (30.1, "Flat glass,"),
+        (31.9, "raised glass,"),
+        (33.7, "and real refracting Liquid Glass!"),
+        (35.8, "PUW Notch. Free on GitHub!"),
     ],
 }
 CARD = {
@@ -494,11 +507,15 @@ def soundtrack(path, lang, ffmpeg):
         put(sfx, impact(0.3), v(s), 0.3)
     for i, note in enumerate((84, 88, 91, 96)):                   # the robot shows up
         put(sfx, sweep(hz(note), hz(note) * 1.02, 0.09, 0.003, 0.05), v(26.3) + i * 0.07, 0.25)
+    for i, s in enumerate(GLASS_CUTS):                            # 3 glass styles showcase
+        put(sfx, whoosh(0.28), v(s), 0.32, pan=(i - 1) * 0.2)
+        put(sfx, bell(hz(79 + i * 5), 1.1, 0.35), v(s) + 0.03, 0.24)
+        put(sfx, impact(0.32), v(s), 0.30)
     put(sfx, impact(1.2), card, 0.8)                              # closing card
     for i, note in enumerate((69, 72, 76, 79, 84)):
         put(sfx, bell(hz(note), 2.4, 0.9), card + 0.05 + i * 0.05, 0.14, pan=(i - 2) * 0.15)
 
-    vo = voice_over(lang, ffmpeg, total)
+    vo = voice_over(lang, ffmpeg, total) if tts_ready() else np.zeros(int(total * RATE), np.float32)
     talk = lowpass(np.abs(vo), 6, order=1)
     duck = lowpass(np.clip(talk / (talk.max() + 1e-6) * 8, 0, 1), 3, order=1)
     mix = music * (1 - 0.6 * duck)[:, None] + sfx * (1 - 0.3 * duck)[:, None] + vo[:, None] * 1.5
@@ -538,12 +555,32 @@ def intro_frame(back, base, tag, t, k0):
     return frame
 
 
+def write_backdrop(wallpaper):
+    """Writes target/promo/backdrop.bgra (LAYER_W x LAYER_H) so promo_frames refracts the exact same wallpaper."""
+    wp = desktop(wallpaper)[:LAYER_H, :LAYER_W]
+    bgra = np.empty((LAYER_H, LAYER_W, 4), np.uint8)
+    bgra[..., 0] = wp[..., 2]
+    bgra[..., 1] = wp[..., 1]
+    bgra[..., 2] = wp[..., 0]
+    bgra[..., 3] = 255
+    out_dir = os.path.join(ROOT, "target", "promo")
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "backdrop.bgra")
+    with open(path, "wb") as f:
+        f.write(bgra.tobytes())
+    print(path)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--backdrop":
+        wallpaper = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Themes", "TranscodedWallpaper")
+        write_backdrop(wallpaper)
+        return
     lang = sys.argv[1]
     ffmpeg = sys.argv[2] if len(sys.argv) > 2 else "ffmpeg"
     wallpaper = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.environ["APPDATA"], "Microsoft", "Windows", "Themes", "TranscodedWallpaper")
     if not tts_ready():
-        sys.exit(f"The TTS service at {TTS} is not running: start it, then run this again.")
+        print(f"Note: TTS at {TTS} is offline — composing with soundtrack + SFX only.")
     ver = version()
     src = os.path.join(ROOT, "target", "promo", f"notch-{lang}.mov")
     dst = os.path.join(ROOT, "target", "promo", f"puw-notch-promo-{lang}.mp4")
