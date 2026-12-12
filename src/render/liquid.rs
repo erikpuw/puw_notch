@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_BLEND_DESC, D3D11_BOX, D3D11_BUFFER_DESC,
     D3D11_COLOR_WRITE_ENABLE_ALL, D3D11_COMPARISON_NEVER, D3D11_CPU_ACCESS_READ, D3D11_CPU_ACCESS_WRITE,
     D3D11_CULL_NONE, D3D11_FILL_SOLID, D3D11_FILTER_MIN_MAG_MIP_LINEAR, D3D11_MAPPED_SUBRESOURCE,
-    D3D11_MAP_READ, D3D11_MAP_WRITE_DISCARD, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
+    D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_MAP_WRITE_DISCARD, D3D11_RASTERIZER_DESC, D3D11_RENDER_TARGET_BLEND_DESC,
     D3D11_SAMPLER_DESC, D3D11_TEXTURE2D_DESC, D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_USAGE_DEFAULT,
     D3D11_USAGE_DYNAMIC, D3D11_USAGE_STAGING, D3D11_VIEWPORT,
 };
@@ -41,6 +41,7 @@ cbuffer Params : register(b0) {
     float2 blur_dir;
     float reveal;
     float4 bubble;
+    float plain;
 };
 
 struct VSOut {
@@ -159,6 +160,11 @@ float4 glass_px(VSOut inp) {
         return float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top));
     }
 
+    if (plain > 0.5) {
+        float3 frosted = lerp(frostAt(p), float3(0.0, 0.0, 0.0), saturate(tint_alpha));
+        return float4(frosted * mask, mask) + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), edgeShadow(lp, sdf) * sh_top)) * (1.0 - mask);
+    }
+
     float eps = max(0.75 * scale, 0.75);
     float2 grad = float2(
         sdNotch(lp + float2(eps, 0.0)) - sdNotch(lp - float2(eps, 0.0)),
@@ -226,14 +232,115 @@ struct ShaderParams {
     blur_dir: [f32; 2],
     reveal: f32,
     bubble: [f32; 4],
+    plain: f32,
+    _pad: [f32; 3],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
 const UNDER_NOTCH_REFRESH: Duration = Duration::from_millis(500);
+const WCA_EXCLUDED_FROM_DDA: u32 = 24;
 const LUMA_PATCH: u32 = 16;
 const LUMA_GRID: u32 = 4;
+const LUMA_NOTICED: f32 = 0.01;
 
-type Luma = (u64, (i32, i32, i32, i32), f32);
+type LumaKey = (u64, (i32, i32, i32, i32));
+
+/// The patch layout copied into the staging texture: patch width and height, columns and rows.
+type LumaLayout = (usize, usize, usize, usize);
+
+/// Measures the backdrop's mean luma under one area. The patches are copied into a staging texture and read back a
+/// frame or more later, so the render thread never stalls waiting for the GPU (a live wallpaper keeps it busy).
+#[derive(Default)]
+struct LumaProbe {
+    staging: Option<ID3D11Texture2D>,
+    asked: Option<(LumaKey, LumaLayout)>,
+    known: Option<(LumaKey, f32)>,
+}
+
+impl LumaProbe {
+    fn value(&self) -> Option<f32> {
+        self.known.map(|(_, l)| l)
+    }
+
+    fn forget(&mut self) {
+        self.asked = None;
+        self.known = None;
+    }
+
+    /// Queues the copy for `key`; false when that reading is already known or queued, or the area is empty.
+    fn ask(&mut self, d3d: &ID3D11Device, ctx: &ID3D11DeviceContext, bg: &ID3D11Texture2D, (bw, bh): (u32, u32), key: LumaKey, (x0, y0, x1, y1): (f32, f32, f32, f32)) -> Result<bool> {
+        if self.asked.is_some() || self.known.is_some_and(|(k, _)| k == key) {
+            return Ok(false);
+        }
+        let left = x0.max(0.0) as u32;
+        let top = y0.max(0.0) as u32;
+        let right = (x1.max(0.0) as u32).min(bw);
+        let bottom = (y1.max(0.0) as u32).min(bh);
+        if right <= left || bottom <= top {
+            return Ok(false);
+        }
+        if self.staging.is_none() {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: LUMA_PATCH * LUMA_GRID,
+                Height: LUMA_PATCH * LUMA_GRID,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_STAGING,
+                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
+                ..Default::default()
+            };
+            let mut tex = None;
+            unsafe { d3d.CreateTexture2D(&desc, None, Some(&mut tex))? };
+            self.staging = tex;
+        }
+        let Some(staging) = self.staging.as_ref() else {
+            return Ok(false);
+        };
+        let (cw, ch) = ((right - left) / LUMA_GRID, (bottom - top) / LUMA_GRID);
+        let (pw, ph) = (cw.clamp(1, LUMA_PATCH), ch.clamp(1, LUMA_PATCH));
+        let (cols, rows) = (if cw == 0 { 1 } else { LUMA_GRID }, if ch == 0 { 1 } else { LUMA_GRID });
+        for gy in 0..rows {
+            for gx in 0..cols {
+                let sx = (left + gx * cw + cw.saturating_sub(pw) / 2).min(right - pw.min(right - left));
+                let sy = (top + gy * ch + ch.saturating_sub(ph) / 2).min(bottom - ph.min(bottom - top));
+                let patch = D3D11_BOX { left: sx, top: sy, front: 0, right: sx + pw.min(right - left), bottom: sy + ph.min(bottom - top), back: 1 };
+                unsafe { ctx.CopySubresourceRegion(staging, 0, gx * LUMA_PATCH, gy * LUMA_PATCH, 0, bg, 0, Some(&patch)) };
+            }
+        }
+        let layout = (pw.min(right - left) as usize, ph.min(bottom - top) as usize, cols as usize, rows as usize);
+        self.asked = Some((key, layout));
+        Ok(true)
+    }
+
+    /// Reads a queued copy back; without `wait` it gives up while the GPU is still busy. True when the reading moved.
+    fn collect(&mut self, ctx: &ID3D11DeviceContext, wait: bool) -> bool {
+        let (Some((key, (pw, ph, cols, rows))), Some(staging)) = (self.asked, self.staging.as_ref()) else {
+            return false;
+        };
+        let flags = if wait { 0 } else { D3D11_MAP_FLAG_DO_NOT_WAIT.0 as u32 };
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        if unsafe { ctx.Map(staging, 0, D3D11_MAP_READ, flags, Some(&mut mapped)) }.is_err() {
+            return false;
+        }
+        let pitch = mapped.RowPitch as usize;
+        let data = unsafe { std::slice::from_raw_parts(mapped.pData as *const u8, pitch * (LUMA_PATCH * LUMA_GRID) as usize) };
+        let mut sum = 0.0;
+        for gy in 0..rows {
+            for gx in 0..cols {
+                let start = gy * LUMA_PATCH as usize * pitch + gx * LUMA_PATCH as usize * 4;
+                sum += mean_luma(&data[start..], pw, ph, pitch);
+            }
+        }
+        unsafe { ctx.Unmap(staging, 0) };
+        let luma = sum / (rows * cols) as f32;
+        let moved = self.value().is_none_or(|old| (old - luma).abs() > LUMA_NOTICED);
+        self.asked = None;
+        self.known = Some((key, luma));
+        moved
+    }
+}
 
 fn area_key((x0, y0, x1, y1): (f32, f32, f32, f32)) -> (i32, i32, i32, i32) {
     ((x0 / 8.0) as i32, (y0 / 8.0) as i32, (x1 / 8.0) as i32, (y1 / 8.0) as i32)
@@ -288,6 +395,8 @@ pub(super) struct LiquidParams {
     pub is_pill: bool,
     pub open: f32,
     pub bubble: [f32; 4],
+    /// Frosted and Raised glass: the blurred backdrop under the dark veil, without the Liquid lens and rim.
+    pub plain: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -331,9 +440,8 @@ pub(super) struct LiquidPass {
     excluded_since: Option<Instant>,
     last_copy: Instant,
     retry_after: Option<Instant>,
-    luma_tex: Option<ID3D11Texture2D>,
-    bubble_luma: Option<Luma>,
-    body_luma: Option<Luma>,
+    bubble_luma: LumaProbe,
+    body_luma: LumaProbe,
     frame_no: u64,
 }
 
@@ -488,9 +596,8 @@ impl LiquidPass {
                 excluded_since: None,
                 last_copy: Instant::now(),
                 retry_after: None,
-                luma_tex: None,
-                bubble_luma: None,
-                body_luma: None,
+                bubble_luma: LumaProbe::default(),
+                body_luma: LumaProbe::default(),
                 frame_no: 0,
             })
         }
@@ -620,11 +727,20 @@ impl LiquidPass {
         eased_progress(self.reveal_start, GLASS_REVEAL) < 1.0
     }
 
+    /// Keeps the notch out of Desktop Duplication only, so screenshots, recordings over Windows.Graphics.Capture
+    /// and Remote Desktop still see it; when Windows refuses that, it hides the window from every capture instead.
     fn set_affinity(&mut self, hwnd: HWND, excluded: bool) {
+        let mut flag: i32 = excluded.into();
+        let dda_only = crate::system::set_composition_attribute(hwnd, WCA_EXCLUDED_FROM_DDA, &mut flag);
+        let hidden_everywhere = excluded && !dda_only;
         unsafe {
-            let _ = SetWindowDisplayAffinity(hwnd, if excluded { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
+            let _ = SetWindowDisplayAffinity(hwnd, if hidden_everywhere { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE });
         }
-        crate::system::log(if excluded { "liquid: notch hidden from capture" } else { "liquid: notch shown to capture again" });
+        crate::system::log(match (excluded, dda_only) {
+            (true, true) => "liquid: notch hidden from desktop duplication only",
+            (true, false) => "liquid: notch hidden from every capture (duplication-only exclusion refused)",
+            (false, _) => "liquid: notch shown to capture again",
+        });
         self.excluded_since = excluded.then(Instant::now);
     }
 
@@ -737,79 +853,32 @@ impl LiquidPass {
     }
 
     pub(super) fn bubble_luma(&self) -> Option<f32> {
-        self.bubble_luma.map(|(.., l)| l)
+        self.bubble_luma.value()
     }
 
     pub(super) fn body_luma(&self) -> Option<f32> {
-        self.body_luma.map(|(.., l)| l)
+        self.body_luma.value()
     }
 
-    fn luma_at(&mut self, d3d: &ID3D11Device, kept: Option<Luma>, area: (f32, f32, f32, f32)) -> Option<Luma> {
+    /// Reads the luma of the frames asked for earlier without waiting on the GPU; true when a reading moved enough to redraw.
+    pub(super) fn collect_luma(&mut self, d3d: &ID3D11Device) -> bool {
+        let Ok(ctx) = (unsafe { d3d.GetImmediateContext() }) else {
+            return false;
+        };
+        let body = self.body_luma.collect(&ctx, false);
+        let bubble = self.bubble_luma.collect(&ctx, false);
+        body || bubble
+    }
+
+    fn probe_luma(&mut self, d3d: &ID3D11Device, bubble: bool, area: (f32, f32, f32, f32)) {
         let key = (self.frame_no, area_key(area));
-        if let Some(k) = kept.filter(|k| (k.0, k.1) == key) {
-            return Some(k);
-        }
-        self.measure_luma(d3d, area).ok().flatten().map(|l| (key.0, key.1, l))
-    }
-
-    fn measure_luma(&mut self, d3d: &ID3D11Device, (x0, y0, x1, y1): (f32, f32, f32, f32)) -> Result<Option<f32>> {
-        let Some(bg) = self.bg_tex.clone() else {
-            return Ok(None);
+        let (Some(bg), Ok(ctx)) = (self.bg_tex.clone(), unsafe { d3d.GetImmediateContext() }) else {
+            return;
         };
-        let (bw, bh) = self.bg_size;
-        let left = x0.max(0.0) as u32;
-        let top = y0.max(0.0) as u32;
-        let right = (x1.max(0.0) as u32).min(bw);
-        let bottom = (y1.max(0.0) as u32).min(bh);
-        if right <= left || bottom <= top {
-            return Ok(None);
-        }
-        if self.luma_tex.is_none() {
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: LUMA_PATCH * LUMA_GRID,
-                Height: LUMA_PATCH * LUMA_GRID,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                Usage: D3D11_USAGE_STAGING,
-                CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                ..Default::default()
-            };
-            let mut tex = None;
-            unsafe { d3d.CreateTexture2D(&desc, None, Some(&mut tex))? };
-            self.luma_tex = tex;
-        }
-        let Some(staging) = self.luma_tex.as_ref() else {
-            return Ok(None);
-        };
-        let (cw, ch) = ((right - left) / LUMA_GRID, (bottom - top) / LUMA_GRID);
-        let (pw, ph) = (cw.clamp(1, LUMA_PATCH), ch.clamp(1, LUMA_PATCH));
-        let (cols, rows) = (if cw == 0 { 1 } else { LUMA_GRID }, if ch == 0 { 1 } else { LUMA_GRID });
-        unsafe {
-            let ctx = d3d.GetImmediateContext()?;
-            for gy in 0..rows {
-                for gx in 0..cols {
-                    let sx = (left + gx * cw + cw.saturating_sub(pw) / 2).min(right - pw.min(right - left));
-                    let sy = (top + gy * ch + ch.saturating_sub(ph) / 2).min(bottom - ph.min(bottom - top));
-                    let patch = D3D11_BOX { left: sx, top: sy, front: 0, right: sx + pw.min(right - left), bottom: sy + ph.min(bottom - top), back: 1 };
-                    ctx.CopySubresourceRegion(staging, 0, gx * LUMA_PATCH, gy * LUMA_PATCH, 0, &bg, 0, Some(&patch));
-                }
-            }
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            ctx.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-            let pitch = mapped.RowPitch as usize;
-            let data = std::slice::from_raw_parts(mapped.pData as *const u8, pitch * (LUMA_PATCH * LUMA_GRID) as usize);
-            let (pw, ph) = (pw.min(right - left) as usize, ph.min(bottom - top) as usize);
-            let mut sum = 0.0;
-            for gy in 0..rows as usize {
-                for gx in 0..cols as usize {
-                    let start = gy * LUMA_PATCH as usize * pitch + gx * LUMA_PATCH as usize * 4;
-                    sum += mean_luma(&data[start..], pw, ph, pitch);
-                }
-            }
-            ctx.Unmap(staging, 0);
-            Ok(Some(sum / (rows * cols) as f32))
+        let probe = if bubble { &mut self.bubble_luma } else { &mut self.body_luma };
+        probe.collect(&ctx, false);
+        if probe.ask(d3d, &ctx, &bg, self.bg_size, key, area).unwrap_or(false) && probe.value().is_none() {
+            probe.collect(&ctx, true);
         }
     }
 
@@ -836,17 +905,17 @@ impl LiquidPass {
         let Some(bg_srv) = self.bg_srv.clone() else {
             return Ok(None);
         };
-        self.bubble_luma = if self.has_frame && p.bubble[2] > 0.05 {
+        if self.has_frame && p.bubble[2] > 0.05 {
             let (bx, by, r) = (p.bubble[0] + p.notch_l, p.bubble[1] + p.notch_gy, p.bubble[2]);
-            self.luma_at(d3d, self.bubble_luma, (bx - r, by - r, bx + r, by + r))
+            self.probe_luma(d3d, true, (bx - r, by - r, bx + r, by + r));
         } else {
-            None
-        };
-        self.body_luma = if self.has_frame {
-            self.luma_at(d3d, self.body_luma, (p.notch_l, p.notch_gy, p.notch_l + p.notch_w, p.notch_gy + p.notch_h))
+            self.bubble_luma.forget();
+        }
+        if self.has_frame {
+            self.probe_luma(d3d, false, (p.notch_l, p.notch_gy, p.notch_l + p.notch_w, p.notch_gy + p.notch_h));
         } else {
-            None
-        };
+            self.body_luma.forget();
+        }
         let reveal = if self.has_frame { eased_progress(self.reveal_start, GLASS_REVEAL) } else { 0.0 };
         unsafe {
             let ctx: ID3D11DeviceContext = d3d.GetImmediateContext()?;
@@ -869,6 +938,8 @@ impl LiquidPass {
                 blur_dir: [0.0, 0.0],
                 reveal,
                 bubble: p.bubble,
+                plain: if p.plain { 1.0 } else { 0.0 },
+                _pad: [0.0; 3],
             };
 
             ctx.RSSetState(&self.raster);

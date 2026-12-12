@@ -353,14 +353,17 @@ fn dots_zone(cx: f32, scale: f32, ph: f32) -> D2D_RECT_F {
 
 const CLOSED_MARGIN_BELOW: f32 = 2.0;
 
-fn window_over(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32), keep_width: bool) -> (i32, (i32, i32, i32, i32)) {
-    let height = region.3.min(canvas.3).max(1);
-    if keep_width {
-        return (0, (canvas.0, canvas.1, canvas.2.max(1), height));
-    }
-    let shift = region.0.clamp(0, (canvas.2 - 1).max(0));
-    let width = (region.2.min(canvas.2) - shift).max(1);
-    (shift, (canvas.0 + shift, canvas.1, width, height))
+/// The window keeps the canvas's left edge and width and only follows the region's bottom, so the picture never has
+/// to be shifted against the window (a shift and a move land on different compositor frames when the GPU is busy).
+fn window_over(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    (canvas.0, canvas.1, canvas.2.max(1), region.3.min(canvas.3).max(1))
+}
+
+/// The region in screen coordinates, kept inside the canvas.
+fn region_on_screen(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let left = region.0.clamp(0, (canvas.2 - 1).max(0));
+    let width = (region.2.min(canvas.2) - left).max(1);
+    (canvas.0 + left, canvas.1, width, region.3.min(canvas.3).max(1))
 }
 
 fn dots_reached(notch_h: f32, h: f32) -> f32 {
@@ -1066,7 +1069,6 @@ pub struct Renderer {
     body_white: bool,
     ink_at: Instant,
     ink_now: std::cell::Cell<f32>,
-    shift: i32,
     moving: bool,
     pub usage: crate::usage::Snapshot,
     pub usage_tab: usize,
@@ -1142,9 +1144,9 @@ fn rounded(r: D2D_RECT_F, radius: f32) -> D2D1_ROUNDED_RECT {
 enum CompTarget {
     Glass(glass::GlassSurface),
     Classic {
-        dcomp: IDCompositionDevice,
+        _dcomp: IDCompositionDevice,
         _target: IDCompositionTarget,
-        visual: IDCompositionVisual,
+        _visual: IDCompositionVisual,
     },
 }
 
@@ -1152,21 +1154,12 @@ struct Surface {
     hwnd: HWND,
     swap: IDXGISwapChain1,
     comp: CompTarget,
+    built_for_glass: bool,
 }
 
 impl Surface {
     fn has_glass(&self) -> bool {
         matches!(self.comp, CompTarget::Glass(_))
-    }
-
-    fn set_shift(&self, shift: i32) {
-        match &self.comp {
-            CompTarget::Glass(g) => { let _ = g.set_shift(shift); }
-            CompTarget::Classic { dcomp, visual, .. } => unsafe {
-                let _ = visual.SetOffsetX2(-(shift as f32));
-                let _ = dcomp.Commit();
-            },
-        }
     }
 
     fn resize(&self, w: i32, h: i32) {
@@ -1189,6 +1182,8 @@ impl Surface {
 
 const PIXELS: D2D1_PIXEL_FORMAT = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED };
 
+const NOTCH_GPU_PRIORITY: i32 = 7;
+
 fn gpu_device(factory: &ID2D1Factory) -> Result<(ID3D11Device, ID2D1DeviceContext, ID2D1RenderTarget)> {
     unsafe {
         let make = |driver: D3D_DRIVER_TYPE| -> Result<ID3D11Device> {
@@ -1203,6 +1198,8 @@ fn gpu_device(factory: &ID2D1Factory) -> Result<(ID3D11Device, ID2D1DeviceContex
             crate::system::log(&format!("GPU: {}", name.trim_end_matches('\0')));
         }
         dxgi.SetMaximumFrameLatency(1)?;
+        let raised = dxgi.SetGPUThreadPriority(NOTCH_GPU_PRIORITY).is_ok();
+        crate::system::log(&format!("GPU priority {}: {}", NOTCH_GPU_PRIORITY, if raised { "set" } else { "refused" }));
         let ctx = factory.cast::<ID2D1Factory1>()?.CreateDevice(&dxgi)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
         ctx.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         let rt = ctx.cast()?;
@@ -1221,7 +1218,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), shift: 0, moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -1243,7 +1240,7 @@ impl Renderer {
     }
 
     fn ensure_surface(&mut self, hwnd: HWND, w: i32, h: i32) -> Result<()> {
-        let same_window = self.surface.as_ref().is_some_and(|s| s.hwnd == hwnd);
+        let same_window = self.surface.as_ref().is_some_and(|s| s.hwnd == hwnd && s.built_for_glass == self.glass);
         if same_window && (w, h) == (self.w, self.h) {
             return Ok(());
         }
@@ -1271,21 +1268,20 @@ impl Renderer {
                     ..Default::default()
                 };
                 let swap = factory.CreateSwapChainForComposition(&self.d3d, &desc, None)?;
-                let comp = match glass::GlassSurface::new(hwnd, &swap, w, h, self.shift) {
-                    Ok(g) => CompTarget::Glass(g),
-                    Err(e) => {
-                        crate::system::log(&format!("glass init failed: {e}"));
+                let glass = if self.glass { glass::GlassSurface::new(hwnd, &swap, w, h).map_err(|e| crate::system::log(&format!("glass init failed: {e}"))).ok() } else { None };
+                let comp = match glass {
+                    Some(g) => CompTarget::Glass(g),
+                    None => {
                         let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
                         let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
                         let visual = dcomp.CreateVisual()?;
                         visual.SetContent(&swap)?;
-                        visual.SetOffsetX2(-(self.shift as f32))?;
                         target.SetRoot(&visual)?;
                         dcomp.Commit()?;
-                        CompTarget::Classic { dcomp, _target: target, visual }
+                        CompTarget::Classic { _dcomp: dcomp, _target: target, _visual: visual }
                     }
                 };
-                self.surface = Some(Surface { hwnd, swap, comp });
+                self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass });
             }
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
@@ -1304,7 +1300,7 @@ impl Renderer {
     }
 
     pub fn poll_liquid_backdrop(&mut self) -> bool {
-        if !self.glass || self.glass_style != notch::GlassStyle::Liquid {
+        if !self.glass {
             return false;
         }
         let (x, y, w, h) = self.last_canvas;
@@ -1315,16 +1311,16 @@ impl Renderer {
             return false;
         };
         let updated = pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h) == liquid::CaptureStatus::Updated;
-        updated || pass.transitioning()
+        let read = pass.collect_luma(&self.d3d);
+        updated || read || pass.transitioning()
     }
 
     pub fn set_moving(&mut self, moving: bool) {
         self.moving = moving;
     }
 
-    /// The window covers only the region, so a window capture hugs the notch on every side
-    /// instead of the full transparent canvas. The swap chain keeps the full canvas size and the
-    /// visual is shifted left by the window's offset so the picture stays put on screen.
+    /// The window keeps the canvas width and follows the region's bottom; a window region clips it
+    /// to the notch, so clicks beside it fall through and the picture never moves against the window.
     fn place(&mut self, hwnd: HWND, at: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) {
         unsafe {
             let target = if self.moving {
@@ -1336,21 +1332,12 @@ impl Renderer {
             } else {
                 region
             };
-            let liquid = self.glass && self.glass_style == notch::GlassStyle::Liquid;
-            let (shift, window) = window_over(at, target, liquid);
+            let window = window_over(at, target);
             self.region = target;
-            self.notch_area = window_over(at, target, false).1;
-            let clip = liquid.then_some(target);
-            if clip != self.clip {
-                self.clip = clip;
-                let rgn = clip.map(|c| CreateRectRgn(c.0, c.1, c.2, c.3));
-                SetWindowRgn(hwnd, rgn, true);
-            }
-            if shift != self.shift {
-                self.shift = shift;
-                if let Some(s) = &self.surface {
-                    s.set_shift(shift);
-                }
+            self.notch_area = region_on_screen(at, target);
+            if Some(target) != self.clip {
+                self.clip = Some(target);
+                SetWindowRgn(hwnd, Some(CreateRectRgn(target.0, target.1, target.2, target.3)), true);
             }
             if window != self.placed {
                 self.placed = window;
@@ -1361,11 +1348,6 @@ impl Renderer {
 
     pub fn bubble_hit(&self, x: f32, y: f32) -> bool {
         self.bubble_at.is_some_and(|(bx, by, rx, ry)| ((x - bx) / rx).powi(2) + ((y - by) / ry).powi(2) <= 1.0)
-    }
-
-    pub fn canvas_point(&self, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LPARAM {
-        let x = (lp.0 & 0xffff) as i16 as i32 + self.shift;
-        windows::Win32::Foundation::LPARAM((lp.0 & !0xffff) | (x as u16 as isize))
     }
 
     #[cfg(test)]
@@ -2053,14 +2035,14 @@ impl Renderer {
         let bubble_c = v.bubble.and_then(|b| bubble::bubble_shape(self.style == notch::Style::Pill, r, nh, s, &b));
         self.bubble_at = bubble_c;
 
-        if !(self.glass && self.glass_style == notch::GlassStyle::Liquid) {
+        if !self.glass {
             if let Some(pass) = self.liquid.as_mut() {
                 pass.restore_affinity(hwnd);
             }
         }
 
         let mut liquid_reveal = None;
-        if glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999 {
+        if glass_active && bg_alpha < 0.999 {
             if self.liquid.is_none() && !self.liquid_failed {
                 match liquid::LiquidPass::new(&self.d3d) {
                     Ok(pass) => self.liquid = Some(pass),
@@ -2092,6 +2074,7 @@ impl Renderer {
                     is_pill,
                     open,
                     bubble: bubble_c.map_or([0.0; 4], |(bx, by, rx, ry)| [bx - l, by, rx, ry]),
+                    plain: self.glass_style != notch::GlassStyle::Liquid,
                 };
                 match pass.render(&self.d3d, &surface.swap, lp) {
                     Ok(reveal) => liquid_reveal = reveal,
@@ -2109,7 +2092,7 @@ impl Renderer {
         self.body_ink = glass::ink_step(self.body_ink, self.body_white, ink_dt);
         self.bubble_ink = if v.bubble.is_none() { glass::ink_step(self.bubble_ink, self.bubble_white, 1.0) } else { glass::ink_step(self.bubble_ink, self.bubble_white, ink_dt) };
         let ink_settled = self.body_ink == if self.body_white { 1.0 } else { 0.0 } && self.bubble_ink == if self.bubble_white { 1.0 } else { 0.0 };
-        let liquid_wanted = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
+        let liquid_wanted = glass_active && bg_alpha < 0.999;
         if liquid_wanted && liquid_rendered != self.liquid_drawn {
             crate::system::log(if liquid_rendered { "liquid: glass drawn by the liquid pass" } else { "liquid: fell back to the plain glass (no backdrop)" });
         }
@@ -2242,10 +2225,12 @@ impl Renderer {
                 }
                 rt.SetTransform(&base);
             }
-            if !liquid_rendered && bg_alpha < 0.999 {
-                self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-                rt.FillGeometry(&shape, &self.brush(color(0.0, 0.0, 0.0, bg_alpha))?, None);
-                self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+            if bg_alpha < 0.999 && (!liquid_rendered || self.glass_style != notch::GlassStyle::Liquid) {
+                if !liquid_rendered {
+                    self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                    rt.FillGeometry(&shape, &self.brush(color(0.0, 0.0, 0.0, bg_alpha))?, None);
+                    self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+                }
                 match self.glass_style {
                     notch::GlassStyle::Flat => {}
                     notch::GlassStyle::Raised => {
@@ -2349,6 +2334,7 @@ impl Renderer {
             } else if !liquid_rendered {
                 rt.FillGeometry(&shape, &self.brush(grey(0.0, 1.0))?, None);
             }
+
             let gate = match v.leaving {
                 Some((_, t, _)) if v.page == Page::Music => page_fades(t).1,
                 Some((Page::Music, t, _)) => page_fades(t).0,
@@ -2784,6 +2770,7 @@ mod tests {
                 set_nav_open(open);
                 let mut renderer = Renderer::new().unwrap();
                 renderer.grab = true;
+                renderer.glass = false;
                 for _ in 0..4 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view!(wx, if open { ph + NAV_EXTRA } else { ph })).unwrap();
                 }
@@ -3662,20 +3649,20 @@ mod tests {
     }
 
     #[test]
-    fn the_window_covers_only_the_notch_region_and_shifts_the_picture_back() {
+    fn the_notch_region_on_screen_is_tight_on_both_sides_and_the_bottom() {
         let canvas = (100, 0, 800, 300);
-        assert_eq!(window_over(canvas, (300, 0, 500, 40), false), (300, (400, 0, 200, 40)), "pill: tight on both sides and the bottom");
-        assert_eq!(window_over(canvas, (0, 0, 800, 300), false), (0, (100, 0, 800, 300)), "while moving: the whole canvas");
-        assert_eq!(window_over(canvas, (-5, 0, 900, 400), false), (0, (100, 0, 800, 300)), "never outside the canvas");
-        assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0), false), (0, (0, 0, 1, 1)), "never an empty window");
+        assert_eq!(region_on_screen(canvas, (300, 0, 500, 40)), (400, 0, 200, 40), "pill: tight on both sides and the bottom");
+        assert_eq!(region_on_screen(canvas, (0, 0, 800, 300)), (100, 0, 800, 300), "while moving: the whole canvas");
+        assert_eq!(region_on_screen(canvas, (-5, 0, 900, 400)), (100, 0, 800, 300), "never outside the canvas");
+        assert_eq!(region_on_screen((0, 0, 0, 0), (0, 0, 0, 0)), (0, 0, 1, 1), "never an empty region");
     }
 
     #[test]
-    fn a_liquid_window_keeps_the_canvas_width_so_the_picture_never_has_to_shift() {
+    fn every_window_keeps_the_canvas_width_so_the_picture_never_has_to_shift() {
         let canvas = (100, 0, 800, 300);
-        assert_eq!(window_over(canvas, (300, 0, 500, 40), true), (0, (100, 0, 800, 40)), "pill: full width, tight at the bottom");
-        assert_eq!(window_over(canvas, (150, 0, 650, 207), true), (0, (100, 0, 800, 207)), "panel: same left edge, no shift");
-        assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0), true), (0, (0, 0, 1, 1)), "never an empty window");
+        assert_eq!(window_over(canvas, (300, 0, 500, 40)), (100, 0, 800, 40), "pill: full width, tight at the bottom");
+        assert_eq!(window_over(canvas, (150, 0, 650, 207)), (100, 0, 800, 207), "panel: same left edge, no shift");
+        assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0)), (0, 0, 1, 1), "never an empty window");
     }
 
     #[test]

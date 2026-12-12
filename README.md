@@ -8,7 +8,7 @@
 
 <p align="center">
   Nhạc, việc, thông báo, thời tiết, lịch và một chú robot nhỏ, gói gọn ở mép trên màn hình theo kiểu Dynamic Island.<br>
-  Viết bằng Rust, exe ~1233 KB, không WebView, không cần cài Visual C++ Redistributable.
+  Viết bằng Rust, exe ~1235 KB, không WebView, không cần cài Visual C++ Redistributable.
 </p>
 
 <p align="center"><b>Tiếng Việt</b> · <a href="README.en.md">English</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=B%E1%BA%A3n%20m%E1%BB%9Bi%20nh%E1%BA%A5t" alt="Bản mới nhất" valign="middle"></a></p>
@@ -110,7 +110,7 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
 
-**Liquid Glass**: giữa kính mờ theo thanh trượt **Độ mờ kính**, còn mép kính vẫn nét và bẻ cong những gì nằm phía sau. Viền sáng chỉ nằm ở mép trên và hai góc bo phía trên, hai cạnh dọc và đáy không có vạch sáng. Chữ, icon và đường kẻ trên kính tự đổi màu theo độ sáng của thứ nằm phía sau: nền sáng thì chữ tối, nền tối thì chữ trắng, nên đặt notch trên desktop sáng vẫn đọc được. Các màu riêng như pin, nút duyệt hay vòng tiến độ giữ màu và đậm lên trên nền sáng. Để làm được vậy, notch phải tự đọc hình desktop phía sau nó, nên khi bật kiểu này thì ảnh chụp, video quay màn hình và chia sẻ màn hình sẽ không thấy notch. Vì thế hai ảnh dưới đây được dựng bằng chính shader của app trên một hình nền mẫu, không phải ảnh chụp màn hình.
+**Liquid Glass**: giữa kính mờ theo thanh trượt **Độ mờ kính**, còn mép kính vẫn nét và bẻ cong những gì nằm phía sau. Viền sáng chỉ nằm ở mép trên và hai góc bo phía trên, hai cạnh dọc và đáy không có vạch sáng. Chữ, icon và đường kẻ trên kính tự đổi màu theo độ sáng của thứ nằm phía sau: nền sáng thì chữ tối, nền tối thì chữ trắng, nên đặt notch trên desktop sáng vẫn đọc được. Các màu riêng như pin, nút duyệt hay vòng tiến độ giữ màu và đậm lên trên nền sáng. Để làm được vậy, notch tự đọc hình desktop phía sau nó qua Desktop Duplication và chỉ ẩn mình khỏi đường đọc đó. Ảnh chụp màn hình và phần lớn công cụ quay hay chia sẻ màn hình vẫn thấy notch, trừ công cụ cũng đọc màn hình bằng Desktop Duplication (ví dụ OBS Display Capture ở chế độ DXGI). Hai ảnh dưới đây được dựng bằng chính shader của app trên một hình nền mẫu.
 
 | Tai thỏ | Viên thuốc |
 |---|---|

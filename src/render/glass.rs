@@ -28,7 +28,7 @@ use windows::Win32::System::WinRT::Graphics::Direct2D::{
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
 };
-use windows_numerics::{Vector2, Vector3};
+use windows_numerics::Vector2;
 
 /// Default dark-veil and blur slider positions (0..=100).
 pub(crate) const DEFAULT_GLASS_TINT: u8 = 50;
@@ -309,7 +309,7 @@ pub(super) struct GlassSurface {
 }
 
 impl GlassSurface {
-    pub(super) fn new(hwnd: HWND, swap: &IDXGISwapChain1, w: i32, h: i32, shift: i32) -> Result<Self> {
+    pub(super) fn new(hwnd: HWND, swap: &IDXGISwapChain1, w: i32, h: i32) -> Result<Self> {
         ensure_dispatcher()?;
         let compositor = Compositor::new()?;
         let desktop: ICompositorDesktopInterop = compositor.cast()?;
@@ -320,13 +320,13 @@ impl GlassSurface {
         let root = compositor.CreateContainerVisual()?;
         let size = Vector2 { X: w as f32, Y: h as f32 };
         root.SetSize(size)?;
-        root.SetOffset(Vector3 { X: -(shift as f32), Y: 0.0, Z: 0.0 })?;
 
         let blur_sigma = glass_blur_sigma(DEFAULT_GLASS_BLUR);
         let saturation = 1.0;
         let backdrop = compositor.CreateSpriteVisual()?;
         backdrop.SetSize(size)?;
         backdrop.SetOpacity(0.0)?;
+        backdrop.SetIsVisible(false)?;
         let brush = Self::make_backdrop_brush(&compositor, blur_sigma, saturation)?;
         backdrop.SetBrush(&brush)?;
 
@@ -402,13 +402,10 @@ impl GlassSurface {
         Ok(())
     }
 
-    pub(super) fn set_shift(&self, shift: i32) -> Result<()> {
-        self.root.SetOffset(Vector3 { X: -(shift as f32), Y: 0.0, Z: 0.0 })
-    }
-
     pub(super) fn sync(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32) -> Result<()> {
         if opacity <= 0.001 {
             if self.active {
+                self.backdrop.SetIsVisible(false)?;
                 self.backdrop.SetOpacity(0.0)?;
                 self.backdrop.SetClip(None)?;
                 self.active = false;
@@ -417,6 +414,7 @@ impl GlassSurface {
         }
         self.backdrop.SetClip(&self.clip_for(shape, gy)?)?;
         self.backdrop.SetOpacity(opacity.clamp(0.0, 1.0))?;
+        self.backdrop.SetIsVisible(true)?;
         self.active = true;
         Ok(())
     }

@@ -90,6 +90,21 @@ fn effective_overlay() -> Option<GUID> {
     (unsafe { get(&mut guid) } == 0).then_some(guid)
 }
 
+/// Sets one `WINDOWCOMPOSITIONATTRIB` value on a window through user32's `SetWindowCompositionAttribute`; true when Windows took it.
+pub fn set_composition_attribute<T>(hwnd: windows::Win32::Foundation::HWND, attr: u32, value: &mut T) -> bool {
+    #[repr(C)]
+    struct Data { attr: u32, data: *mut core::ffi::c_void, size: usize }
+    type Set = unsafe extern "system" fn(windows::Win32::Foundation::HWND, *mut Data) -> i32;
+    static SET: std::sync::OnceLock<Option<Set>> = std::sync::OnceLock::new();
+    let Some(set) = *SET.get_or_init(|| unsafe {
+        let lib = windows::Win32::System::LibraryLoader::GetModuleHandleW(w!("user32.dll")).ok()?;
+        GetProcAddress(lib, s!("SetWindowCompositionAttribute")).map(|p| std::mem::transmute::<_, Set>(p))
+    }) else {
+        return false;
+    };
+    unsafe { set(hwnd, &mut Data { attr, data: value as *mut T as _, size: size_of::<T>() }) != 0 }
+}
+
 const BEST_EFFICIENCY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
 
 fn saver_on(status_flag: u8, overlay: Option<GUID>) -> bool {

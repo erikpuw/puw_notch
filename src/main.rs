@@ -261,7 +261,7 @@ impl App {
     }
 
     fn liquid_active(&self) -> bool {
-        !self.hidden && self.renderer.glass && self.renderer.glass_style == notch::GlassStyle::Liquid
+        !self.hidden && self.renderer.glass
     }
 
     fn sync_page_work(&mut self) {
@@ -1790,7 +1790,6 @@ impl App {
         Some(LRESULT(0))
     }
     fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
-        let lp = if (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&msg) { self.renderer.canvas_point(lp) } else { lp };
         match msg {
             WM_FRAME => {
                 FRAME_PENDING.store(false, Ordering::Relaxed);

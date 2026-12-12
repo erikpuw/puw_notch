@@ -8,7 +8,7 @@
 
 <p align="center">
   Music, tasks, notifications, weather, a calendar and a tiny robot, tucked into the top edge of your screen, Dynamic Island style.<br>
-  Written in Rust, ~1233 KB exe, no WebView, no Visual C++ Redistributable to install.
+  Written in Rust, ~1235 KB exe, no WebView, no Visual C++ Redistributable to install.
 </p>
 
 <p align="center"><a href="README.md">Tiếng Việt</a> · <b>English</b> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=Latest" alt="Latest release" valign="middle"></a></p>
@@ -110,7 +110,7 @@ Turn on in **Settings → Features → Live activities** (off by default). While
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
 
-**Liquid Glass**: the middle of the glass is blurred as much as the **Glass blur** slider says, while the edge stays sharp and bends whatever sits behind it. The light rim sits only on the top edge and the two upper corners, with no bright line down the sides or along the bottom. Text, icons and lines on the glass change colour with how bright the things behind it are: dark over a light backdrop, white over a dark one, so the notch stays readable on a light desktop. Colours of their own, such as the battery, the approve button or a progress ring, stay and get deeper over light. To do this the notch has to read the desktop behind it, so with this style on it does not show in screenshots, screen recordings or screen shares. That is why the two pictures below were rendered by the app's own shader over a sample backdrop instead of taken as screenshots.
+**Liquid Glass**: the middle of the glass is blurred as much as the **Glass blur** slider says, while the edge stays sharp and bends whatever sits behind it. The light rim sits only on the top edge and the two upper corners, with no bright line down the sides or along the bottom. Text, icons and lines on the glass change colour with how bright the things behind it are: dark over a light backdrop, white over a dark one, so the notch stays readable on a light desktop. Colours of their own, such as the battery, the approve button or a progress ring, stay and get deeper over light. To do this the notch reads the desktop behind it through Desktop Duplication and hides itself from that path only. Screenshots and most recording and sharing tools still see the notch, except tools that also read the screen through Desktop Duplication (OBS Display Capture in DXGI mode, for example). The two pictures below were rendered by the app's own shader over a sample backdrop.
 
 | Ears | Pill |
 |---|---|

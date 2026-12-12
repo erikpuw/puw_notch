@@ -111,16 +111,8 @@ use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, Se
 fn blur_behind(hwnd: HWND) {
     #[repr(C)]
     struct Accent { state: u32, flags: u32, color: u32, anim: u32 }
-    #[repr(C)]
-    struct Data { attr: u32, data: *mut core::ffi::c_void, size: usize }
-    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
-    unsafe {
-        let Ok(user32) = GetModuleHandleW(windows::core::w!("user32.dll")) else { return };
-        let Some(proc) = GetProcAddress(user32, windows::core::s!("SetWindowCompositionAttribute")) else { return };
-        let set: unsafe extern "system" fn(HWND, *mut Data) -> i32 = std::mem::transmute(proc);
-        let mut accent = Accent { state: ACCENT_ACRYLIC, flags: 0, color: DIM_ABGR, anim: 0 };
-        set(hwnd, &mut Data { attr: WCA_ACCENT_POLICY, data: &mut accent as *mut _ as _, size: size_of::<Accent>() });
-    }
+    let mut accent = Accent { state: ACCENT_ACRYLIC, flags: 0, color: DIM_ABGR, anim: 0 };
+    crate::system::set_composition_attribute(hwnd, WCA_ACCENT_POLICY, &mut accent);
 }
 
 impl Alert {
