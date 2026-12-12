@@ -138,16 +138,6 @@ float shadowAlpha(float2 lp, float sh_top) {
     return t * t * 0.13 * open_amt * sh_top;
 }
 
-// Subtle soft shadow tucked underneath so the glass floats cleanly without a dark outline around the rim.
-float dropShadow(float2 lp) {
-    float d = sdNotch(lp - float2(0.0, 2.0 * scale));
-    if (d <= -0.5 || d > 3.5 * scale) {
-        return 0.0;
-    }
-    float t = 1.0 - saturate(max(d, 0.0) / (3.5 * scale));
-    return t * t * 0.09;
-}
-
 float4 glass_px(VSOut inp) {
     float2 p = inp.uv * canvas_size;
     float2 lp = p - notch_origin;
@@ -156,12 +146,12 @@ float4 glass_px(VSOut inp) {
     float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
 
     if (mask <= 0.0001) {
-        return float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), dropShadow(lp) * sh_top));
+        return float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top));
     }
 
     if (plain > 0.5) {
         float3 frosted = lerp(frostAt(p), float3(0.0, 0.0, 0.0), saturate(tint_alpha));
-        return float4(frosted * mask, mask) + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), dropShadow(lp) * sh_top)) * (1.0 - mask);
+        return float4(frosted * mask, mask) + float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top)) * (1.0 - mask);
     }
 
     float eps = max(0.75 * scale, 0.75);
@@ -209,7 +199,7 @@ float4 glass_px(VSOut inp) {
 
     float4 glass_pm = float4(col * mask, mask);
     if (mask < 0.999) {
-        return glass_pm + float4(0.0, 0.0, 0.0, max(shadowAlpha(lp, sh_top), dropShadow(lp) * sh_top)) * (1.0 - mask);
+        return glass_pm + float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top)) * (1.0 - mask);
     }
     return glass_pm;
 }
