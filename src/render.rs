@@ -4109,8 +4109,6 @@ mod tests {
         let airplane = status("Network", tl("Chế độ máy bay Bật", "Airplane mode On"), "", ICON_AIRPLANE,
             vec![Row::line(tl("Bluetooth tắt", "Bluetooth off").into(), at_row), Row::line(tl("Wi-Fi tắt", "Wi-Fi off").into(), at_row)]);
         let plugged = Toast { badge: Some("82%".into()), ..status(tl("Pin", "Battery"), tl("Đang sạc", "Charging"), tl("Đã cắm sạc", "Charger connected"), ICON_PLUG, Vec::new()) };
-        let copying = |k: f32| { let pct = (18.0 + 78.0 * k).round(); Toast { level: Some(pct / 100.0),
-            ..status(tl("Tệp", "Files"), &format!("{} · {pct}% · +2", tl("Đang sao chép", "Copying")), &format!("{pct}%"), ICON_COPY, Vec::new()) } };
         let built = status("Build", tl("Cargo hoàn tất", "Cargo finished"), "1m 15s", ICON_DONE, Vec::new());
         let claude = ask("Claude", tl("Duyệt lệnh", "Approve command"), tl("Cho phép chạy cargo build --release cho project này?", "Allow cargo build --release to run for this project?"),
             if english { &["Allow", "Deny", "In the app"] } else { &["Đồng ý", "Không đồng ý", "Trong app"] });
@@ -4160,18 +4158,13 @@ mod tests {
                 if at(18.1) {
                     notch.on_leave();
                 }
-                for (s, t) in [(18.5, &wifi), (19.2, &bluetooth), (19.9, &airplane), (20.6, &plugged), (21.7, &copying(0.0)), (23.1, &built), (24.6, &claude), (26.0, &antigravity)] {
+                for (s, t) in [(18.5, &wifi), (19.2, &bluetooth), (19.9, &airplane), (20.6, &plugged), (23.1, &built), (24.6, &claude), (26.0, &antigravity)] {
                     if at(s) {
                         show = Some(t.clone());
                     }
                 }
                 if at(20.6) {
                     charging = true;
-                }
-                if (21.7..23.1).contains(&now) && banner.as_ref().is_some_and(|b| b.icon == Some(ICON_COPY)) {
-                    let t = copying(((now - 21.7) / 1.3).min(1.0));
-                    notch.set_alert_width(renderer.status_banner_width(&t.title, &t.body, &t.rows, scale));
-                    banner = Some(t);
                 }
                 if at(21.4) || at(24.3) || at(27.3) {
                     notch.on_alert_end();
@@ -4235,6 +4228,16 @@ mod tests {
                 let eyes = robot.visible().then(|| robot.step(1.0 / fps, None, Mood::Normal));
                 let track = song(62_000 + ((now - 1.6).max(0.0) * 1000.0) as u64);
                 let mode = notch.mode;
+                let copy_bubble = if (21.65..23.1).contains(&now) {
+                    let age = now - 21.65;
+                    let enter = ease_out_back((age / 0.38).min(1.0));
+                    let leave = ease_out(((23.1 - now) / 0.22).min(1.0));
+                    let k = enter.min(leave).clamp(0.0, 1.0);
+                    let pct = (0.15 + 0.83 * (age / 1.35).clamp(0.0, 1.0)).clamp(0.0, 1.0);
+                    Some(Bubble { kind: BubbleKind::Task(Some(pct), ICON_COPY), t: k, size: k, age })
+                } else {
+                    None
+                };
                 let view = View { mode, size: notch.size(), time: "09:41", date, battery: Some(Battery { percent: 82, charging, saver: false }),
                     banner: if mode == Mode::Alert { banner.as_ref() } else { None }, music: live.then_some(&track), live: notch.live, robot: eyes, phase: now,
                     banner_age: now - banner_at, lyrics: lyrics && page == Page::Music,
@@ -4243,7 +4246,7 @@ mod tests {
                     todos: &todos, notes: &notes, focus: if page == Page::Focus && mode == Mode::Expanded { &focus } else { &idle }, health: HealthView { h: &health, now: 1_000_000, minute_of_day: 9 * 60 + 41, settings: None },
                     weather: &wx, page_age: if mode == Mode::Expanded { now - page_since } else { 0.0 }, unit: weather::Unit::C, sun_view: false,
                     cal: crate::calendar::CalView { year: 2026, month: 11, sel: 11, today: (2026, 11, 11), zone: Some(7.0), lunar_on: true },
-                    task: TaskView { tasks: Some(&promo_tasks), now: 202611110941, sel: None, pick: None }, bubble: None };
+                    task: TaskView { tasks: Some(&promo_tasks), now: 202611110941, sel: None, pick: None }, bubble: copy_bubble };
                 renderer.present(hwnd, 0, 0, w, h, scale, &view).unwrap();
                 pipe.write_all(&renderer.grabbed).unwrap();
             }
