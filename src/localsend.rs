@@ -16,8 +16,9 @@ use windows::Win32::Networking::WinHttp::{
     WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
     WinHttpSetTimeouts, WinHttpWriteData, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_FLAG_SECURE,
     WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
-    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_OPTION_SECURITY_FLAGS,
-    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_CLIENT_CERT_CONTEXT,
+    WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_OPTION_SECURITY_FLAGS, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_STATUS_CODE,
 };
 use windows_collections::{IIterable, IKeyValuePair};
 use windows::Win32::System::Com::{
@@ -1230,6 +1231,8 @@ unsafe fn winhttp_open_post(
             WINHTTP_OPTION_SECURITY_FLAGS,
             Some(&sec_flags.to_ne_bytes()),
         );
+        // WINHTTP_NO_CLIENT_CERT_CONTEXT: answer optional TLS CertificateRequest with no client cert
+        let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
     }
     Ok((conn, req))
 }
@@ -1247,16 +1250,26 @@ fn http_post_bytes(
         let (_conn, req) = winhttp_open_post(session.0, host, port, https, path)?;
         let hdr = format!("Content-Type: {content_type}\r\n");
         let hdr_w: Vec<u16> = hdr.encode_utf16().collect();
-        if WinHttpSendRequest(
+        let mut send_ok = WinHttpSendRequest(
             req.0,
             Some(&hdr_w),
             Some(body.as_ptr().cast()),
             body.len() as u32,
             body.len() as u32,
             0,
-        )
-        .is_err()
-        {
+        );
+        if send_ok.is_err() && https && GetLastError().0 == 12044 {
+            let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+            send_ok = WinHttpSendRequest(
+                req.0,
+                Some(&hdr_w),
+                Some(body.as_ptr().cast()),
+                body.len() as u32,
+                body.len() as u32,
+                0,
+            );
+        }
+        if send_ok.is_err() {
             let err = GetLastError().0;
             system::log(&format!("localsend: winhttp failed err={err} host={host}:{port} https={https} path={path}"));
             return Err(format!("{} ({err})", tr("Không kết nối được", "Connection failed")));
@@ -1288,7 +1301,12 @@ fn http_upload_file(
         let (_conn, req) = winhttp_open_post(session.0, host, port, https, path)?;
         let hdr: Vec<u16> = "Content-Type: application/octet-stream\r\n".encode_utf16().collect();
         let total_len = size.min(u32::MAX as u64) as u32;
-        if WinHttpSendRequest(req.0, Some(&hdr), None, 0, total_len, 0).is_err() {
+        let mut send_ok = WinHttpSendRequest(req.0, Some(&hdr), None, 0, total_len, 0);
+        if send_ok.is_err() && https && GetLastError().0 == 12044 {
+            let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+            send_ok = WinHttpSendRequest(req.0, Some(&hdr), None, 0, total_len, 0);
+        }
+        if send_ok.is_err() {
             let err = GetLastError().0;
             system::log(&format!("localsend: winhttp upload start err={err} host={host}:{port} https={https} path={path}"));
             return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed")));
