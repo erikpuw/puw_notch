@@ -11,15 +11,13 @@ use std::time::{Duration, Instant};
 use windows::core::{w, Interface, HSTRING, PCWSTR};
 use windows::Data::Json::{IJsonValue, JsonObject};
 use windows::Win32::Foundation::{GetLastError, HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
-use windows::Win32::Networking::WinInet::{
-    HttpEndRequestW, HttpOpenRequestW, HttpQueryInfoW, HttpSendRequestExW, HttpSendRequestW,
-    InternetCloseHandle, InternetConnectW, InternetOpenW, InternetQueryOptionW, InternetReadFile,
-    InternetSetOptionW, InternetWriteFile, HTTP_ADDREQ_FLAG_ADD, HTTP_ADDREQ_FLAG_REPLACE,
-    HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE, INTERNET_BUFFERSW,
-    INTERNET_FLAG_IGNORE_CERT_CN_INVALID, INTERNET_FLAG_IGNORE_CERT_DATE_INVALID,
-    INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_NO_UI,
-    INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_DIRECT,
-    INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SECURITY_FLAGS, INTERNET_SERVICE_HTTP,
+use windows::Win32::Networking::WinHttp::{
+    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
+    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
+    WinHttpSetTimeouts, WinHttpWriteData, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_FLAG_SECURE,
+    WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_OPTION_SECURITY_FLAGS,
+    WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
 };
 use windows_collections::{IIterable, IKeyValuePair};
 use windows::Win32::System::Com::{
@@ -1073,7 +1071,7 @@ fn perform_send(
         file_entries.join(",")
     );
 
-    let (status, resp_body) = wininet_post_bytes(
+    let (status, resp_body) = http_post_bytes(
         &device.ip,
         device.port,
         device.https,
@@ -1113,7 +1111,7 @@ fn perform_send(
         );
 
         if let Some(ref txt) = item.text {
-            let (st, _) = wininet_post_bytes(
+            let (st, _) = http_post_bytes(
                 &device.ip,
                 device.port,
                 device.https,
@@ -1126,7 +1124,7 @@ fn perform_send(
             }
             sent_bytes += txt.len() as u64;
         } else if let Some(ref p) = item.path {
-            wininet_upload_file(
+            http_upload_file(
                 &device.ip,
                 device.port,
                 device.https,
@@ -1153,52 +1151,90 @@ fn perform_send(
     Ok(())
 }
 
-struct InetHandle(*mut std::ffi::c_void);
-impl Drop for InetHandle {
+struct WinHttpHandle(*mut std::ffi::c_void);
+impl Drop for WinHttpHandle {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe {
-                let _ = InternetCloseHandle(self.0);
+                let _ = WinHttpCloseHandle(self.0);
             }
         }
     }
 }
 
-fn is_wininet_cert_err(err: u32) -> bool {
-    matches!(err, 12037 | 12038 | 12044 | 12045 | 12055 | 12056 | 12057 | 12062)
-}
-
-fn setup_tls_if_needed(req: *mut std::ffi::c_void, https: bool) {
-    unsafe {
-        let mut timeout_ms: u32 = 65_000;
-        let _ = InternetSetOptionW(
-            Some(req),
-            INTERNET_OPTION_RECEIVE_TIMEOUT,
-            Some((&mut timeout_ms as *mut u32).cast()),
-            size_of::<u32>() as u32,
-        );
-        if https {
-            let mut flags: u32 = 0;
-            let mut len = size_of::<u32>() as u32;
-            let _ = InternetQueryOptionW(
-                Some(req),
-                INTERNET_OPTION_SECURITY_FLAGS,
-                Some((&mut flags as *mut u32).cast()),
-                &mut len,
-            );
-            // IGNORE_REVOCATION (0x80) | IGNORE_UNKNOWN_CA (0x100) | IGNORE_WRONG_USAGE (0x200) | CERT_CN_INVALID (0x1000) | CERT_DATE_INVALID (0x2000)
-            flags |= 0x0000_0080 | 0x0000_0100 | 0x0000_0200 | 0x0000_1000 | 0x0000_2000;
-            let _ = InternetSetOptionW(
-                Some(req),
-                INTERNET_OPTION_SECURITY_FLAGS,
-                Some((&mut flags as *mut u32).cast()),
-                size_of::<u32>() as u32,
-            );
-        }
+unsafe fn winhttp_open_session() -> Result<WinHttpHandle, String> {
+    let session = WinHttpHandle(WinHttpOpen(
+        w!("PUW-Notch/1.0"),
+        WINHTTP_ACCESS_TYPE_NO_PROXY,
+        PCWSTR::null(),
+        PCWSTR::null(),
+        0,
+    ));
+    if session.0.is_null() {
+        return Err("WinHttpOpen failed".into());
     }
+    let _ = WinHttpSetTimeouts(session.0, 10_000, 10_000, 30_000, 65_000);
+    let tls12_13 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+    if WinHttpSetOption(
+        Some(session.0),
+        WINHTTP_OPTION_SECURE_PROTOCOLS,
+        Some(&tls12_13.to_ne_bytes()),
+    )
+    .is_err()
+    {
+        let tls12 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        let _ = WinHttpSetOption(
+            Some(session.0),
+            WINHTTP_OPTION_SECURE_PROTOCOLS,
+            Some(&tls12.to_ne_bytes()),
+        );
+    }
+    Ok(session)
 }
 
-fn wininet_post_bytes(
+unsafe fn winhttp_open_post(
+    session: *mut std::ffi::c_void,
+    host: &str,
+    port: u16,
+    https: bool,
+    path: &str,
+) -> Result<(WinHttpHandle, WinHttpHandle), String> {
+    let host_w: Vec<u16> = host.encode_utf16().chain(Some(0)).collect();
+    let conn = WinHttpHandle(WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0));
+    if conn.0.is_null() {
+        return Err("WinHttpConnect failed".into());
+    }
+    let path_w: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+    let flags = if https {
+        WINHTTP_FLAG_SECURE
+    } else {
+        WINHTTP_OPEN_REQUEST_FLAGS(0)
+    };
+    let req = WinHttpHandle(WinHttpOpenRequest(
+        conn.0,
+        w!("POST"),
+        PCWSTR(path_w.as_ptr()),
+        PCWSTR::null(),
+        PCWSTR::null(),
+        std::ptr::null(),
+        flags,
+    ));
+    if req.0.is_null() {
+        return Err("WinHttpOpenRequest failed".into());
+    }
+    if https {
+        // SECURITY_FLAG_IGNORE_ALL_CERT_ERRORS: UNKNOWN_CA (0x100) | WRONG_USAGE (0x200) | CN_INVALID (0x1000) | DATE_INVALID (0x2000)
+        let sec_flags: u32 = 0x0000_3300;
+        let _ = WinHttpSetOption(
+            Some(req.0),
+            WINHTTP_OPTION_SECURITY_FLAGS,
+            Some(&sec_flags.to_ne_bytes()),
+        );
+    }
+    Ok((conn, req))
+}
+
+fn http_post_bytes(
     host: &str,
     port: u16,
     https: bool,
@@ -1207,87 +1243,36 @@ fn wininet_post_bytes(
     body: &[u8],
 ) -> Result<(u32, String), String> {
     unsafe {
-        let session = InetHandle(InternetOpenW(
-            w!("PUW-Notch/1.0"),
-            INTERNET_OPEN_TYPE_DIRECT.0,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            0,
-        ));
-        if session.0.is_null() {
-            return Err("InternetOpenW failed".into());
-        }
-        let host_w: Vec<u16> = host.encode_utf16().chain(Some(0)).collect();
-        let conn = InetHandle(InternetConnectW(
-            session.0,
-            PCWSTR(host_w.as_ptr()),
-            port,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            INTERNET_SERVICE_HTTP,
-            0,
-            Some(0),
-        ));
-        if conn.0.is_null() {
-            return Err("Connect failed".into());
-        }
-        let path_w: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
-        let mut flags = INTERNET_FLAG_RELOAD
-            | INTERNET_FLAG_NO_UI
-            | INTERNET_FLAG_NO_COOKIES
-            | INTERNET_FLAG_NO_CACHE_WRITE;
-        if https {
-            flags |= INTERNET_FLAG_SECURE
-                | INTERNET_FLAG_IGNORE_CERT_CN_INVALID
-                | INTERNET_FLAG_IGNORE_CERT_DATE_INVALID;
-        }
-        let req = InetHandle(HttpOpenRequestW(
-            conn.0,
-            w!("POST"),
-            PCWSTR(path_w.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            None,
-            flags,
-            None,
-        ));
-        if req.0.is_null() {
-            return Err("HttpOpenRequestW failed".into());
-        }
-        setup_tls_if_needed(req.0, https);
-
+        let session = winhttp_open_session()?;
+        let (_conn, req) = winhttp_open_post(session.0, host, port, https, path)?;
         let hdr = format!("Content-Type: {content_type}\r\n");
         let hdr_w: Vec<u16> = hdr.encode_utf16().collect();
-        let mut ok = HttpSendRequestW(
+        if WinHttpSendRequest(
             req.0,
             Some(&hdr_w),
             Some(body.as_ptr().cast()),
             body.len() as u32,
-        );
-        if ok.is_err() && https {
+            body.len() as u32,
+            0,
+        )
+        .is_err()
+        {
             let err = GetLastError().0;
-            if is_wininet_cert_err(err) {
-                setup_tls_if_needed(req.0, true);
-                ok = HttpSendRequestW(
-                    req.0,
-                    Some(&hdr_w),
-                    Some(body.as_ptr().cast()),
-                    body.len() as u32,
-                );
-            }
-        }
-        if ok.is_err() {
-            let err = GetLastError().0;
-            system::log(&format!("localsend: send failed err={err} host={host}:{port} https={https} path={path}"));
+            system::log(&format!("localsend: winhttp failed err={err} host={host}:{port} https={https} path={path}"));
             return Err(format!("{} ({err})", tr("Không kết nối được", "Connection failed")));
         }
-        let status = query_status_code(req.0);
-        let text = read_wininet_response(req.0);
+        if WinHttpReceiveResponse(req.0, std::ptr::null_mut()).is_err() {
+            let err = GetLastError().0;
+            system::log(&format!("localsend: winhttp recv failed err={err} host={host}:{port} https={https} path={path}"));
+            return Err(format!("{} ({err})", tr("Không kết nối được", "Connection failed")));
+        }
+        let status = query_winhttp_status(req.0);
+        let text = read_winhttp_response(req.0);
         Ok((status, text))
     }
 }
 
-fn wininet_upload_file(
+fn http_upload_file(
     host: &str,
     port: u16,
     https: bool,
@@ -1299,77 +1284,13 @@ fn wininet_upload_file(
 ) -> Result<(), String> {
     let mut file = File::open(file_path).map_err(|_| tr("Không mở được tệp", "Cannot open file").to_string())?;
     unsafe {
-        let session = InetHandle(InternetOpenW(
-            w!("PUW-Notch/1.0"),
-            INTERNET_OPEN_TYPE_DIRECT.0,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            0,
-        ));
-        if session.0.is_null() {
-            return Err("InternetOpenW failed".into());
-        }
-        let host_w: Vec<u16> = host.encode_utf16().chain(Some(0)).collect();
-        let conn = InetHandle(InternetConnectW(
-            session.0,
-            PCWSTR(host_w.as_ptr()),
-            port,
-            PCWSTR::null(),
-            PCWSTR::null(),
-            INTERNET_SERVICE_HTTP,
-            0,
-            Some(0),
-        ));
-        if conn.0.is_null() {
-            return Err("Connect failed".into());
-        }
-        let path_w: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
-        let mut flags = INTERNET_FLAG_RELOAD
-            | INTERNET_FLAG_NO_UI
-            | INTERNET_FLAG_NO_COOKIES
-            | INTERNET_FLAG_NO_CACHE_WRITE;
-        if https {
-            flags |= INTERNET_FLAG_SECURE
-                | INTERNET_FLAG_IGNORE_CERT_CN_INVALID
-                | INTERNET_FLAG_IGNORE_CERT_DATE_INVALID;
-        }
-        let req = InetHandle(HttpOpenRequestW(
-            conn.0,
-            w!("POST"),
-            PCWSTR(path_w.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            None,
-            flags,
-            None,
-        ));
-        if req.0.is_null() {
-            return Err("HttpOpenRequestW failed".into());
-        }
-        setup_tls_if_needed(req.0, https);
-
+        let session = winhttp_open_session()?;
+        let (_conn, req) = winhttp_open_post(session.0, host, port, https, path)?;
         let hdr: Vec<u16> = "Content-Type: application/octet-stream\r\n".encode_utf16().collect();
-        let _ = windows::Win32::Networking::WinInet::HttpAddRequestHeadersW(
-            req.0,
-            &hdr,
-            HTTP_ADDREQ_FLAG_ADD | HTTP_ADDREQ_FLAG_REPLACE,
-        );
-        let ib = INTERNET_BUFFERSW {
-            dwStructSize: size_of::<INTERNET_BUFFERSW>() as u32,
-            dwBufferTotal: size.min(u32::MAX as u64) as u32,
-            ..Default::default()
-        };
-        let mut ex_ok = HttpSendRequestExW(req.0, Some(&ib), None, 0, None);
-        if ex_ok.is_err() && https {
+        let total_len = size.min(u32::MAX as u64) as u32;
+        if WinHttpSendRequest(req.0, Some(&hdr), None, 0, total_len, 0).is_err() {
             let err = GetLastError().0;
-            if is_wininet_cert_err(err) {
-                setup_tls_if_needed(req.0, true);
-                ex_ok = HttpSendRequestExW(req.0, Some(&ib), None, 0, None);
-            }
-        }
-        if ex_ok.is_err() {
-            let err = GetLastError().0;
-            system::log(&format!("localsend: upload start failed err={err} host={host}:{port} https={https} path={path}"));
+            system::log(&format!("localsend: winhttp upload start err={err} host={host}:{port} https={https} path={path}"));
             return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed")));
         }
 
@@ -1383,15 +1304,19 @@ fn wininet_upload_file(
                 break;
             }
             let mut written = 0u32;
-            if InternetWriteFile(req.0, buf.as_ptr().cast(), n as u32, &mut written).is_err() {
-                return Err(tr("Mất kết nối", "Connection lost").into());
+            if WinHttpWriteData(req.0, Some(buf.as_ptr().cast()), n as u32, &mut written).is_err() {
+                let err = GetLastError().0;
+                system::log(&format!("localsend: winhttp write err={err} host={host}:{port}"));
+                return Err(format!("{} ({err})", tr("Mất kết nối", "Connection lost")));
             }
             on_chunk(written as usize);
         }
-        if HttpEndRequestW(req.0, None, 0, None).is_err() {
-            return Err(tr("Gửi thất bại", "Send failed").into());
+        if WinHttpReceiveResponse(req.0, std::ptr::null_mut()).is_err() {
+            let err = GetLastError().0;
+            system::log(&format!("localsend: winhttp upload end err={err} host={host}:{port}"));
+            return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed")));
         }
-        let status = query_status_code(req.0);
+        let status = query_winhttp_status(req.0);
         if status != 200 {
             return Err(format!("Upload HTTP {status}"));
         }
@@ -1399,24 +1324,28 @@ fn wininet_upload_file(
     }
 }
 
-unsafe fn query_status_code(req: *mut std::ffi::c_void) -> u32 {
+unsafe fn query_winhttp_status(req: *mut std::ffi::c_void) -> u32 {
     let mut code = 0u32;
     let mut len = size_of::<u32>() as u32;
-    let ok = HttpQueryInfoW(
+    let ok = WinHttpQueryHeaders(
         req,
-        HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        PCWSTR::null(),
         Some((&mut code as *mut u32).cast()),
         &mut len,
-        None,
+        std::ptr::null_mut(),
     );
     if ok.is_ok() { code } else { 0 }
 }
 
-unsafe fn read_wininet_response(req: *mut std::ffi::c_void) -> String {
+unsafe fn read_winhttp_response(req: *mut std::ffi::c_void) -> String {
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
-    let mut read = 0u32;
-    while InternetReadFile(req, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read).is_ok() && read > 0 {
+    loop {
+        let mut read = 0u32;
+        if WinHttpReadData(req, buf.as_mut_ptr().cast(), buf.len() as u32, &mut read).is_err() || read == 0 {
+            break;
+        }
         out.extend_from_slice(&buf[..read as usize]);
         if out.len() > 256 * 1024 {
             break;

@@ -67,6 +67,7 @@ features = [
     "Web_Http",
     "Web_Http_Headers",
     "Win32_Networking_WinInet",
+    "Win32_Networking_WinHttp",
     "Data_Json",
     "Win32_Graphics_Imaging",
     "Win32_Devices_DeviceAndDriverInstallation",
