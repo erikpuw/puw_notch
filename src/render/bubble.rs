@@ -6,6 +6,7 @@ pub enum BubbleKind {
     Drink,
     Stand,
     Task(Option<f32>, &'static str),
+    LocalSend(f32),
 }
 
 impl BubbleKind {
@@ -171,6 +172,10 @@ impl Renderer {
                 unsafe { rt.SetTransform(&(translate(-x, -y) * rotation(turn) * translate(x, y) * base)) };
                 self.draw_ring_on((x, y), ring_d, RING_W * s, 0.28, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a)?;
                 unsafe { rt.SetTransform(&base) };
+            }
+            BubbleKind::LocalSend(p) => {
+                self.draw_ring_on((x, y), ring_d, RING_W * s, p, GREEN, color(GREEN.0, GREEN.1, GREEN.2, 0.25 * a), a)?;
+                (c.text)("\u{E72D}", F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
             }
         }
         Ok(busy)

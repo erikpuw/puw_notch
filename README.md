@@ -34,7 +34,7 @@ Trang đã ẩn trong Cài đặt thì ngừng hẳn.
 
 **Khởi động cùng Windows** hỏi quyền quản trị khi bật. Task mở notch qua Windows Shell sau khi đăng nhập 15 giây, hỗ trợ cả bản ký số có `uiAccess`. Nếu task được tạo bằng bản cũ, tắt rồi bật lại tùy chọn sau khi cập nhật. Bỏ tick thì tắt.
 
-**8 trang**, chuyển bằng ‹ › hoặc rê chuột vào chấm trang: chấm mở thành hàng biểu tượng để chọn thẳng một trang.
+**10 trang**, chuyển bằng ‹ › hoặc rê chuột vào chấm trang: chấm mở thành hàng biểu tượng để chọn thẳng một trang.
 
 | Trang | Làm gì |
 |---|---|
@@ -47,6 +47,7 @@ Trang đã ẩn trong Cài đặt thì ngừng hẳn.
 | **Thời tiết** | Gõ tên thành phố một lần: nhiệt độ, 5 mốc giờ tới trên một đường cong kèm khả năng mưa, cảm giác, độ ẩm, gió, °C \| °F. Nút mặt trời đổi sang đường đi của mặt trời. Dữ liệu Open-Meteo, khi Open-Meteo hết lượt thì lấy từ wttr.in. |
 | **Lịch** | Một tháng, tuần từ thứ Hai, ngày chọn hiện lớn bên trái. Không có ngày lễ. Ở máy đặt vùng Việt Nam, Trung Quốc, Hồng Kông, Ma Cao, Đài Loan hoặc Hàn Quốc có nút **Dương \| Âm** để xem âm lịch. |
 | **Giới hạn** | Hạn mức 5 giờ và tuần của Claude, Codex, Antigravity, mỗi app một tab, chỉ hiện app có trên máy. Banner báo khi qua 80% và 95%. |
+| **LocalSend** | Gửi và nhận file, đoạn chữ qua Wi-Fi với iOS, Android và PC dùng app LocalSend. Chỉ mở cổng LAN khi vào trang này để tránh gửi nhầm và giữ 0% CPU lúc nghỉ; nhận file cần bấm xác nhận, thu notch lại thì tiến độ chuyển ra bong bóng. |
 
 Trang Giới hạn chỉ đọc dữ liệu trên máy, không gửi đi đâu: Claude đọc file do app desktop ghi (Claude Code ở terminal qua `statusLine`), Codex đọc log phiên trong `~/.codex`, Antigravity hỏi chính app khi nó đang mở.
 

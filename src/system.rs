@@ -228,12 +228,14 @@ impl Default for Settings {
     }
 }
 
-const ALL_PAGES: u16 = 0x1FF;
+const ALL_PAGES: u16 = 0x3FF;
 const TASK_PAGE: u16 = 1 << 8;
+const LOCALSEND_PAGE: u16 = 1 << 9;
 
 fn parse_settings(text: &str) -> Settings {
     let mut s = Settings::default();
     let mut knows_task_page = false;
+    let mut knows_localsend_page = false;
     for line in text.lines() {
         match line.trim() {
             "minimal=1" => s.minimal = true,
@@ -245,6 +247,10 @@ fn parse_settings(text: &str) -> Settings {
             "glass=0" => s.glass = false,
             "flatglass=1" => s.glass_style = crate::notch::GlassStyle::Flat,
             "pages9=1" => knows_task_page = true,
+            "pages10=1" => {
+                knows_task_page = true;
+                knows_localsend_page = true;
+            }
             other => {
                 if let Some(gs) = other.strip_prefix("glassstyle=") {
                     s.glass_style = crate::notch::GlassStyle::from_tag(gs.trim()).unwrap_or_default();
@@ -277,6 +283,9 @@ fn parse_settings(text: &str) -> Settings {
     if !knows_task_page {
         s.pages |= TASK_PAGE;
     }
+    if !knows_localsend_page {
+        s.pages |= LOCALSEND_PAGE;
+    }
     s.pages &= ALL_PAGES;
     s
 }
@@ -300,7 +309,7 @@ pub fn save_settings(s: Settings) {
         let gstyle = if s.glass_style == crate::notch::GlassStyle::Raised { String::new() } else { format!("glassstyle={}\n", s.glass_style.tag()) };
         let glass = format!("{}{gstyle}{theme}{tint}{blur}", if s.glass { "" } else { "glass=0\n" });
         let cleared = if s.notes_cleared > 0 { format!("notes_cleared={}\n", s.notes_cleared) } else { String::new() };
-        let _ = std::fs::write(p, format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\n{city}{unit}{sun}{act}{glass}{cleared}", s.minimal as u8, if s.english { "en" } else { "vi" }, s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages));
+        let _ = std::fs::write(p, format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\npages10=1\n{city}{unit}{sun}{act}{glass}{cleared}", s.minimal as u8, if s.english { "en" } else { "vi" }, s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages));
     }
 }
 
@@ -526,7 +535,7 @@ mod tests {
 
     #[test]
     fn settings_file() {
-        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, english: true, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x1FF, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR });
+        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, english: true, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x3FF, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR });
         assert!(!parse_settings("glass=0\n").glass && parse_settings("minimal=0\n").glass, "glass on unless turned off");
         assert_eq!(parse_settings("theme=light\n").theme, crate::notch::Theme::Light);
         assert_eq!(parse_settings("theme=nonsense\n").theme, crate::notch::Theme::System, "an unknown tone falls back to following Windows");
@@ -537,13 +546,14 @@ mod tests {
         assert_eq!(parse_settings("flatglass=1\n").glass_style, crate::notch::GlassStyle::Flat, "legacy flatglass=1 maps to Flat");
         assert_eq!(parse_settings("glassstyle=liquid\n").glass_style, crate::notch::GlassStyle::Liquid);
         assert_eq!(parse_settings("minimal=0\n").glass_style, crate::notch::GlassStyle::Raised, "raised glass by default");
-        assert_eq!(parse_settings("pages=5\n").pages, 5 | 1 << 8, "an old file shows the new Task page");
-        assert_eq!(parse_settings("pages=0\n").pages, 0x1FF, "never none");
-        assert_eq!(parse_settings("pages=63\n").pages, 0x1FF, "a mask saved before the Focus page gets it too");
-        assert_eq!(parse_settings("pages=127\n").pages, 0x1FF, "a mask with every page saved before the Calendar page gets it too");
-        assert_eq!(parse_settings("pages=255\n").pages, 0x1FF);
-        assert_eq!(parse_settings("pages=255\npages9=1\n").pages, 0xFF, "a file saved after Task keeps Task off");
-        assert_eq!(parse_settings("pages9=1\npages=5\n").pages, 5);
+        assert_eq!(parse_settings("pages=5\n").pages, 5 | TASK_PAGE | LOCALSEND_PAGE, "an old file shows the new Task and LocalSend pages");
+        assert_eq!(parse_settings("pages=0\n").pages, 0x3FF, "never none");
+        assert_eq!(parse_settings("pages=63\n").pages, 0x3FF, "a mask saved before the Focus page gets it too");
+        assert_eq!(parse_settings("pages=127\n").pages, 0x3FF, "a mask with every page saved before the Calendar page gets it too");
+        assert_eq!(parse_settings("pages=255\n").pages, 0x3FF);
+        assert_eq!(parse_settings("pages=255\npages9=1\n").pages, 0xFF | LOCALSEND_PAGE, "a file saved after Task keeps Task off and adds LocalSend");
+        assert_eq!(parse_settings("pages9=1\npages=5\n").pages, 5 | LOCALSEND_PAGE);
+        assert_eq!(parse_settings("pages10=1\npages=5\n").pages, 5);
         assert!(!parse_settings("approve=0\n").approve && parse_settings("minimal=0\n").approve, "on unless turned off");
         assert_eq!(parse_settings("style=pill\n").style, crate::notch::Style::Pill);
         assert_eq!(parse_settings("style=x\n").style, crate::notch::Style::Ears, "unknown: the original look");

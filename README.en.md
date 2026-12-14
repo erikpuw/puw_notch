@@ -34,7 +34,7 @@ A page hidden in Settings stops completely.
 
 **Start with Windows** asks for administrator permission once. From then on the notch starts after you sign in, administrator windows included. Untick it to turn it off.
 
-**8 pages**, switched with ‹ › or by putting the mouse on the page dots: they open into a row of icons to pick a page at once.
+**10 pages**, switched with ‹ › or by putting the mouse on the page dots: they open into a row of icons to pick a page at once.
 
 | Page | What it does |
 |---|---|
@@ -47,6 +47,7 @@ A page hidden in Settings stops completely.
 | **Weather** | Type a city once: temperature, the next 5 slots on a curve with the chance of rain, feels like, humidity, wind, °C \| °F. The sun button switches to the sun's path. Open-Meteo data, or wttr.in when Open-Meteo runs out of requests. |
 | **Calendar** | One month, weeks from Monday, the picked day large on the left. No holidays. On a PC set to Vietnam, China, Hong Kong, Macao, Taiwan or Korea, a **Solar \| Lunar** choice shows the lunar calendar. |
 | **Limits** | 5-hour and weekly limits of Claude, Codex and Antigravity, a tab per app, only for the apps on the PC. A banner warns at 80 % and 95 %. |
+| **LocalSend** | Send and receive files or clipboard text over LAN with iOS, Android, and PCs running LocalSend. The port only opens while this page is open so nothing runs in the background or arrives uninvited; incoming files ask for confirmation, and closing the panel moves progress to the side bubble. |
 
 The Limits page reads this PC only and sends nothing: Claude from the file its desktop app writes (Claude Code in a terminal through `statusLine`), Codex from the session logs in `~/.codex`, Antigravity from the app itself while it is open.
 

@@ -238,6 +238,7 @@ pub fn page_glyph(page: Page) -> &'static str {
         Page::Task => "\u{E73A}",
         Page::Focus => "\u{E916}",
         Page::Usage => "\u{E9D2}",
+        Page::LocalSend => "\u{E72D}",
     }
 }
 
@@ -681,14 +682,14 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
     }
 
     #[test]
     fn the_overview_shows_a_hero_two_stats_and_three_quick_switches() {
         let items = section_items(Section::Home, &model());
         assert!(matches!(&items[0], Item::Hero { value, note, .. } if value == "Tai thỏ" && note == "Kính nổi, đang bật"));
-        assert!(matches!(&items[1], Item::Stat { value, .. } if value == "8 trên 9"));
+        assert!(matches!(&items[1], Item::Stat { value, .. } if value == "9 trên 10"));
         assert!(matches!(&items[2], Item::Stat { value, .. } if value == "Tiếng Việt"));
         assert_eq!(items.iter().filter(|i| i.is_row()).count(), 3);
         let placed = place(items);

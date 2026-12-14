@@ -13,6 +13,7 @@ mod health;
 mod i18n;
 mod icons;
 mod itunes;
+mod localsend;
 mod lyrics;
 mod notch;
 mod notify;
@@ -236,6 +237,7 @@ struct App {
     cal_zone: Option<f64>,
     cal_zone_at: Option<Instant>,
     unit_chosen: bool,
+    localsend: localsend::LocalSend,
 }
 
 thread_local! {
@@ -274,6 +276,10 @@ impl App {
             let notes = page.is_some() && render::page_shown(Page::Notify);
             self.renderer.set_page_open(notes);
             self.usage.set_page_open(page == Some(Page::Usage));
+            self.localsend.set_page_open(page == Some(Page::LocalSend) && render::page_shown(Page::LocalSend));
+            if page == Some(Page::LocalSend) {
+                self.renderer.localsend = self.localsend.snapshot();
+            }
             if notes { self.refresh_notes(); }
         }
     }
@@ -341,7 +347,12 @@ impl App {
     }
 
     fn bubble_wanted(&self) -> Option<BubbleKind> {
-        self.reminder.or(self.task_bubble.map(|(p, glyph)| BubbleKind::Task(p, glyph))).or(self.focus.running().then_some(BubbleKind::Focus))
+        self.localsend
+            .bubble_progress()
+            .map(BubbleKind::LocalSend)
+            .or(self.reminder)
+            .or(self.task_bubble.map(|(p, glyph)| BubbleKind::Task(p, glyph)))
+            .or(self.focus.running().then_some(BubbleKind::Focus))
     }
 
     fn sync_bubble(&mut self) -> bool {
@@ -373,6 +384,7 @@ impl App {
                 Page::Health
             }
             BubbleKind::Task(..) => return true,
+            BubbleKind::LocalSend(_) => Page::LocalSend,
         };
         if render::page_shown(page) {
             self.cancel_task_edit();
@@ -1037,6 +1049,7 @@ impl App {
         match self.page {
             Page::Notify => self.note_scroll,
             Page::Task => self.task_scroll,
+            Page::LocalSend => self.renderer.localsend.button_mask(),
             _ => self.todo_scroll,
         }
     }
@@ -1047,6 +1060,7 @@ impl App {
             Page::Task => self.tasks.items.len(),
             Page::Notify => self.notes.len(),
             Page::Weather => usize::from(self.wx.now.is_some()),
+            Page::LocalSend => self.renderer.localsend.devices.len(),
             _ => 0,
         }
     }
@@ -1251,6 +1265,18 @@ impl App {
                     self.clamp_scroll();
                 }
             }
+            Button::LsPick => self.localsend.pick_files_async(),
+            Button::LsPaste => {
+                if let Some(txt) = localsend::read_clipboard_text() {
+                    self.localsend.queue_text(txt);
+                }
+            }
+            Button::LsClear => self.localsend.clear_queue(),
+            Button::LsRefresh => self.localsend.refresh(),
+            Button::LsSend(i) => self.localsend.send_to(i),
+            Button::LsAccept => self.localsend.respond_incoming(true),
+            Button::LsDecline => self.localsend.respond_incoming(false),
+            Button::LsCancel => self.localsend.cancel_transfer(),
             Button::TaskDueOpen => {
                 if let Some(i) = render::picked(self.task_sel, self.tasks.items.len()) {
                     let date = task::date_of(self.tasks.items[i].due);
@@ -1514,6 +1540,9 @@ impl App {
                 }
                 if !render::page_shown(Page::Usage) {
                     self.usage_alerts.clear();
+                }
+                if !render::page_shown(Page::LocalSend) {
+                    self.localsend.set_page_open(false);
                 }
                 if render::page_shown(Page::Weather) {
                     self.weather.refresh();
@@ -2074,6 +2103,58 @@ impl App {
                 if !self.conn_busy && !self.conn_queue.is_empty() {
                     self.next_connection_banner();
                 }
+            }
+            localsend::WM_LOCALSEND => {
+                if self.localsend.take_picked_ready() && render::page_shown(Page::LocalSend) {
+                    self.page = Page::LocalSend;
+                    self.hover_in = true;
+                    self.notch.open_panel();
+                }
+                if let Some((title, body, open_dir)) = self.localsend.take_done_banner() {
+                    let toast = Toast {
+                        app: "LocalSend".into(),
+                        title,
+                        body,
+                        level: None,
+                        icon: Some("\u{E72D}"),
+                        image: None,
+                        open: open_dir.map(|p| p.to_string_lossy().into_owned()),
+                        badge: None,
+                        choices: Vec::new(),
+                        app_id: None,
+                        rows: Vec::new(),
+                    };
+                    self.show_banner(toast, ALERT_MS);
+                }
+                self.renderer.localsend = self.localsend.snapshot();
+                self.kick();
+                return Some(LRESULT(0));
+            }
+            WM_DROPFILES => {
+                let hdrop = HDROP(wp.0 as _);
+                let count = unsafe { DragQueryFileW(hdrop, u32::MAX, None) };
+                let mut paths = Vec::new();
+                for i in 0..count {
+                    let len = unsafe { DragQueryFileW(hdrop, i, None) };
+                    if len > 0 {
+                        let mut buf = vec![0u16; len as usize + 1];
+                        unsafe { DragQueryFileW(hdrop, i, Some(&mut buf)) };
+                        if let Ok(s) = String::from_utf16(&buf[..len as usize]) {
+                            paths.push(std::path::PathBuf::from(s));
+                        }
+                    }
+                }
+                unsafe { DragFinish(hdrop) };
+                if !paths.is_empty() && render::page_shown(Page::LocalSend) {
+                    self.page = Page::LocalSend;
+                    self.hover_in = true;
+                    self.notch.open_panel();
+                    self.localsend.set_page_open(true);
+                    self.localsend.queue_files(paths);
+                    self.renderer.localsend = self.localsend.snapshot();
+                    self.kick();
+                }
+                return Some(LRESULT(0));
             }
             approve::WM_APPROVE => {
                 if self.approval.as_ref().is_some_and(|p| self.approve.take_cancelled(p.id)) {
@@ -2782,6 +2863,7 @@ fn run() -> windows::core::Result<()> {
             Some(instance),
             None,
         )?;
+        DragAcceptFiles(hwnd, true);
 
         let settings = system::load_settings();
         render::set_pages_on(settings.pages);
@@ -2894,6 +2976,7 @@ fn run() -> windows::core::Result<()> {
             cal_lunar: false,
             cal_zone: None,
             cal_zone_at: None,
+            localsend: localsend::LocalSend::new(hwnd),
         };
         app.refresh_audio();
         if let Some(r) = app.notifications.as_mut() {

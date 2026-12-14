@@ -75,6 +75,9 @@ features = [
     "Win32_System_Pipes",
     "Win32_System_IO",
     "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_UI_Shell_Common",
 ]
 
 [profile.release]

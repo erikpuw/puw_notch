@@ -48,6 +48,7 @@ mod glass;
 mod liquid;
 pub(crate) use glass::{glass_alpha, DEFAULT_GLASS_BLUR, DEFAULT_GLASS_TINT};
 mod header;
+mod localsend_page;
 mod nav;
 mod pages;
 mod sun_path;
@@ -120,9 +121,10 @@ pub enum Page {
     Calendar,
     Usage,
     Task,
+    LocalSend,
 }
 
-pub const PAGES: [Page; 9] = [Page::Music, Page::Todo, Page::Task, Page::Focus, Page::Notify, Page::Health, Page::Weather, Page::Calendar, Page::Usage];
+pub const PAGES: [Page; 10] = [Page::Music, Page::Todo, Page::Task, Page::Focus, Page::Notify, Page::Health, Page::Weather, Page::Calendar, Page::Usage, Page::LocalSend];
 
 static PAGES_ON: AtomicU16 = AtomicU16::new(ALL_PAGES);
 const ALL_PAGES: u16 = ((1u32 << PAGES.len()) - 1) as u16;
@@ -152,6 +154,7 @@ impl Page {
             Page::Focus => 6,
             Page::Calendar => 7,
             Page::Task => 8,
+            Page::LocalSend => 9,
         }
     }
 
@@ -166,6 +169,7 @@ impl Page {
             Page::Usage => tr("Giới hạn", "Limits"),
             Page::Calendar => tr("Lịch", "Calendar"),
             Page::Task => "Task",
+            Page::LocalSend => "LocalSend",
         }
     }
 }
@@ -253,6 +257,14 @@ pub enum Button {
     TaskSlot(u8),
     TaskSnooze(i32),
     TaskDelete,
+    LsPick,
+    LsPaste,
+    LsClear,
+    LsRefresh,
+    LsSend(usize),
+    LsAccept,
+    LsDecline,
+    LsCancel,
 }
 
 impl Button {
@@ -438,6 +450,7 @@ fn nav_icon(page: Page) -> &'static str {
         Page::Usage => "\u{E9D9}",
         Page::Calendar => "\u{E787}",
         Page::Task => "\u{E8C0}",
+        Page::LocalSend => "\u{E72D}",
     }
 }
 
@@ -626,6 +639,7 @@ pub fn page_buttons(cx: f32, scale: f32, page: Page, rows: usize, scroll: usize,
                 }
             }
         }
+        Page::LocalSend => out.extend(localsend_page::buttons(&r, cl, cw, rows, scroll)),
     }
     if nav_open() {
         out.extend(nav_cells(cx, scale, panel_h).into_iter().map(|(p, b)| (Button::GoPage(p), b)));
@@ -1071,6 +1085,7 @@ pub struct Renderer {
     ink_now: std::cell::Cell<f32>,
     moving: bool,
     pub usage: crate::usage::Snapshot,
+    pub localsend: crate::localsend::Snapshot,
     pub usage_tab: usize,
     pub close_hot: bool,
     pub style: notch::Style,
@@ -1218,7 +1233,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
