@@ -586,8 +586,24 @@ impl App {
     }
 
     fn release_stale_hover(&mut self) {
-        if self.seek_drag.is_some() && unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } >= 0 {
+        let lbtn_down = unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0;
+        if self.seek_drag.is_some() && !lbtn_down {
             self.cancel_seek();
+        }
+        if lbtn_down
+            && self.seek_drag.is_none()
+            && !self.hidden
+            && render::page_shown(Page::LocalSend)
+            && self.banner_target().is_none()
+            && self.approval.is_none()
+            && self.notch.mode != Mode::Expanded
+            && self.cursor_inside()
+        {
+            self.page = Page::LocalSend;
+            self.hover_in = true;
+            self.notch.open_panel();
+            self.kick();
+            return;
         }
         let typing = self.editing && matches!(self.page, Page::Todo | Page::Weather);
         if self.seek_drag.is_some() || !notch::hover_stale(self.notch.mode, self.hover_in, typing, self.cursor_inside()) {
@@ -2864,6 +2880,9 @@ fn run() -> windows::core::Result<()> {
             None,
         )?;
         DragAcceptFiles(hwnd, true);
+        let _ = ChangeWindowMessageFilterEx(hwnd, WM_DROPFILES, MSGFLT_ALLOW, None);
+        let _ = ChangeWindowMessageFilterEx(hwnd, 0x0049, MSGFLT_ALLOW, None); // WM_COPYGLOBALDATA
+        let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
 
         let settings = system::load_settings();
         render::set_pages_on(settings.pages);
