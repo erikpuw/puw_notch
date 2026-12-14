@@ -43,11 +43,11 @@ pub(super) fn buttons(
     } else {
         out.push((Button::LsRefresh, r(rx + rw - 22.0, TOP_Y, 22.0, 20.0)));
         if devices == 0 {
-            let bw = 76.0;
+            let bw = 88.0;
             let gap = 8.0;
             let sx = rx + (rw - (bw * 2.0 + gap)) * 0.5;
-            out.push((Button::LsAppStore, r(sx, BOT_Y - 22.0, bw, 20.0)));
-            out.push((Button::LsPlayStore, r(sx + bw + gap, BOT_Y - 22.0, bw, 20.0)));
+            out.push((Button::LsAppStore, r(sx, BOT_Y - 24.0, bw, 22.0)));
+            out.push((Button::LsPlayStore, r(sx + bw + gap, BOT_Y - 24.0, bw, 22.0)));
         } else {
             for i in 0..devices.min(MAX_DEVICES) {
                 out.push((
@@ -348,10 +348,34 @@ impl Renderer {
                         if let Some(br) = rect_of(btn) {
                             let hot = hovered == Some(btn);
                             rt.FillRoundedRectangle(
-                                &rounded(br, 10.0 * s),
+                                &rounded(br, 11.0 * s),
                                 &self.brush(grey(1.0, a * if hot { 0.20 } else { 0.10 }))?,
                             );
-                            text(lbl, F_LABEL, br, center, grey(1.0, a * if hot { 1.0 } else { 0.82 }))?;
+                            let ink_c = grey(1.0, a * if hot { 1.0 } else { 0.85 });
+                            let ink = self.brush(ink_c)?;
+                            let (ix, iy) = (br.left + 13.0 * s, (br.top + br.bottom) * 0.5);
+                            if btn == Button::LsAppStore {
+                                let sw = 1.35 * s;
+                                rt.DrawLine(Vector2 { X: ix, Y: iy - 4.2 * s }, Vector2 { X: ix - 3.6 * s, Y: iy + 3.8 * s }, &ink, sw, &self.round);
+                                rt.DrawLine(Vector2 { X: ix, Y: iy - 4.2 * s }, Vector2 { X: ix + 3.6 * s, Y: iy + 3.8 * s }, &ink, sw, &self.round);
+                                rt.DrawLine(Vector2 { X: ix - 4.2 * s, Y: iy + 1.5 * s }, Vector2 { X: ix + 4.2 * s, Y: iy + 1.5 * s }, &ink, sw, &self.round);
+                            } else {
+                                let tri = self.factory.CreatePathGeometry()?;
+                                let sink = tri.Open()?;
+                                sink.BeginFigure(Vector2 { X: ix - 3.2 * s, Y: iy - 4.2 * s }, D2D1_FIGURE_BEGIN_FILLED);
+                                sink.AddLine(Vector2 { X: ix + 4.2 * s, Y: iy });
+                                sink.AddLine(Vector2 { X: ix - 3.2 * s, Y: iy + 4.2 * s });
+                                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                                sink.Close()?;
+                                rt.FillGeometry(&tri, &ink, None);
+                            }
+                            text(
+                                lbl,
+                                F_LABEL,
+                                rect(br.left + 21.0 * s, br.top, br.right - 6.0 * s, br.bottom),
+                                center,
+                                ink_c,
+                            )?;
                         }
                     }
                 } else {
