@@ -241,14 +241,20 @@ impl Renderer {
                     }
                     Item::Tile { label, glyph, on, action } => {
                         let over = hot(*action);
-                        fill(q, GROUP_RADIUS * s, if *on { green(0.14) } else { grey(1.0, if over { 0.085 } else { 0.055 }) })?;
+                        fill(q, GROUP_RADIUS * s, if *on { green(if over { 0.14 } else { 0.10 }) } else { grey(1.0, if over { 0.085 } else { 0.05 }) })?;
+                        outline(q, GROUP_RADIUS * s, if *on { 1.25 } else { 1.0 } * s, if *on { green(0.45) } else { grey(1.0, 0.08) })?;
+                        let mid_y = (q.top + q.bottom) * 0.5;
+                        let icon_box = rect(q.left + 12.0 * s, mid_y - 17.0 * s, q.left + 46.0 * s, mid_y + 17.0 * s);
+                        fill(icon_box, 9.0 * s, if *on { green(0.16) } else { grey(1.0, 0.06) })?;
+                        text(glyph, F_ICON, icon_box, center, if *on { green(1.0) } else { grey(0.5, 1.0) })?;
+                        text(label, F_BODY, rect(q.left + 56.0 * s, q.top, q.right - 42.0 * s, q.bottom), lead, if *on { grey(1.0, 1.0) } else { grey(0.62, 1.0) })?;
+                        let cx = q.right - 22.0 * s;
                         if *on {
-                            outline(q, GROUP_RADIUS * s, 1.5 * s, green(0.7))?;
-                            disc(q.right - 20.0 * s, q.top + 20.0 * s, 10.0 * s, green(1.0))?;
-                            text(ICON_CHECK_MARK, F_TINY_ICON, rect(q.right - 30.0 * s, q.top + 10.0 * s, q.right - 10.0 * s, q.top + 30.0 * s), center, color(0.02, 0.18, 0.05, 1.0))?;
+                            disc(cx, mid_y, 9.5 * s, green(1.0))?;
+                            text(ICON_CHECK_MARK, F_TINY_ICON, rect(cx - 9.5 * s, mid_y - 9.5 * s, cx + 9.5 * s, mid_y + 9.5 * s), center, color(0.02, 0.18, 0.05, 1.0))?;
+                        } else {
+                            rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: cx, Y: mid_y }, radiusX: 9.0 * s, radiusY: 9.0 * s }, &self.brush(grey(1.0, 0.22))?, 1.25 * s, None);
                         }
-                        text(glyph, F_BANNER_ICON, rect(q.left + 12.0 * s, q.top + 12.0 * s, q.left + 44.0 * s, q.top + 40.0 * s), lead, if *on { green(1.0) } else { grey(0.42, 1.0) })?;
-                        text(label, F_BODY, rect(q.left + 12.0 * s, q.bottom - 30.0 * s, q.right - 8.0 * s, q.bottom - 8.0 * s), lead, if *on { grey(1.0, 1.0) } else { grey(0.62, 1.0) })?;
                     }
                     Item::Hero { title, value, note, go } => {
                         fill(q, GROUP_RADIUS * s, grey(1.0, if hot(Action::Go(*go)) { 0.085 } else { 0.055 }))?;
