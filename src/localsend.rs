@@ -10,15 +10,16 @@ use std::time::{Duration, Instant};
 
 use windows::core::{w, Interface, HSTRING, PCWSTR};
 use windows::Data::Json::{IJsonValue, JsonObject};
-use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{GetLastError, HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Networking::WinInet::{
     HttpEndRequestW, HttpOpenRequestW, HttpQueryInfoW, HttpSendRequestExW, HttpSendRequestW,
-    InternetCloseHandle, InternetConnectW, InternetOpenW, InternetReadFile, InternetSetOptionW,
-    InternetWriteFile, HTTP_ADDREQ_FLAG_ADD, HTTP_ADDREQ_FLAG_REPLACE, HTTP_QUERY_FLAG_NUMBER,
-    HTTP_QUERY_STATUS_CODE, INTERNET_BUFFERSW, INTERNET_FLAG_IGNORE_CERT_CN_INVALID,
-    INTERNET_FLAG_IGNORE_CERT_DATE_INVALID, INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES,
-    INTERNET_FLAG_NO_UI, INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_DIRECT,
-    INTERNET_OPTION_SECURITY_FLAGS, INTERNET_SERVICE_HTTP,
+    InternetCloseHandle, InternetConnectW, InternetOpenW, InternetQueryOptionW, InternetReadFile,
+    InternetSetOptionW, InternetWriteFile, HTTP_ADDREQ_FLAG_ADD, HTTP_ADDREQ_FLAG_REPLACE,
+    HTTP_QUERY_FLAG_NUMBER, HTTP_QUERY_STATUS_CODE, INTERNET_BUFFERSW,
+    INTERNET_FLAG_IGNORE_CERT_CN_INVALID, INTERNET_FLAG_IGNORE_CERT_DATE_INVALID,
+    INTERNET_FLAG_NO_CACHE_WRITE, INTERNET_FLAG_NO_COOKIES, INTERNET_FLAG_NO_UI,
+    INTERNET_FLAG_RELOAD, INTERNET_FLAG_SECURE, INTERNET_OPEN_TYPE_DIRECT,
+    INTERNET_OPTION_RECEIVE_TIMEOUT, INTERNET_OPTION_SECURITY_FLAGS, INTERNET_SERVICE_HTTP,
 };
 use windows_collections::{IIterable, IKeyValuePair};
 use windows::Win32::System::Com::{
@@ -1163,11 +1164,30 @@ impl Drop for InetHandle {
     }
 }
 
+fn is_wininet_cert_err(err: u32) -> bool {
+    matches!(err, 12037 | 12038 | 12044 | 12045 | 12055 | 12056 | 12057 | 12062)
+}
+
 fn setup_tls_if_needed(req: *mut std::ffi::c_void, https: bool) {
-    if https {
-        // SECURITY_FLAG_IGNORE_UNKNOWN_CA (0x100) | CERT_CN_INVALID (0x1000) | CERT_DATE_INVALID (0x2000)
-        let mut flags: u32 = 0x0000_0100 | 0x0000_1000 | 0x0000_2000;
-        unsafe {
+    unsafe {
+        let mut timeout_ms: u32 = 65_000;
+        let _ = InternetSetOptionW(
+            Some(req),
+            INTERNET_OPTION_RECEIVE_TIMEOUT,
+            Some((&mut timeout_ms as *mut u32).cast()),
+            size_of::<u32>() as u32,
+        );
+        if https {
+            let mut flags: u32 = 0;
+            let mut len = size_of::<u32>() as u32;
+            let _ = InternetQueryOptionW(
+                Some(req),
+                INTERNET_OPTION_SECURITY_FLAGS,
+                Some((&mut flags as *mut u32).cast()),
+                &mut len,
+            );
+            // IGNORE_REVOCATION (0x80) | IGNORE_UNKNOWN_CA (0x100) | IGNORE_WRONG_USAGE (0x200) | CERT_CN_INVALID (0x1000) | CERT_DATE_INVALID (0x2000)
+            flags |= 0x0000_0080 | 0x0000_0100 | 0x0000_0200 | 0x0000_1000 | 0x0000_2000;
             let _ = InternetSetOptionW(
                 Some(req),
                 INTERNET_OPTION_SECURITY_FLAGS,
@@ -1238,14 +1258,28 @@ fn wininet_post_bytes(
 
         let hdr = format!("Content-Type: {content_type}\r\n");
         let hdr_w: Vec<u16> = hdr.encode_utf16().collect();
-        let ok = HttpSendRequestW(
+        let mut ok = HttpSendRequestW(
             req.0,
             Some(&hdr_w),
             Some(body.as_ptr().cast()),
             body.len() as u32,
         );
+        if ok.is_err() && https {
+            let err = GetLastError().0;
+            if is_wininet_cert_err(err) {
+                setup_tls_if_needed(req.0, true);
+                ok = HttpSendRequestW(
+                    req.0,
+                    Some(&hdr_w),
+                    Some(body.as_ptr().cast()),
+                    body.len() as u32,
+                );
+            }
+        }
         if ok.is_err() {
-            return Err(tr("Không kết nối được", "Connection failed").into());
+            let err = GetLastError().0;
+            system::log(&format!("localsend: send failed err={err} host={host}:{port} https={https} path={path}"));
+            return Err(format!("{} ({err})", tr("Không kết nối được", "Connection failed")));
         }
         let status = query_status_code(req.0);
         let text = read_wininet_response(req.0);
@@ -1325,8 +1359,18 @@ fn wininet_upload_file(
             dwBufferTotal: size.min(u32::MAX as u64) as u32,
             ..Default::default()
         };
-        if HttpSendRequestExW(req.0, Some(&ib), None, 0, None).is_err() {
-            return Err(tr("Gửi thất bại", "Send failed").into());
+        let mut ex_ok = HttpSendRequestExW(req.0, Some(&ib), None, 0, None);
+        if ex_ok.is_err() && https {
+            let err = GetLastError().0;
+            if is_wininet_cert_err(err) {
+                setup_tls_if_needed(req.0, true);
+                ex_ok = HttpSendRequestExW(req.0, Some(&ib), None, 0, None);
+            }
+        }
+        if ex_ok.is_err() {
+            let err = GetLastError().0;
+            system::log(&format!("localsend: upload start failed err={err} host={host}:{port} https={https} path={path}"));
+            return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed")));
         }
 
         let mut buf = [0u8; CHUNK_SIZE];
