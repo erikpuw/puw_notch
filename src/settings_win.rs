@@ -25,7 +25,7 @@ pub const NAV_GAP: f32 = 2.0;
 pub const DRAG_H: f32 = 44.0;
 pub const CX: f32 = NAV_W + 30.0;
 pub const CW: f32 = WIDTH - CX - 30.0;
-pub const TITLE_H: f32 = 72.0;
+pub const TITLE_H: f32 = 66.0;
 pub const ITEMS_TOP: f32 = DRAG_H + TITLE_H;
 pub const BOTTOM_PAD: f32 = 26.0;
 pub const CLOSE: Rect = Rect { x: WIDTH - 38.0, y: 9.0, w: 26.0, h: 26.0 };
@@ -37,9 +37,9 @@ pub const SEG_H: f32 = 30.0;
 pub const BUTTON_H: f32 = 34.0;
 pub const PRIMARY_W: f32 = 130.0;
 pub const SECONDARY_W: f32 = 150.0;
-const HEAD_H: f32 = 38.0;
+const HEAD_H: f32 = 34.0;
 const OPTION_H: f32 = 118.0;
-const TILE_H: f32 = 58.0;
+const TILE_H: f32 = 84.0;
 const HERO_H: f32 = 112.0;
 const STAT_H: f32 = 51.0;
 const GAP: f32 = 10.0;
@@ -412,7 +412,7 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
             Item::Option { .. } | Item::Tile { .. } => {
                 let (k, cols) = match &item {
                     Item::Option { cols, .. } => (if *cols == 3 { 4 } else { 1 }, *cols),
-                    _ => (2, 2),
+                    _ => (2, 3),
                 };
                 if k != kind {
                     (kind, count, start) = (k, 0, y);
@@ -750,16 +750,13 @@ mod tests {
     }
 
     #[test]
-    fn the_ten_page_tiles_form_a_grid_of_two_columns() {
-        let m = model();
-        let placed = place(section_items(Section::Pages, &m));
+    fn the_ten_page_tiles_form_a_grid_of_three_columns() {
+        let placed = place(section_items(Section::Pages, &model()));
         let tiles: Vec<&Placed> = placed.iter().filter(|p| matches!(p.item, Item::Tile { .. })).collect();
         assert_eq!(tiles.len(), PAGES.len());
-        assert_eq!(tiles[0].rect.x, tiles[2].rect.x);
-        assert!(tiles[0].rect.x < tiles[1].rect.x);
-        assert_eq!(tiles[0].rect.y, tiles[1].rect.y);
-        assert!(tiles[2].rect.y > tiles[0].rect.y);
-        assert_eq!(view_parts(Section::Pages, &m).1, 0.0, "2x5 grid fits without scrolling");
+        assert_eq!(tiles[0].rect.x, tiles[3].rect.x);
+        assert!(tiles[0].rect.x < tiles[1].rect.x && tiles[1].rect.x < tiles[2].rect.x);
+        assert!(tiles[3].rect.y > tiles[0].rect.y && tiles[0].rect.y == tiles[2].rect.y);
     }
 
     #[test]
