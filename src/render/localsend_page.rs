@@ -1,13 +1,12 @@
 use super::*;
 use crate::localsend::{format_bytes, Snapshot};
 
-const LEFT_W: f32 = 148.0;
-const DIV_X: f32 = 158.0;
-const RIGHT_X: f32 = 168.0;
+const LEFT_W: f32 = 152.0;
+const RIGHT_X: f32 = 166.0;
 const TOP_Y: f32 = 36.0;
 const BOT_Y: f32 = 156.0;
 const MAX_DEVICES: usize = 3;
-const DEV_ROW_Y: f32 = 58.0;
+const DEV_ROW_Y: f32 = 60.0;
 const DEV_ROW_H: f32 = 32.0;
 
 const ICON_SHARE: &str = "\u{E72D}";
@@ -27,12 +26,12 @@ pub(super) fn buttons(
     let mut out = Vec::new();
 
     if has_transfer {
-        out.push((Button::LsCancel, r(cl + 34.0, BOT_Y - 24.0, 80.0, 22.0)));
+        out.push((Button::LsCancel, r(cl + 36.0, BOT_Y - 26.0, 80.0, 20.0)));
     } else if has_queued {
-        out.push((Button::LsClear, r(cl + LEFT_W - 44.0, TOP_Y + 4.0, 40.0, 18.0)));
+        out.push((Button::LsClear, r(cl + LEFT_W - 44.0, TOP_Y + 6.0, 38.0, 18.0)));
     } else {
-        out.push((Button::LsPick, r(cl + 8.0, TOP_Y + 80.0, 64.0, 22.0)));
-        out.push((Button::LsPaste, r(cl + 76.0, TOP_Y + 80.0, 64.0, 22.0)));
+        out.push((Button::LsPick, r(cl + 10.0, TOP_Y + 86.0, 64.0, 22.0)));
+        out.push((Button::LsPaste, r(cl + 78.0, TOP_Y + 86.0, 64.0, 22.0)));
     }
 
     let rx = cl + RIGHT_X;
@@ -44,7 +43,10 @@ pub(super) fn buttons(
     } else {
         out.push((Button::LsRefresh, r(rx + rw - 22.0, TOP_Y, 22.0, 20.0)));
         for i in 0..devices.min(MAX_DEVICES) {
-            out.push((Button::LsSend(i), r(rx, DEV_ROW_Y + i as f32 * DEV_ROW_H, rw, DEV_ROW_H - 3.0)));
+            out.push((
+                Button::LsSend(i),
+                r(rx, DEV_ROW_Y + i as f32 * DEV_ROW_H, rw, DEV_ROW_H - 4.0),
+            ));
         }
     }
     out
@@ -71,20 +73,32 @@ impl Renderer {
         let solid = |c: (f32, f32, f32), alpha: f32| color(c.0, c.1, c.2, alpha);
 
         unsafe {
-            // Left column: transfer ring, queued files, or drop zone
+            // Left column: unified translucent Liquid Glass card (adaptive light/dark via grey(1.0, a * k))
             let box_r = rect(cl, TOP_Y * s, cl + LEFT_W * s, BOT_Y * s);
+            rt.FillRoundedRectangle(&rounded(box_r, 14.0 * s), &self.brush(grey(1.0, a * 0.065))?);
+            rt.DrawRoundedRectangle(
+                &rounded(box_r, 14.0 * s),
+                &self.brush(grey(1.0, a * 0.12))?,
+                1.0 * s,
+                None,
+            );
+            rt.FillRectangle(
+                &rect(box_r.left + 12.0 * s, box_r.top, box_r.right - 12.0 * s, box_r.top + 1.0 * s),
+                &self.brush(grey(1.0, a * 0.14))?,
+            );
+
             if let Some(ref tr_state) = snap.transfer {
                 let cx = cl + (LEFT_W * 0.5) * s;
-                let cy = (TOP_Y + 42.0) * s;
+                let cy = (TOP_Y + 38.0) * s;
                 let ring_c = if tr_state.error.is_some() { CORAL } else { GREEN };
                 let prog = if tr_state.done { 1.0 } else { tr_state.progress.clamp(0.0, 1.0) };
                 self.draw_ring_on(
                     (cx, cy),
-                    56.0 * s,
-                    5.0 * s,
+                    52.0 * s,
+                    4.5 * s,
                     prog,
                     ring_c,
-                    color(ring_c.0 * 0.22, ring_c.1 * 0.22, ring_c.2 * 0.22, a),
+                    color(ring_c.0, ring_c.1, ring_c.2, a * 0.2),
                     a,
                 )?;
                 let pct_txt = if tr_state.done {
@@ -97,14 +111,14 @@ impl Renderer {
                 text(
                     &pct_txt,
                     if tr_state.done { F_ICON } else { F_BODY },
-                    rect(cx - 28.0 * s, cy - 12.0 * s, cx + 28.0 * s, cy + 12.0 * s),
+                    rect(cx - 26.0 * s, cy - 12.0 * s, cx + 26.0 * s, cy + 12.0 * s),
                     center,
                     grey(1.0, a),
                 )?;
                 let sub = if let Some(ref err) = tr_state.error {
                     err.as_str()
                 } else if tr_state.done {
-                    tr("Hoàn tất", "Done")
+                    tr("Đã xong", "Done")
                 } else if tr_state.sending {
                     tr("Đang gửi…", "Sending…")
                 } else {
@@ -113,109 +127,138 @@ impl Renderer {
                 text(
                     sub,
                     F_LABEL,
-                    rect(cl + 4.0 * s, (TOP_Y + 74.0) * s, cl + (LEFT_W - 4.0) * s, (TOP_Y + 92.0) * s),
+                    rect(cl + 8.0 * s, (TOP_Y + 69.0) * s, cl + (LEFT_W - 8.0) * s, (TOP_Y + 87.0) * s),
                     center,
-                    if tr_state.error.is_some() { solid(CORAL, a) } else { grey(0.82, a) },
+                    if tr_state.error.is_some() { solid(CORAL, a) } else { grey(1.0, a * 0.8) },
                 )?;
                 if let Some(cb) = rect_of(Button::LsCancel) {
                     let hot = hovered == Some(Button::LsCancel);
-                    rt.FillRoundedRectangle(&rounded(cb, 8.0 * s), &self.brush(grey(if hot { 0.2 } else { 0.12 }, a))?);
+                    rt.FillRoundedRectangle(
+                        &rounded(cb, 10.0 * s),
+                        &self.brush(grey(1.0, a * if hot { 0.24 } else { 0.14 }))?,
+                    );
                     let lbl = if tr_state.done || tr_state.error.is_some() {
                         tr("Xong", "Reset")
                     } else {
                         tr("Hủy", "Cancel")
                     };
-                    text(lbl, F_LABEL, cb, center, grey(if hot { 1.0 } else { 0.78 }, a))?;
+                    text(lbl, F_LABEL, cb, center, grey(1.0, a * if hot { 1.0 } else { 0.85 }))?;
+                }
+            } else if snap.queued.is_empty() {
+                let cx = cl + (LEFT_W * 0.5) * s;
+                let cy = (TOP_Y + 30.0) * s;
+                rt.FillEllipse(
+                    &D2D1_ELLIPSE { point: Vector2 { X: cx, Y: cy }, radiusX: 17.0 * s, radiusY: 17.0 * s },
+                    &self.brush(grey(1.0, a * 0.10))?,
+                );
+                text(
+                    ICON_UPLOAD,
+                    F_SMALL_ICON,
+                    rect(cx - 17.0 * s, cy - 17.0 * s, cx + 17.0 * s, cy + 17.0 * s),
+                    center,
+                    grey(1.0, a * 0.88),
+                )?;
+                text(
+                    tr("Thả tệp vào đây", "Drop files here"),
+                    F_BODY,
+                    rect(cl + 8.0 * s, (TOP_Y + 54.0) * s, cl + (LEFT_W - 8.0) * s, (TOP_Y + 74.0) * s),
+                    center,
+                    grey(1.0, a * 0.92),
+                )?;
+                for (btn, lbl, primary) in [
+                    (Button::LsPick, tr("Chọn tệp", "Pick file"), true),
+                    (Button::LsPaste, tr("Dán chữ", "Paste"), false),
+                ] {
+                    if let Some(br) = rect_of(btn) {
+                        let hot = hovered == Some(btn);
+                        let bg = match (primary, hot) {
+                            (true, true) => 0.28,
+                            (true, false) => 0.18,
+                            (false, true) => 0.16,
+                            (false, false) => 0.08,
+                        };
+                        rt.FillRoundedRectangle(&rounded(br, 11.0 * s), &self.brush(grey(1.0, a * bg))?);
+                        let fg = if primary || hot { 1.0 } else { 0.8 };
+                        text(lbl, F_LABEL, br, center, grey(1.0, a * fg))?;
+                    }
                 }
             } else {
-                rt.FillRoundedRectangle(&rounded(box_r, 12.0 * s), &self.brush(grey(0.08, a))?);
-                let stroke = self.factory.CreateStrokeStyle(
-                    &D2D1_STROKE_STYLE_PROPERTIES {
-                        dashStyle: D2D1_DASH_STYLE_DASH,
-                        ..Default::default()
-                    },
-                    None,
+                let title = format!("{} {}", snap.queued.len(), tr("tệp", "items"));
+                text(
+                    &title,
+                    F_LABEL,
+                    rect(cl + 10.0 * s, (TOP_Y + 6.0) * s, cl + (LEFT_W - 48.0) * s, (TOP_Y + 24.0) * s),
+                    lead,
+                    grey(1.0, a * 0.6),
                 )?;
-                rt.DrawRoundedRectangle(&rounded(box_r, 12.0 * s), &self.brush(grey(0.24, a))?, 1.0 * s, Some(&stroke));
-
-                if snap.queued.is_empty() {
-                    text(
-                        ICON_UPLOAD,
-                        F_ICON,
-                        rect(cl, (TOP_Y + 14.0) * s, cl + LEFT_W * s, (TOP_Y + 42.0) * s),
-                        center,
-                        grey(0.72, a),
-                    )?;
-                    text(
-                        tr("Thả file vào đây", "Drop files here"),
-                        F_BODY,
-                        rect(cl + 6.0 * s, (TOP_Y + 44.0) * s, cl + (LEFT_W - 6.0) * s, (TOP_Y + 64.0) * s),
-                        center,
-                        grey(0.88, a),
-                    )?;
-                    for (btn, lbl) in [
-                        (Button::LsPick, tr("Chọn file", "Pick")),
-                        (Button::LsPaste, tr("Dán chữ", "Paste")),
-                    ] {
-                        if let Some(br) = rect_of(btn) {
-                            let hot = hovered == Some(btn);
-                            rt.FillRoundedRectangle(&rounded(br, 7.0 * s), &self.brush(grey(if hot { 0.24 } else { 0.14 }, a))?);
-                            text(lbl, F_LABEL, br, center, grey(if hot { 1.0 } else { 0.85 }, a))?;
-                        }
-                    }
-                } else {
-                    let title = format!("{} {}", snap.queued.len(), tr("mục chờ", "ready"));
-                    text(&title, F_LABEL, rect(cl + 8.0 * s, (TOP_Y + 5.0) * s, cl + (LEFT_W - 46.0) * s, (TOP_Y + 23.0) * s), lead, grey(0.65, a))?;
-                    if let Some(cb) = rect_of(Button::LsClear) {
-                        let hot = hovered == Some(Button::LsClear);
-                        text(tr("Xóa", "Clear"), F_LABEL, cb, trail, grey(if hot { 1.0 } else { 0.55 }, a))?;
-                    }
-                    for (i, item) in snap.queued.iter().take(2).enumerate() {
-                        let y = (TOP_Y + 28.0 + i as f32 * 26.0) * s;
-                        let row_r = rect(cl + 7.0 * s, y, cl + (LEFT_W - 7.0) * s, y + 22.0 * s);
-                        rt.FillRoundedRectangle(&rounded(row_r, 6.0 * s), &self.brush(grey(0.10, a))?);
-                        text(&item.name, F_SMALL, rect(row_r.left + 6.0 * s, y, row_r.right - 44.0 * s, y + 22.0 * s), lead, grey(0.92, a))?;
-                        let sz = if item.text.is_some() { "Text".into() } else { format_bytes(item.size) };
-                        text(&sz, F_LABEL, rect(row_r.right - 42.0 * s, y, row_r.right - 5.0 * s, y + 22.0 * s), trail, grey(0.55, a))?;
-                    }
-                    let hint = if snap.queued.len() > 2 {
-                        format!("+{} {} →", snap.queued.len() - 2, tr("khác", "more"))
-                    } else {
-                        tr("Bấm máy bên phải →", "Pick device →").into()
-                    };
-                    text(&hint, F_LABEL, rect(cl + 6.0 * s, (BOT_Y - 22.0) * s, cl + (LEFT_W - 6.0) * s, (BOT_Y - 4.0) * s), center, solid(GREEN, a * 0.9))?;
+                if let Some(cb) = rect_of(Button::LsClear) {
+                    let hot = hovered == Some(Button::LsClear);
+                    text(tr("Xóa", "Clear"), F_LABEL, cb, trail, grey(1.0, a * if hot { 1.0 } else { 0.55 }))?;
                 }
+                for (i, item) in snap.queued.iter().take(2).enumerate() {
+                    let y = (TOP_Y + 28.0 + i as f32 * 28.0) * s;
+                    let row_r = rect(cl + 8.0 * s, y, cl + (LEFT_W - 8.0) * s, y + 24.0 * s);
+                    rt.FillRoundedRectangle(&rounded(row_r, 8.0 * s), &self.brush(grey(1.0, a * 0.09))?);
+                    text(
+                        &item.name,
+                        F_SMALL,
+                        rect(row_r.left + 7.0 * s, y, row_r.right - 44.0 * s, y + 24.0 * s),
+                        lead,
+                        grey(1.0, a * 0.92),
+                    )?;
+                    let sz = if item.text.is_some() { "Text".into() } else { format_bytes(item.size) };
+                    text(
+                        &sz,
+                        F_LABEL,
+                        rect(row_r.right - 42.0 * s, y, row_r.right - 6.0 * s, y + 24.0 * s),
+                        trail,
+                        grey(1.0, a * 0.55),
+                    )?;
+                }
+                let hint = if snap.queued.len() > 2 {
+                    format!("+{} {} · {}", snap.queued.len() - 2, tr("khác", "more"), tr("Chọn máy", "Pick device"))
+                } else {
+                    tr("Chọn máy bên phải", "Pick device on right").into()
+                };
+                text(
+                    &hint,
+                    F_LABEL,
+                    rect(cl + 8.0 * s, (BOT_Y - 22.0) * s, cl + (LEFT_W - 8.0) * s, (BOT_Y - 4.0) * s),
+                    center,
+                    solid(GREEN, a * 0.92),
+                )?;
             }
 
-            // Vertical subtle divider
-            let dx = cl + DIV_X * s;
-            rt.FillRectangle(&rect(dx, (TOP_Y + 4.0) * s, dx + 1.0 * s, (BOT_Y - 4.0) * s), &self.brush(grey(0.12, a))?);
-
-            // Right column: status bar + device list or incoming card
+            // Right column: clean breathing gap, inset header & AirDrop-style device list
             let rx = cl + RIGHT_X * s;
-            let status_dot = D2D1_ELLIPSE {
-                point: Vector2 { X: rx + 4.0 * s, Y: (TOP_Y + 10.0) * s },
-                radiusX: 3.0 * s,
-                radiusY: 3.0 * s,
-            };
-            rt.FillEllipse(&status_dot, &self.brush(solid(if snap.active { GREEN } else { YELLOW }, a))?);
-            let hdr = format!("{} · {}", snap.alias, snap.port);
-            text(&hdr, F_LABEL, rect(rx + 12.0 * s, TOP_Y * s, cr - 26.0 * s, (TOP_Y + 20.0) * s), lead, grey(0.65, a))?;
+            text(
+                tr("Thiết bị gần đây", "Nearby devices"),
+                F_LABEL,
+                rect(rx + 2.0 * s, TOP_Y * s, cr - 26.0 * s, (TOP_Y + 20.0) * s),
+                lead,
+                grey(1.0, a * 0.55),
+            )?;
 
             if let Some(ref inc) = snap.incoming {
                 let card = rect(rx, (TOP_Y + 24.0) * s, cr, (BOT_Y - 32.0) * s);
-                rt.FillRoundedRectangle(&rounded(card, 10.0 * s), &self.brush(grey(0.12, a))?);
+                rt.FillRoundedRectangle(&rounded(card, 12.0 * s), &self.brush(grey(1.0, a * 0.09))?);
+                rt.DrawRoundedRectangle(&rounded(card, 12.0 * s), &self.brush(grey(1.0, a * 0.14))?, 1.0 * s, None);
+                let av = (card.left + 20.0 * s, card.top + 20.0 * s);
+                rt.FillEllipse(
+                    &D2D1_ELLIPSE { point: Vector2 { X: av.0, Y: av.1 }, radiusX: 12.0 * s, radiusY: 12.0 * s },
+                    &self.brush(grey(1.0, a * 0.12))?,
+                );
                 text(
                     inc.from_type.glyph(),
-                    F_ICON,
-                    rect(card.left + 8.0 * s, card.top + 8.0 * s, card.left + 32.0 * s, card.top + 32.0 * s),
+                    F_SMALL_ICON,
+                    rect(av.0 - 12.0 * s, av.1 - 12.0 * s, av.0 + 12.0 * s, av.1 + 12.0 * s),
                     center,
-                    grey(0.9, a),
+                    grey(1.0, a * 0.92),
                 )?;
                 text(
                     &inc.from_alias,
                     F_BODY,
-                    rect(card.left + 34.0 * s, card.top + 8.0 * s, card.right - 8.0 * s, card.top + 28.0 * s),
+                    rect(card.left + 38.0 * s, card.top + 9.0 * s, card.right - 10.0 * s, card.top + 29.0 * s),
                     lead,
                     grey(1.0, a),
                 )?;
@@ -227,19 +270,25 @@ impl Renderer {
                 text(
                     &desc,
                     F_LABEL,
-                    rect(card.left + 10.0 * s, card.top + 32.0 * s, card.right - 10.0 * s, card.bottom - 6.0 * s),
+                    rect(card.left + 12.0 * s, card.top + 34.0 * s, card.right - 10.0 * s, card.bottom - 6.0 * s),
                     lead,
-                    grey(0.7, a),
+                    grey(1.0, a * 0.68),
                 )?;
                 if let Some(ab) = rect_of(Button::LsAccept) {
                     let hot = hovered == Some(Button::LsAccept);
-                    rt.FillRoundedRectangle(&rounded(ab, 8.0 * s), &self.brush(solid(GREEN, if hot { a } else { a * 0.85 }))?);
+                    rt.FillRoundedRectangle(
+                        &rounded(ab, 10.0 * s),
+                        &self.brush(solid(GREEN, if hot { a } else { a * 0.88 }))?,
+                    );
                     text(tr("Nhận", "Accept"), F_BODY, ab, center, color(0.0, 0.0, 0.0, a))?;
                 }
                 if let Some(db) = rect_of(Button::LsDecline) {
                     let hot = hovered == Some(Button::LsDecline);
-                    rt.FillRoundedRectangle(&rounded(db, 8.0 * s), &self.brush(grey(if hot { 0.24 } else { 0.14 }, a))?);
-                    text(tr("Từ chối", "Decline"), F_BODY, db, center, grey(0.9, a))?;
+                    rt.FillRoundedRectangle(
+                        &rounded(db, 10.0 * s),
+                        &self.brush(grey(1.0, a * if hot { 0.22 } else { 0.12 }))?,
+                    );
+                    text(tr("Từ chối", "Decline"), F_BODY, db, center, grey(1.0, a * 0.9))?;
                 }
             } else {
                 if let Some(rb) = rect_of(Button::LsRefresh) {
@@ -251,63 +300,90 @@ impl Renderer {
                                 radiusX: 10.0 * s,
                                 radiusY: 10.0 * s,
                             },
-                            &self.brush(grey(0.18, a))?,
+                            &self.brush(grey(1.0, a * 0.12))?,
                         );
                     }
-                    text(ICON_REFRESH, F_SMALL_ICON, rb, center, grey(if hot { 1.0 } else { 0.65 }, a))?;
+                    text(ICON_REFRESH, F_SMALL_ICON, rb, center, grey(1.0, a * if hot { 1.0 } else { 0.6 }))?;
                 }
                 if snap.devices.is_empty() {
+                    let mid_x = (rx + cr) * 0.5;
+                    let mid_y = (DEV_ROW_Y + 24.0) * s;
+                    rt.FillEllipse(
+                        &D2D1_ELLIPSE { point: Vector2 { X: mid_x, Y: mid_y }, radiusX: 15.0 * s, radiusY: 15.0 * s },
+                        &self.brush(grey(1.0, a * 0.08))?,
+                    );
                     text(
                         ICON_SHARE,
-                        F_ICON,
-                        rect(rx, (DEV_ROW_Y + 14.0) * s, cr, (DEV_ROW_Y + 38.0) * s),
+                        F_SMALL_ICON,
+                        rect(mid_x - 15.0 * s, mid_y - 15.0 * s, mid_x + 15.0 * s, mid_y + 15.0 * s),
                         center,
-                        grey(0.4, a),
+                        grey(1.0, a * 0.55),
                     )?;
                     text(
-                        tr("Đang tìm máy cùng Wi-Fi…", "Looking for nearby devices…"),
-                        F_LABEL,
-                        rect(rx, (DEV_ROW_Y + 42.0) * s, cr, (DEV_ROW_Y + 62.0) * s),
+                        tr("Chưa thấy thiết bị", "No devices nearby"),
+                        F_BODY,
+                        rect(rx, (DEV_ROW_Y + 46.0) * s, cr, (DEV_ROW_Y + 64.0) * s),
                         center,
-                        grey(0.55, a),
+                        grey(1.0, a * 0.78),
+                    )?;
+                    text(
+                        tr("Mở LocalSend cùng Wi-Fi", "Open LocalSend on the same Wi-Fi"),
+                        F_LABEL,
+                        rect(rx, (DEV_ROW_Y + 64.0) * s, cr, (DEV_ROW_Y + 80.0) * s),
+                        center,
+                        grey(1.0, a * 0.45),
                     )?;
                 } else {
                     for (i, dev) in snap.devices.iter().take(MAX_DEVICES).enumerate() {
                         if let Some(dr) = rect_of(Button::LsSend(i)) {
                             let hot = hovered == Some(Button::LsSend(i));
                             rt.FillRoundedRectangle(
-                                &rounded(dr, 8.0 * s),
-                                &self.brush(grey(if hot { 0.18 } else { 0.10 }, a))?,
+                                &rounded(dr, 10.0 * s),
+                                &self.brush(grey(1.0, a * if hot { 0.16 } else { 0.07 }))?,
+                            );
+                            let av = (dr.left + 16.0 * s, (dr.top + dr.bottom) * 0.5);
+                            rt.FillEllipse(
+                                &D2D1_ELLIPSE { point: Vector2 { X: av.0, Y: av.1 }, radiusX: 11.0 * s, radiusY: 11.0 * s },
+                                &self.brush(grey(1.0, a * 0.12))?,
                             );
                             text(
                                 dev.device_type.glyph(),
                                 F_SMALL_ICON,
-                                rect(dr.left + 6.0 * s, dr.top, dr.left + 26.0 * s, dr.bottom),
+                                rect(av.0 - 11.0 * s, av.1 - 11.0 * s, av.0 + 11.0 * s, av.1 + 11.0 * s),
                                 center,
-                                grey(0.85, a),
+                                grey(1.0, a * 0.9),
                             )?;
                             text(
                                 &dev.alias,
                                 F_BODY,
-                                rect(dr.left + 28.0 * s, dr.top + 1.0 * s, dr.right - 52.0 * s, dr.top + 17.0 * s),
+                                rect(dr.left + 33.0 * s, dr.top + 1.0 * s, dr.right - 56.0 * s, dr.top + 16.0 * s),
                                 lead,
                                 grey(1.0, a),
                             )?;
-                            let sub = if dev.model.is_empty() {
-                                format!("{} · {}", dev.device_type.label(), dev.ip)
-                            } else {
-                                format!("{} · {}", dev.model, dev.ip)
-                            };
+                            let sub = if dev.model.is_empty() { dev.device_type.label() } else { dev.model.as_str() };
                             text(
-                                &sub,
+                                sub,
                                 F_LABEL,
-                                rect(dr.left + 28.0 * s, dr.top + 15.0 * s, dr.right - 52.0 * s, dr.bottom),
+                                rect(dr.left + 33.0 * s, dr.top + 14.0 * s, dr.right - 56.0 * s, dr.bottom),
                                 lead,
-                                grey(0.5, a),
+                                grey(1.0, a * 0.5),
                             )?;
-                            let tag = if !snap.queued.is_empty() { tr("Gửi", "Send") } else { tr("Sẵn", "Ready") };
-                            let tc = if !snap.queued.is_empty() { solid(GREEN, a) } else { grey(0.45, a) };
-                            text(tag, F_LABEL, rect(dr.right - 48.0 * s, dr.top, dr.right - 8.0 * s, dr.bottom), trail, tc)?;
+                            if !snap.queued.is_empty() {
+                                let chip = rect(dr.right - 46.0 * s, dr.top + 5.0 * s, dr.right - 6.0 * s, dr.bottom - 5.0 * s);
+                                rt.FillRoundedRectangle(
+                                    &rounded(chip, 9.0 * s),
+                                    &self.brush(solid(GREEN, a * if hot { 0.30 } else { 0.20 }))?,
+                                );
+                                text(tr("Gửi", "Send"), F_LABEL, chip, center, solid(GREEN, a))?;
+                            } else {
+                                text(
+                                    tr("Sẵn sàng", "Ready"),
+                                    F_LABEL,
+                                    rect(dr.right - 54.0 * s, dr.top, dr.right - 8.0 * s, dr.bottom),
+                                    trail,
+                                    grey(1.0, a * 0.42),
+                                )?;
+                            }
                         }
                     }
                 }

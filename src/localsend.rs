@@ -133,9 +133,6 @@ pub struct Transfer {
 
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
-    pub active: bool,
-    pub alias: String,
-    pub port: u16,
     pub devices: Vec<Device>,
     pub queued: Vec<QueuedItem>,
     pub incoming: Option<Incoming>,
@@ -485,14 +482,16 @@ impl LocalSend {
         let now = Instant::now();
         g.devices.retain(|d| now.duration_since(d.last_seen) < DEVICE_TTL);
         Snapshot {
-            active: g.active,
-            alias: g.alias.clone(),
-            port: g.port,
             devices: g.devices.clone(),
             queued: g.queued.clone(),
             incoming: g.incoming.clone(),
             transfer: g.transfer.clone(),
         }
+    }
+
+    #[cfg(test)]
+    fn is_active(&self) -> bool {
+        self.inner.lock().unwrap().active
     }
 }
 
@@ -1832,7 +1831,7 @@ mod tests {
     fn starts_strictly_idle_when_created() {
         let ls = LocalSend::new(HWND::default());
         let snap = ls.snapshot();
-        assert!(!snap.active, "LocalSend must not run when page is closed");
+        assert!(!ls.is_active(), "LocalSend must not run when page is closed");
         assert!(snap.devices.is_empty());
         assert!(ls.bubble_progress().is_none());
     }
