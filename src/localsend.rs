@@ -21,6 +21,13 @@ use windows::Win32::Networking::WinHttp::{
     WINHTTP_QUERY_STATUS_CODE,
 };
 use windows_collections::{IIterable, IKeyValuePair};
+use windows::Win32::Security::Cryptography::{
+    CertCreateSelfSignCertificate, CertFreeCertificateContext, CertStrToNameW, CryptAcquireContextW,
+    CryptDestroyKey, CryptGenKey, CryptReleaseContext, ALG_ID, AT_KEYEXCHANGE, CERT_CONTEXT,
+    CERT_CREATE_SELFSIGN_FLAGS, CERT_X500_NAME_STR, CRYPT_DELETEKEYSET, CRYPT_EXPORTABLE,
+    CRYPT_INTEGER_BLOB, CRYPT_KEY_FLAGS, CRYPT_KEY_PROV_INFO, CRYPT_NEWKEYSET, CRYPT_SILENT,
+    HCRYPTPROV_OR_NCRYPT_KEY_HANDLE, PROV_RSA_AES, X509_ASN_ENCODING,
+};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
@@ -164,6 +171,7 @@ struct Inner {
     transfer: Option<Transfer>,
     sessions: HashMap<String, PendingSession>,
     cancel_flag: Arc<AtomicBool>,
+    client_cert: Option<Arc<ClientCert>>,
     picked_ready: bool,
     done_banner: Option<(String, String, Option<PathBuf>)>,
 }
@@ -198,6 +206,7 @@ impl LocalSend {
                 transfer: None,
                 sessions: HashMap::new(),
                 cancel_flag: Arc::new(AtomicBool::new(false)),
+                client_cert: None,
                 picked_ready: false,
                 done_banner: None,
             })),
@@ -240,6 +249,12 @@ impl LocalSend {
             let mut g = inner.lock().unwrap();
             g.active = true;
             g.devices.clear();
+            if g.client_cert.is_none() {
+                if let Some(cert) = ClientCert::create() {
+                    g.fingerprint = cert.fingerprint.clone();
+                    g.client_cert = Some(Arc::new(cert));
+                }
+            }
         }
         system::spawn("localsend", move || run_worker(hwnd, inner, stop));
         notify_ui(hwnd);
@@ -255,6 +270,7 @@ impl LocalSend {
         g.incoming = None;
         g.incoming_tx = None;
         g.sessions.clear();
+        g.client_cert = None;
     }
 
     pub fn refresh(&mut self) {
@@ -370,7 +386,7 @@ impl LocalSend {
     }
 
     pub fn send_to(&mut self, device_idx: usize) {
-        let (device, items, alias, fp, port, cancel) = {
+        let (device, items, alias, fp, port, cancel, cert) = {
             let mut g = self.inner.lock().unwrap();
             let Some(dev) = g.devices.get(device_idx).cloned() else { return };
             if g.queued.is_empty() {
@@ -387,13 +403,13 @@ impl LocalSend {
                 done: false,
                 error: None,
             });
-            (dev, g.queued.clone(), g.alias.clone(), g.fingerprint.clone(), g.port, cancel)
+            (dev, g.queued.clone(), g.alias.clone(), g.fingerprint.clone(), g.port, cancel, g.client_cert.clone())
         };
         let inner = self.inner.clone();
         let hwnd = self.hwnd;
         notify_ui(hwnd);
         system::spawn("localsend-send", move || {
-            let res = perform_send(&device, &items, &alias, &fp, port, &cancel, &inner, hwnd);
+            let res = perform_send(&device, &items, &alias, &fp, port, cert.as_deref(), &cancel, &inner, hwnd);
             let mut g = inner.lock().unwrap();
             match res {
                 Ok(()) => {
@@ -1041,6 +1057,7 @@ fn perform_send(
     alias: &str,
     fp: &str,
     port: u16,
+    cert: Option<&ClientCert>,
     cancel: &AtomicBool,
     inner: &Arc<Mutex<Inner>>,
     hwnd: isize,
@@ -1079,6 +1096,7 @@ fn perform_send(
         "/api/localsend/v2/prepare-upload",
         "application/json",
         prep_body.as_bytes(),
+        cert,
     )?;
 
     if status == 204 {
@@ -1119,6 +1137,7 @@ fn perform_send(
                 &path_query,
                 "text/plain",
                 txt.as_bytes(),
+                cert,
             )?;
             if st != 200 {
                 return Err(format!("Upload HTTP {st}"));
@@ -1132,6 +1151,7 @@ fn perform_send(
                 &path_query,
                 p,
                 item.size,
+                cert,
                 cancel,
                 |delta| {
                     sent_bytes += delta as u64;
@@ -1152,6 +1172,179 @@ fn perform_send(
     Ok(())
 }
 
+struct ClientCert {
+    ctx_addr: usize,
+    hprov: usize,
+    container: Vec<u16>,
+    fingerprint: String,
+}
+
+impl Drop for ClientCert {
+    fn drop(&mut self) {
+        unsafe {
+            if self.ctx_addr != 0 {
+                let _ = CertFreeCertificateContext(Some(self.ctx_addr as *const CERT_CONTEXT));
+            }
+            if self.hprov != 0 {
+                let _ = CryptReleaseContext(self.hprov, 0);
+            }
+            let mut tmp: usize = 0;
+            let _ = CryptAcquireContextW(
+                &mut tmp,
+                PCWSTR(self.container.as_ptr()),
+                None,
+                PROV_RSA_AES,
+                CRYPT_DELETEKEYSET | CRYPT_SILENT,
+            );
+        }
+    }
+}
+
+impl ClientCert {
+    fn create() -> Option<Self> {
+        let name = format!("puw-notch-ls-{}", std::process::id());
+        let mut container: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+        unsafe {
+            let mut hprov: usize = 0;
+            let mut ok = CryptAcquireContextW(
+                &mut hprov,
+                PCWSTR(container.as_ptr()),
+                None,
+                PROV_RSA_AES,
+                CRYPT_NEWKEYSET | CRYPT_SILENT,
+            );
+            if ok.is_err() {
+                ok = CryptAcquireContextW(
+                    &mut hprov,
+                    PCWSTR(container.as_ptr()),
+                    None,
+                    PROV_RSA_AES,
+                    CRYPT_SILENT,
+                );
+            }
+            if ok.is_err() || hprov == 0 {
+                return None;
+            }
+            let mut hkey = 0usize;
+            if CryptGenKey(
+                hprov,
+                ALG_ID(AT_KEYEXCHANGE.0),
+                CRYPT_KEY_FLAGS((2048 << 16) | CRYPT_EXPORTABLE.0),
+                &mut hkey,
+            )
+            .is_err()
+            {
+                let _ = CryptReleaseContext(hprov, 0);
+                return None;
+            }
+            let _ = CryptDestroyKey(hkey);
+
+            let mut encoded_len = 0u32;
+            let dn = w!("CN=LocalSend User");
+            if CertStrToNameW(X509_ASN_ENCODING, dn, CERT_X500_NAME_STR, None, None, &mut encoded_len, None).is_err() || encoded_len == 0 {
+                let _ = CryptReleaseContext(hprov, 0);
+                return None;
+            }
+            let mut dn_buf = vec![0u8; encoded_len as usize];
+            if CertStrToNameW(X509_ASN_ENCODING, dn, CERT_X500_NAME_STR, None, Some(dn_buf.as_mut_ptr()), &mut encoded_len, None).is_err() {
+                let _ = CryptReleaseContext(hprov, 0);
+                return None;
+            }
+            let subject = CRYPT_INTEGER_BLOB {
+                cbData: encoded_len,
+                pbData: dn_buf.as_mut_ptr(),
+            };
+            let kpi = CRYPT_KEY_PROV_INFO {
+                pwszContainerName: windows::core::PWSTR(container.as_mut_ptr()),
+                pwszProvName: windows::core::PWSTR::null(),
+                dwProvType: PROV_RSA_AES,
+                dwFlags: CRYPT_KEY_FLAGS(CRYPT_SILENT),
+                cProvParam: 0,
+                rgProvParam: std::ptr::null_mut(),
+                dwKeySpec: AT_KEYEXCHANGE.0,
+            };
+            let ctx = CertCreateSelfSignCertificate(
+                Some(HCRYPTPROV_OR_NCRYPT_KEY_HANDLE(hprov)),
+                &subject,
+                CERT_CREATE_SELFSIGN_FLAGS(0),
+                Some(&kpi),
+                None,
+                None,
+                None,
+                None,
+            );
+            if ctx.is_null() {
+                let _ = CryptReleaseContext(hprov, 0);
+                return None;
+            }
+            let der = std::slice::from_raw_parts((*ctx).pbCertEncoded, (*ctx).cbCertEncoded as usize);
+            let fingerprint = sha256_hex(der);
+            Some(Self {
+                ctx_addr: ctx as usize,
+                hprov,
+                container,
+                fingerprint,
+            })
+        }
+    }
+
+    unsafe fn set_on_request(&self, req: *mut std::ffi::c_void) {
+        let bytes = std::slice::from_raw_parts(self.ctx_addr as *const u8, size_of::<CERT_CONTEXT>());
+        let _ = WinHttpSetOption(Some(req), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, Some(bytes));
+    }
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut msg = data.to_vec();
+    let bit_len = (data.len() as u64) * 8;
+    msg.push(0x80);
+    while (msg.len() % 64) != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1);
+            d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        for (dst, v) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
+            *dst = dst.wrapping_add(v);
+        }
+    }
+    let mut out = String::with_capacity(64);
+    for word in h {
+        out.push_str(&format!("{word:08x}"));
+    }
+    out
+}
+
 struct WinHttpHandle(*mut std::ffi::c_void);
 impl Drop for WinHttpHandle {
     fn drop(&mut self) {
@@ -1163,7 +1356,7 @@ impl Drop for WinHttpHandle {
     }
 }
 
-unsafe fn winhttp_open_session() -> Result<WinHttpHandle, String> {
+unsafe fn winhttp_open_session(tls12_only: bool) -> Result<WinHttpHandle, String> {
     let session = WinHttpHandle(WinHttpOpen(
         w!("PUW-Notch/1.0"),
         WINHTTP_ACCESS_TYPE_NO_PROXY,
@@ -1175,13 +1368,18 @@ unsafe fn winhttp_open_session() -> Result<WinHttpHandle, String> {
         return Err("WinHttpOpen failed".into());
     }
     let _ = WinHttpSetTimeouts(session.0, 10_000, 10_000, 30_000, 65_000);
-    let tls12_13 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+    let protos = if tls12_only {
+        WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2
+    } else {
+        WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3
+    };
     if WinHttpSetOption(
         Some(session.0),
         WINHTTP_OPTION_SECURE_PROTOCOLS,
-        Some(&tls12_13.to_ne_bytes()),
+        Some(&protos.to_ne_bytes()),
     )
     .is_err()
+        && !tls12_only
     {
         let tls12 = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
         let _ = WinHttpSetOption(
@@ -1199,6 +1397,7 @@ unsafe fn winhttp_open_post(
     port: u16,
     https: bool,
     path: &str,
+    cert: Option<&ClientCert>,
 ) -> Result<(WinHttpHandle, WinHttpHandle), String> {
     let host_w: Vec<u16> = host.encode_utf16().chain(Some(0)).collect();
     let conn = WinHttpHandle(WinHttpConnect(session, PCWSTR(host_w.as_ptr()), port, 0));
@@ -1231,8 +1430,11 @@ unsafe fn winhttp_open_post(
             WINHTTP_OPTION_SECURITY_FLAGS,
             Some(&sec_flags.to_ne_bytes()),
         );
-        // WINHTTP_NO_CLIENT_CERT_CONTEXT: answer optional TLS CertificateRequest with no client cert
-        let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+        if let Some(c) = cert {
+            c.set_on_request(req.0);
+        } else {
+            let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+        }
     }
     Ok((conn, req))
 }
@@ -1244,13 +1446,48 @@ fn http_post_bytes(
     path: &str,
     content_type: &str,
     body: &[u8],
+    cert: Option<&ClientCert>,
 ) -> Result<(u32, String), String> {
-    unsafe {
-        let session = winhttp_open_session()?;
-        let (_conn, req) = winhttp_open_post(session.0, host, port, https, path)?;
-        let hdr = format!("Content-Type: {content_type}\r\n");
-        let hdr_w: Vec<u16> = hdr.encode_utf16().collect();
-        let mut send_ok = WinHttpSendRequest(
+    for tls12_only in [false, true] {
+        let res = unsafe { http_post_bytes_once(host, port, https, path, content_type, body, cert, tls12_only) };
+        match res {
+            Ok(v) => return Ok(v),
+            Err((12175, _)) if https && !tls12_only => continue,
+            Err((_, msg)) => return Err(msg),
+        }
+    }
+    unreachable!()
+}
+
+unsafe fn http_post_bytes_once(
+    host: &str,
+    port: u16,
+    https: bool,
+    path: &str,
+    content_type: &str,
+    body: &[u8],
+    cert: Option<&ClientCert>,
+    tls12_only: bool,
+) -> Result<(u32, String), (u32, String)> {
+    let session = winhttp_open_session(tls12_only).map_err(|m| (0, m))?;
+    let (_conn, req) = winhttp_open_post(session.0, host, port, https, path, cert).map_err(|m| (0, m))?;
+    let hdr = format!("Content-Type: {content_type}\r\n");
+    let hdr_w: Vec<u16> = hdr.encode_utf16().collect();
+    let mut send_ok = WinHttpSendRequest(
+        req.0,
+        Some(&hdr_w),
+        Some(body.as_ptr().cast()),
+        body.len() as u32,
+        body.len() as u32,
+        0,
+    );
+    if send_ok.is_err() && https && GetLastError().0 == 12044 {
+        if let Some(c) = cert {
+            c.set_on_request(req.0);
+        } else {
+            let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+        }
+        send_ok = WinHttpSendRequest(
             req.0,
             Some(&hdr_w),
             Some(body.as_ptr().cast()),
@@ -1258,31 +1495,20 @@ fn http_post_bytes(
             body.len() as u32,
             0,
         );
-        if send_ok.is_err() && https && GetLastError().0 == 12044 {
-            let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
-            send_ok = WinHttpSendRequest(
-                req.0,
-                Some(&hdr_w),
-                Some(body.as_ptr().cast()),
-                body.len() as u32,
-                body.len() as u32,
-                0,
-            );
-        }
-        if send_ok.is_err() {
-            let err = GetLastError().0;
-            system::log(&format!("localsend: winhttp failed err={err} host={host}:{port} https={https} path={path}"));
-            return Err(format!("{} ({err})", tr("Không kết nối được", "Connection failed")));
-        }
-        if WinHttpReceiveResponse(req.0, std::ptr::null_mut()).is_err() {
-            let err = GetLastError().0;
-            system::log(&format!("localsend: winhttp recv failed err={err} host={host}:{port} https={https} path={path}"));
-            return Err(format!("{} ({err})", tr("Không kết nối được", "Connection failed")));
-        }
-        let status = query_winhttp_status(req.0);
-        let text = read_winhttp_response(req.0);
-        Ok((status, text))
     }
+    if send_ok.is_err() {
+        let err = GetLastError().0;
+        system::log(&format!("localsend: winhttp failed err={err} tls12={tls12_only} host={host}:{port} https={https} path={path}"));
+        return Err((err, format!("{} ({err})", tr("Không kết nối được", "Connection failed"))));
+    }
+    if WinHttpReceiveResponse(req.0, std::ptr::null_mut()).is_err() {
+        let err = GetLastError().0;
+        system::log(&format!("localsend: winhttp recv failed err={err} tls12={tls12_only} host={host}:{port} https={https} path={path}"));
+        return Err((err, format!("{} ({err})", tr("Không kết nối được", "Connection failed"))));
+    }
+    let status = query_winhttp_status(req.0);
+    let text = read_winhttp_response(req.0);
+    Ok((status, text))
 }
 
 fn http_upload_file(
@@ -1292,18 +1518,23 @@ fn http_upload_file(
     path: &str,
     file_path: &Path,
     size: u64,
+    cert: Option<&ClientCert>,
     cancel: &AtomicBool,
     mut on_chunk: impl FnMut(usize),
 ) -> Result<(), String> {
     let mut file = File::open(file_path).map_err(|_| tr("Không mở được tệp", "Cannot open file").to_string())?;
     unsafe {
-        let session = winhttp_open_session()?;
-        let (_conn, req) = winhttp_open_post(session.0, host, port, https, path)?;
+        let session = winhttp_open_session(false)?;
+        let (_conn, req) = winhttp_open_post(session.0, host, port, https, path, cert)?;
         let hdr: Vec<u16> = "Content-Type: application/octet-stream\r\n".encode_utf16().collect();
         let total_len = size.min(u32::MAX as u64) as u32;
         let mut send_ok = WinHttpSendRequest(req.0, Some(&hdr), None, 0, total_len, 0);
         if send_ok.is_err() && https && GetLastError().0 == 12044 {
-            let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+            if let Some(c) = cert {
+                c.set_on_request(req.0);
+            } else {
+                let _ = WinHttpSetOption(Some(req.0), WINHTTP_OPTION_CLIENT_CERT_CONTEXT, None);
+            }
             send_ok = WinHttpSendRequest(req.0, Some(&hdr), None, 0, total_len, 0);
         }
         if send_ok.is_err() {
@@ -1605,5 +1836,19 @@ mod tests {
         assert!(dev.https);
         assert!(reply);
         assert!(parse_peer_json(json, "192.168.1.20", "peer-1").is_none());
+    }
+
+    #[test]
+    fn computes_sha256_hex_and_creates_self_signed_cert() {
+        assert_eq!(
+            sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let cert = ClientCert::create().expect("CryptoAPI self-signed cert should succeed");
+        assert_eq!(cert.fingerprint.len(), 64);
     }
 }
