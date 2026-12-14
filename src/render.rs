@@ -265,6 +265,8 @@ pub enum Button {
     LsAccept,
     LsDecline,
     LsCancel,
+    LsAppStore,
+    LsPlayStore,
 }
 
 impl Button {

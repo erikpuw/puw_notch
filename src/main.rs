@@ -1293,6 +1293,12 @@ impl App {
             Button::LsAccept => self.localsend.respond_incoming(true),
             Button::LsDecline => self.localsend.respond_incoming(false),
             Button::LsCancel => self.localsend.cancel_transfer(),
+            Button::LsAppStore => unsafe {
+                ShellExecuteW(None, w!("open"), w!("https://apps.apple.com/app/localsend/id1661733229"), None, None, SW_SHOWNORMAL);
+            },
+            Button::LsPlayStore => unsafe {
+                ShellExecuteW(None, w!("open"), w!("https://play.google.com/store/apps/details?id=org.localsend.localsend_app"), None, None, SW_SHOWNORMAL);
+            },
             Button::TaskDueOpen => {
                 if let Some(i) = render::picked(self.task_sel, self.tasks.items.len()) {
                     let date = task::date_of(self.tasks.items[i].due);

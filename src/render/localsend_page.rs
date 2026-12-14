@@ -42,11 +42,19 @@ pub(super) fn buttons(
         out.push((Button::LsDecline, r(rx + bw + 8.0, BOT_Y - 26.0, bw, 24.0)));
     } else {
         out.push((Button::LsRefresh, r(rx + rw - 22.0, TOP_Y, 22.0, 20.0)));
-        for i in 0..devices.min(MAX_DEVICES) {
-            out.push((
-                Button::LsSend(i),
-                r(rx, DEV_ROW_Y + i as f32 * DEV_ROW_H, rw, DEV_ROW_H - 4.0),
-            ));
+        if devices == 0 {
+            let bw = 76.0;
+            let gap = 8.0;
+            let sx = rx + (rw - (bw * 2.0 + gap)) * 0.5;
+            out.push((Button::LsAppStore, r(sx, BOT_Y - 22.0, bw, 20.0)));
+            out.push((Button::LsPlayStore, r(sx + bw + gap, BOT_Y - 22.0, bw, 20.0)));
+        } else {
+            for i in 0..devices.min(MAX_DEVICES) {
+                out.push((
+                    Button::LsSend(i),
+                    r(rx, DEV_ROW_Y + i as f32 * DEV_ROW_H, rw, DEV_ROW_H - 4.0),
+                ));
+            }
         }
     }
     out
@@ -307,32 +315,45 @@ impl Renderer {
                 }
                 if snap.devices.is_empty() {
                     let mid_x = (rx + cr) * 0.5;
-                    let mid_y = (DEV_ROW_Y + 24.0) * s;
+                    let mid_y = (DEV_ROW_Y + 14.0) * s;
                     rt.FillEllipse(
-                        &D2D1_ELLIPSE { point: Vector2 { X: mid_x, Y: mid_y }, radiusX: 15.0 * s, radiusY: 15.0 * s },
+                        &D2D1_ELLIPSE { point: Vector2 { X: mid_x, Y: mid_y }, radiusX: 13.5 * s, radiusY: 13.5 * s },
                         &self.brush(grey(1.0, a * 0.08))?,
                     );
                     text(
                         ICON_SHARE,
                         F_SMALL_ICON,
-                        rect(mid_x - 15.0 * s, mid_y - 15.0 * s, mid_x + 15.0 * s, mid_y + 15.0 * s),
+                        rect(mid_x - 13.5 * s, mid_y - 13.5 * s, mid_x + 13.5 * s, mid_y + 13.5 * s),
                         center,
                         grey(1.0, a * 0.55),
                     )?;
                     text(
                         tr("Chưa thấy thiết bị", "No devices nearby"),
                         F_BODY,
-                        rect(rx, (DEV_ROW_Y + 46.0) * s, cr, (DEV_ROW_Y + 64.0) * s),
+                        rect(rx, (DEV_ROW_Y + 32.0) * s, cr, (DEV_ROW_Y + 49.0) * s),
                         center,
                         grey(1.0, a * 0.78),
                     )?;
                     text(
                         tr("Mở LocalSend cùng Wi-Fi", "Open LocalSend on the same Wi-Fi"),
                         F_LABEL,
-                        rect(rx, (DEV_ROW_Y + 64.0) * s, cr, (DEV_ROW_Y + 80.0) * s),
+                        rect(rx, (DEV_ROW_Y + 49.0) * s, cr, (DEV_ROW_Y + 65.0) * s),
                         center,
                         grey(1.0, a * 0.45),
                     )?;
+                    for (btn, lbl) in [
+                        (Button::LsAppStore, "App Store"),
+                        (Button::LsPlayStore, tr("CH Play", "Google Play")),
+                    ] {
+                        if let Some(br) = rect_of(btn) {
+                            let hot = hovered == Some(btn);
+                            rt.FillRoundedRectangle(
+                                &rounded(br, 10.0 * s),
+                                &self.brush(grey(1.0, a * if hot { 0.20 } else { 0.10 }))?,
+                            );
+                            text(lbl, F_LABEL, br, center, grey(1.0, a * if hot { 1.0 } else { 0.82 }))?;
+                        }
+                    }
                 } else {
                     for (i, dev) in snap.devices.iter().take(MAX_DEVICES).enumerate() {
                         if let Some(dr) = rect_of(Button::LsSend(i)) {
