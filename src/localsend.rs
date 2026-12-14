@@ -8,14 +8,15 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use windows::core::{w, Interface, HSTRING, PCWSTR};
+use windows::core::{s, w, Interface, HSTRING, PCWSTR};
 use windows::Data::Json::{IJsonValue, JsonObject};
 use windows::Win32::Foundation::{GetLastError, HANDLE, HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
     WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
-    WinHttpSetTimeouts, WinHttpWriteData, WINHTTP_ACCESS_TYPE_NO_PROXY, WINHTTP_FLAG_SECURE,
-    WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
+    WinHttpSetStatusCallback, WinHttpSetTimeouts, WinHttpWriteData, WINHTTP_ACCESS_TYPE_NO_PROXY,
+    WINHTTP_CALLBACK_FLAG_SECURE_FAILURE, WINHTTP_CALLBACK_STATUS_SECURE_FAILURE,
+    WINHTTP_FLAG_SECURE, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
     WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_OPTION_CLIENT_CERT_CONTEXT,
     WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_OPTION_SECURITY_FLAGS, WINHTTP_QUERY_FLAG_NUMBER,
     WINHTTP_QUERY_STATUS_CODE,
@@ -24,9 +25,10 @@ use windows_collections::{IIterable, IKeyValuePair};
 use windows::Win32::Security::Cryptography::{
     CertCreateSelfSignCertificate, CertFreeCertificateContext, CertStrToNameW, CryptAcquireContextW,
     CryptDestroyKey, CryptGenKey, CryptReleaseContext, ALG_ID, AT_KEYEXCHANGE, CERT_CONTEXT,
-    CERT_CREATE_SELFSIGN_FLAGS, CERT_X500_NAME_STR, CRYPT_DELETEKEYSET, CRYPT_EXPORTABLE,
-    CRYPT_INTEGER_BLOB, CRYPT_KEY_FLAGS, CRYPT_KEY_PROV_INFO, CRYPT_NEWKEYSET, CRYPT_SILENT,
-    HCRYPTPROV_OR_NCRYPT_KEY_HANDLE, PROV_RSA_AES, X509_ASN_ENCODING,
+    CERT_CREATE_SELFSIGN_FLAGS, CERT_X500_NAME_STR, CRYPT_ALGORITHM_IDENTIFIER,
+    CRYPT_DELETEKEYSET, CRYPT_EXPORTABLE, CRYPT_INTEGER_BLOB, CRYPT_KEY_FLAGS, CRYPT_KEY_PROV_INFO,
+    CRYPT_NEWKEYSET, CRYPT_SILENT, HCRYPTPROV_OR_NCRYPT_KEY_HANDLE, PROV_RSA_AES,
+    X509_ASN_ENCODING,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
@@ -1263,12 +1265,16 @@ impl ClientCert {
                 rgProvParam: std::ptr::null_mut(),
                 dwKeySpec: AT_KEYEXCHANGE.0,
             };
+            let sig_alg = CRYPT_ALGORITHM_IDENTIFIER {
+                pszObjId: windows::core::PSTR(s!("1.2.840.113549.1.1.11").as_ptr() as _),
+                Parameters: CRYPT_INTEGER_BLOB::default(),
+            };
             let ctx = CertCreateSelfSignCertificate(
                 Some(HCRYPTPROV_OR_NCRYPT_KEY_HANDLE(hprov)),
                 &subject,
                 CERT_CREATE_SELFSIGN_FLAGS(0),
                 Some(&kpi),
-                None,
+                Some(&sig_alg),
                 None,
                 None,
                 None,
@@ -1345,11 +1351,25 @@ fn sha256_hex(data: &[u8]) -> String {
     out
 }
 
+unsafe extern "system" fn winhttp_status_cb(
+    _h: *mut std::ffi::c_void,
+    _ctx: usize,
+    status: u32,
+    info: *mut std::ffi::c_void,
+    info_len: u32,
+) {
+    if status == WINHTTP_CALLBACK_STATUS_SECURE_FAILURE && !info.is_null() && info_len >= 4 {
+        let flags = *(info as *const u32);
+        system::log(&format!("localsend: tls secure_failure flags=0x{flags:08x}"));
+    }
+}
+
 struct WinHttpHandle(*mut std::ffi::c_void);
 impl Drop for WinHttpHandle {
     fn drop(&mut self) {
         if !self.0.is_null() {
             unsafe {
+                let _ = WinHttpSetStatusCallback(self.0, None, 0, 0);
                 let _ = WinHttpCloseHandle(self.0);
             }
         }
@@ -1423,6 +1443,12 @@ unsafe fn winhttp_open_post(
         return Err("WinHttpOpenRequest failed".into());
     }
     if https {
+        let _ = WinHttpSetStatusCallback(
+            req.0,
+            Some(winhttp_status_cb),
+            WINHTTP_CALLBACK_FLAG_SECURE_FAILURE,
+            0,
+        );
         // SECURITY_FLAG_IGNORE_ALL_CERT_ERRORS: UNKNOWN_CA (0x100) | WRONG_USAGE (0x200) | CN_INVALID (0x1000) | DATE_INVALID (0x2000)
         let sec_flags: u32 = 0x0000_3300;
         let _ = WinHttpSetOption(
