@@ -1008,6 +1008,14 @@ unsafe fn logo_pixels(wic: &IWICImagingFactory) -> Option<(u32, u32, Vec<u8>)> {
     bgra_pixels(wic, &scaler.into())
 }
 
+unsafe fn png_pixels(wic: &IWICImagingFactory, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let stream = wic.CreateStream().ok()?;
+    stream.InitializeFromMemory(bytes).ok()?;
+    let decoder = wic.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
+    let frame = decoder.GetFrame(0).ok()?;
+    bgra_pixels(wic, &frame.into())
+}
+
 unsafe fn bgra_pixels(wic: &IWICImagingFactory, src: &IWICBitmapSource) -> Option<(u32, u32, Vec<u8>)> {
     let conv = wic.CreateFormatConverter().ok()?;
     conv.Initialize(src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeMedianCut).ok()?;
@@ -1030,6 +1038,7 @@ struct Prep<'a> {
     lyric_heights: &'a [f32],
     lyric_tops: &'a [f32],
     moon_line: &'a Option<(&'static icons::Icon, Vec<ID2D1PathGeometry>)>,
+    store_badges: &'a [Option<ID2D1Bitmap>; 2],
     tint: (f32, f32, f32),
     level: f32,
     fonts: &'a [IDWriteTextFormat],
@@ -1608,6 +1617,31 @@ impl Renderer {
         self.app_icons.get(KEY).cloned().flatten()
     }
 
+    fn store_badges(&mut self) -> [Option<ID2D1Bitmap>; 2] {
+        const KEYS: [&str; 2] = ["puw:badge:apple", "puw:badge:google"];
+        const BYTES: [&[u8]; 2] = [
+            include_bytes!("../assets/badge-appstore.png"),
+            include_bytes!("../assets/badge-googleplay.png"),
+        ];
+        for (key, bytes) in KEYS.iter().zip(BYTES.iter()) {
+            if !self.app_icons.contains_key(*key) {
+                let bitmap = self.wic.as_ref().and_then(|wic| unsafe { png_pixels(wic, bytes) }).and_then(|(w, h, px)| unsafe {
+                    let props = D2D1_BITMAP_PROPERTIES {
+                        pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                    };
+                    self.rt.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(px.as_ptr() as *const _), w * 4, &props).ok()
+                });
+                self.app_icons.insert((*key).to_string(), bitmap);
+            }
+        }
+        [
+            self.app_icons.get(KEYS[0]).cloned().flatten(),
+            self.app_icons.get(KEYS[1]).cloned().flatten(),
+        ]
+    }
+
     pub fn set_page_open(&self, open: bool) {
         self.icon_loader.page_open.store(open, Ordering::Relaxed);
     }
@@ -2028,6 +2062,7 @@ impl Renderer {
         let banner_image: Option<ID2D1Bitmap> = v.banner.filter(|_| v.mode == Mode::Alert).and_then(|b| b.image.as_deref()).and_then(|p| self.app_icon(&format!("img:{p}")));
         let banner_app: Option<ID2D1Bitmap> = v.banner.filter(|b| v.mode == Mode::Alert && b.kind() == BannerKind::Notification)
             .and_then(|b| b.app_id.clone()).and_then(|id| self.banner_icon(&id));
+        let store_badges = if page == Some(Page::LocalSend) { self.store_badges() } else { [None, None] };
         match v.mode {
             Mode::Expanded => self.owner = Owner::Panel,
             Mode::Alert => self.owner = Owner::Banner,
@@ -2229,7 +2264,7 @@ impl Renderer {
                 None => shape,
             };
             let prep = Prep { weather_line: &weather_line, weather_empty: &weather_empty, hour_lines: &hour_lines, focus_icons: &focus_icons, figure_icons: &figure_icons, player_icons: &player_icons,
-                note_icons: &note_icons, lyric_heights: &lyric_heights, lyric_tops: &lyric_tops, moon_line: &moon_line, tint, level, fonts: &fonts };
+                note_icons: &note_icons, lyric_heights: &lyric_heights, lyric_tops: &lyric_tops, moon_line: &moon_line, store_badges: &store_badges, tint, level, fonts: &fonts };
             let ctx = Ctx { v, s, l, r, cx, nh, gy, shape: &shape, text: &text, width: &width, micon: &micon, wx_icon: &draw_wx_icon, cover: &draw_cover };
             let glass_opacity = if glass_active && !liquid_rendered { 1.0 } else { 0.0 };
             let has_glass_fx = bg_alpha < 0.999 && self.glass_style != notch::GlassStyle::Flat;

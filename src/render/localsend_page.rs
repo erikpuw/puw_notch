@@ -43,11 +43,13 @@ pub(super) fn buttons(
     } else {
         out.push((Button::LsRefresh, r(rx + rw - 22.0, TOP_Y, 22.0, 20.0)));
         if devices == 0 {
-            let bw = 88.0;
+            let bh = 25.0;
+            let aw = 75.0;
+            let gw = 85.0;
             let gap = 8.0;
-            let sx = rx + (rw - (bw * 2.0 + gap)) * 0.5;
-            out.push((Button::LsAppStore, r(sx, BOT_Y - 24.0, bw, 22.0)));
-            out.push((Button::LsPlayStore, r(sx + bw + gap, BOT_Y - 24.0, bw, 22.0)));
+            let sx = rx + (rw - (aw + gap + gw)) * 0.5;
+            out.push((Button::LsAppStore, r(sx, BOT_Y - 26.0, aw, bh)));
+            out.push((Button::LsPlayStore, r(sx + aw + gap, BOT_Y - 26.0, gw, bh)));
         } else {
             for i in 0..devices.min(MAX_DEVICES) {
                 out.push((
@@ -66,6 +68,7 @@ impl Renderer {
         text: &dyn Fn(&str, usize, D2D_RECT_F, DWRITE_TEXT_ALIGNMENT, D2D1_COLOR_F) -> Result<()>,
         btns: &[(Button, D2D_RECT_F)],
         snap: &Snapshot,
+        badges: &[Option<ID2D1Bitmap>; 2],
         (cl, cr): (f32, f32),
         s: f32,
         a: f32,
@@ -315,7 +318,7 @@ impl Renderer {
                 }
                 if snap.devices.is_empty() {
                     let mid_x = (rx + cr) * 0.5;
-                    let mid_y = (DEV_ROW_Y + 14.0) * s;
+                    let mid_y = (DEV_ROW_Y + 11.0) * s;
                     rt.FillEllipse(
                         &D2D1_ELLIPSE { point: Vector2 { X: mid_x, Y: mid_y }, radiusX: 13.5 * s, radiusY: 13.5 * s },
                         &self.brush(grey(1.0, a * 0.08))?,
@@ -330,52 +333,44 @@ impl Renderer {
                     text(
                         tr("Chưa thấy thiết bị", "No devices nearby"),
                         F_BODY,
-                        rect(rx, (DEV_ROW_Y + 32.0) * s, cr, (DEV_ROW_Y + 49.0) * s),
+                        rect(rx, (DEV_ROW_Y + 27.0) * s, cr, (DEV_ROW_Y + 43.0) * s),
                         center,
                         grey(1.0, a * 0.78),
                     )?;
                     text(
                         tr("Mở LocalSend cùng Wi-Fi", "Open LocalSend on the same Wi-Fi"),
                         F_LABEL,
-                        rect(rx, (DEV_ROW_Y + 49.0) * s, cr, (DEV_ROW_Y + 65.0) * s),
+                        rect(rx, (DEV_ROW_Y + 43.0) * s, cr, (DEV_ROW_Y + 58.0) * s),
                         center,
                         grey(1.0, a * 0.45),
                     )?;
-                    for (btn, lbl) in [
-                        (Button::LsAppStore, "App Store"),
-                        (Button::LsPlayStore, tr("CH Play", "Google Play")),
+                    for ((btn, bmp), lbl) in [
+                        ((Button::LsAppStore, &badges[0]), "App Store"),
+                        ((Button::LsPlayStore, &badges[1]), tr("CH Play", "Google Play")),
                     ] {
                         if let Some(br) = rect_of(btn) {
                             let hot = hovered == Some(btn);
-                            rt.FillRoundedRectangle(
-                                &rounded(br, 11.0 * s),
-                                &self.brush(grey(1.0, a * if hot { 0.20 } else { 0.10 }))?,
-                            );
-                            let ink_c = grey(1.0, a * if hot { 1.0 } else { 0.85 });
-                            let ink = self.brush(ink_c)?;
-                            let (ix, iy) = (br.left + 13.0 * s, (br.top + br.bottom) * 0.5);
-                            if btn == Button::LsAppStore {
-                                let sw = 1.35 * s;
-                                rt.DrawLine(Vector2 { X: ix, Y: iy - 4.2 * s }, Vector2 { X: ix - 3.6 * s, Y: iy + 3.8 * s }, &ink, sw, &self.round);
-                                rt.DrawLine(Vector2 { X: ix, Y: iy - 4.2 * s }, Vector2 { X: ix + 3.6 * s, Y: iy + 3.8 * s }, &ink, sw, &self.round);
-                                rt.DrawLine(Vector2 { X: ix - 4.2 * s, Y: iy + 1.5 * s }, Vector2 { X: ix + 4.2 * s, Y: iy + 1.5 * s }, &ink, sw, &self.round);
+                            if let Some(bmp) = bmp {
+                                rt.DrawBitmap(
+                                    bmp,
+                                    Some(&br),
+                                    a * if hot { 1.0 } else { 0.88 },
+                                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                                    None,
+                                );
                             } else {
-                                let tri = self.factory.CreatePathGeometry()?;
-                                let sink = tri.Open()?;
-                                sink.BeginFigure(Vector2 { X: ix - 3.2 * s, Y: iy - 4.2 * s }, D2D1_FIGURE_BEGIN_FILLED);
-                                sink.AddLine(Vector2 { X: ix + 4.2 * s, Y: iy });
-                                sink.AddLine(Vector2 { X: ix - 3.2 * s, Y: iy + 4.2 * s });
-                                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                                sink.Close()?;
-                                rt.FillGeometry(&tri, &ink, None);
+                                rt.FillRoundedRectangle(
+                                    &rounded(br, 6.0 * s),
+                                    &self.brush(grey(1.0, a * if hot { 0.20 } else { 0.10 }))?,
+                                );
+                                text(
+                                    lbl,
+                                    F_LABEL,
+                                    br,
+                                    center,
+                                    grey(1.0, a * if hot { 1.0 } else { 0.85 }),
+                                )?;
                             }
-                            text(
-                                lbl,
-                                F_LABEL,
-                                rect(br.left + 21.0 * s, br.top, br.right - 6.0 * s, br.bottom),
-                                center,
-                                ink_c,
-                            )?;
                         }
                     }
                 } else {
