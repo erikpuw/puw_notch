@@ -47,7 +47,7 @@ A page hidden in Settings stops completely.
 | **Weather** | Type a city once: temperature, the next 5 slots on a curve with the chance of rain, feels like, humidity, wind, °C \| °F. The sun button switches to the sun's path. Open-Meteo data, or wttr.in when Open-Meteo runs out of requests. |
 | **Calendar** | One month, weeks from Monday, the picked day large on the left. No holidays. On a PC set to Vietnam, China, Hong Kong, Macao, Taiwan or Korea, a **Solar \| Lunar** choice shows the lunar calendar. |
 | **Limits** | 5-hour and weekly limits of Claude, Codex and Antigravity, a tab per app, only for the apps on the PC. A banner warns at 80 % and 95 %. |
-| **LocalSend** | Send and receive files or clipboard text over LAN with iOS, Android, and PCs running LocalSend. The port only opens while this page is open so nothing runs in the background or arrives uninvited; incoming files ask for confirmation, and closing the panel moves progress to the side bubble. |
+| **LocalSend** | Send and receive photos, files, or copied text with phones and computers on the same Wi-Fi using the [LocalSend](https://localsend.org) app (free on the App Store and Google Play). Receiving stays off until you open this page so nothing arrives by mistake; dragging a file to the top edge opens the page for you, and closing the panel moves active progress to the side bubble. |
 
 The Limits page reads this PC only and sends nothing: Claude from the file its desktop app writes (Claude Code in a terminal through `statusLine`), Codex from the session logs in `~/.codex`, Antigravity from the app itself while it is open.
 
@@ -80,8 +80,8 @@ Turn on in **Settings → Features → Live activities** (off by default). While
 | ![Calendar](assets/screenshots/en/page-calendar.png)<br>**Calendar**: the day large, weeks from Monday, ‹ › change the month | ![Lunar calendar](assets/screenshots/en/page-calendar-lunar.png)<br>**Lunar**: the Solar \| Lunar choice swaps the grid's numbers (only where the region has one) |
 |---|---|
 
-| ![Task](assets/screenshots/en/page-task.png)<br>**Task**: this week with a coloured dot per day, and the scheduled tasks on the right |
-|---|
+| ![Task](assets/screenshots/en/page-task.png)<br>**Task**: this week with a coloured dot per day, and the scheduled tasks on the right | ![LocalSend](assets/screenshots/en/page-localsend.png)<br>**LocalSend**: drop files or paste text on the left, click a nearby phone or computer on the right to send |
+|---|---|
 
 | ![Wi-Fi on](assets/screenshots/en/banner-wifi.png)<br>**Wi-Fi on**: the connection, then the VPN that was up before | ![Airplane mode off](assets/screenshots/en/banner-airplane-off.png)<br>**Airplane mode off**: the steps are listed from the start and tick off as they happen |
 |---|---|

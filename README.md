@@ -47,7 +47,7 @@ Trang đã ẩn trong Cài đặt thì ngừng hẳn.
 | **Thời tiết** | Gõ tên thành phố một lần: nhiệt độ, 5 mốc giờ tới trên một đường cong kèm khả năng mưa, cảm giác, độ ẩm, gió, °C \| °F. Nút mặt trời đổi sang đường đi của mặt trời. Dữ liệu Open-Meteo, khi Open-Meteo hết lượt thì lấy từ wttr.in. |
 | **Lịch** | Một tháng, tuần từ thứ Hai, ngày chọn hiện lớn bên trái. Không có ngày lễ. Ở máy đặt vùng Việt Nam, Trung Quốc, Hồng Kông, Ma Cao, Đài Loan hoặc Hàn Quốc có nút **Dương \| Âm** để xem âm lịch. |
 | **Giới hạn** | Hạn mức 5 giờ và tuần của Claude, Codex, Antigravity, mỗi app một tab, chỉ hiện app có trên máy. Banner báo khi qua 80% và 95%. |
-| **LocalSend** | Gửi và nhận file, đoạn chữ qua Wi-Fi với iOS, Android và PC dùng app LocalSend. Chỉ mở cổng LAN khi vào trang này để tránh gửi nhầm và giữ 0% CPU lúc nghỉ; nhận file cần bấm xác nhận, thu notch lại thì tiến độ chuyển ra bong bóng. |
+| **LocalSend** | Gửi và nhận ảnh, tệp hay đoạn chữ với điện thoại và máy tính cùng Wi-Fi qua app [LocalSend](https://localsend.org) (có sẵn trên App Store và Google Play). Chỉ mở nhận khi bạn vào trang này để tránh bị gửi nhầm; kéo tệp lên mép trên là notch tự mở để thả, còn khi đang truyền mà đóng bảng thì tiến độ chuyển ra bong bóng bên cạnh. |
 
 Trang Giới hạn chỉ đọc dữ liệu trên máy, không gửi đi đâu: Claude đọc file do app desktop ghi (Claude Code ở terminal qua `statusLine`), Codex đọc log phiên trong `~/.codex`, Antigravity hỏi chính app khi nó đang mở.
 
@@ -80,8 +80,8 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 | ![Lịch](assets/screenshots/page-calendar.png)<br>**Lịch**: ngày lớn, tuần từ thứ Hai, ‹ › đổi tháng | ![Lịch âm](assets/screenshots/page-calendar-lunar.png)<br>**Âm lịch**: nút Dương \| Âm đổi số trên lưới (chỉ ở vùng có âm lịch) |
 |---|---|
 
-| ![Task](assets/screenshots/page-task.png)<br>**Task**: tuần này với chấm màu cho từng ngày, bên phải là các task đã lên lịch |
-|---|
+| ![Task](assets/screenshots/page-task.png)<br>**Task**: tuần này với chấm màu cho từng ngày, bên phải là các task đã lên lịch | ![LocalSend](assets/screenshots/page-localsend.png)<br>**LocalSend**: thả tệp hoặc dán chữ bên trái, bấm chọn điện thoại hay máy tính bên phải để gửi |
+|---|---|
 
 | ![Bật Wi-Fi](assets/screenshots/banner-wifi.png)<br>**Bật Wi-Fi**: kết nối mạng, rồi VPN đã chạy trước đó | ![Tắt chế độ máy bay](assets/screenshots/banner-airplane-off.png)<br>**Tắt chế độ máy bay**: các bước hiện sẵn, tích dần khi xong |
 |---|---|

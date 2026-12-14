@@ -3739,7 +3739,7 @@ mod tests {
                 readme_task(tl("Gửi lương tháng", "Send the monthly pay"), crate::task::Repeat::Monthly, 202611100900, vec![], false),
                 readme_task(tl("Đóng BHXH", "Pay social insurance"), crate::task::Repeat::Once, 202611060900, vec![20261106], true),
             ];
-            let shots: [(&str, Mode, Option<&Track>, Page, bool, &State, Option<Battery>, &str, &str); 19] = [
+            let shots: [(&str, Mode, Option<&Track>, Page, bool, &State, Option<Battery>, &str, &str); 20] = [
                 ("page-nav", Mode::Expanded, Some(&playing), Page::Music, false, &none, charging(70), "23:16", "T7, 24/10"),
                 ("pill-idle", Mode::Collapsed, None, Page::Music, false, &none, charging(76), "20:50", ""),
                 ("robot", Mode::Collapsed, None, Page::Music, false, &none, on_battery, "20:50", ""),
@@ -3759,6 +3759,7 @@ mod tests {
                 ("page-calendar", Mode::Expanded, None, Page::Calendar, false, &none, on_battery, "04:21", "T7, 7/11"),
                 ("page-calendar-lunar", Mode::Expanded, None, Page::Calendar, false, &none, on_battery, "04:21", "T7, 7/11"),
                 ("page-task", Mode::Expanded, None, Page::Task, false, &none, on_battery, "10:00", "T7, 7/11"),
+                ("page-localsend", Mode::Expanded, None, Page::LocalSend, false, &none, charging(79), "22:50", "T2, 14/12"),
             ];
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if english { "target/readme-en" } else { "target/readme" });
             std::fs::create_dir_all(&dir).unwrap();
@@ -3786,6 +3787,19 @@ mod tests {
                     focus: if name.ends_with("-focus") { &running_focus } else { &Focus::default() }, health: HealthView { h: &health, now: 1_000_000, minute_of_day: 840, settings: None } };
                 let mut renderer = Renderer::new().unwrap();
                 renderer.grab = true;
+                if name == "page-localsend" {
+                    use crate::localsend::{Device, DeviceType, Snapshot};
+                    let now = Instant::now();
+                    renderer.localsend = Snapshot {
+                        devices: vec![
+                            Device { id: "d1".into(), alias: tl("iPhone của Minh", "Alex's iPhone").into(), model: "iPhone".into(), device_type: DeviceType::Mobile, ip: "192.168.1.14".into(), port: 53317, https: true, last_seen: now },
+                            Device { id: "d2".into(), alias: "MacBook Air".into(), model: "macOS".into(), device_type: DeviceType::Desktop, ip: "192.168.1.22".into(), port: 53317, https: true, last_seen: now },
+                        ],
+                        queued: Vec::new(),
+                        incoming: None,
+                        transfer: None,
+                    };
+                }
                 for _ in 0..90 {
                     renderer.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
                     std::thread::sleep(std::time::Duration::from_millis(16));
