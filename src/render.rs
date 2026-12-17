@@ -1995,7 +1995,7 @@ impl Renderer {
             v.music.and_then(|t| self.cover(t, (COVER * scale).round() as u32, (20.0 * scale).round() as u32))
         } else { v.music.and_then(|t| self.cover.as_ref().filter(|c| c.track_key == t.art_key).and_then(|c| c.bitmaps.clone())) };
         let cover_shadow = cover.as_ref().and_then(|_| self.cover_shadow(scale));
-        let target = if v.live && page == Some(Page::Music) { self.cover.as_ref().and_then(|c| c.glow) } else { None };
+        let target = if v.music.is_some_and(|t| t.playing) && page == Some(Page::Music) { self.cover.as_ref().and_then(|c| c.glow) } else { None };
         let now = Instant::now();
         let elapsed = now.duration_since(self.glow.2).as_secs_f32();
         let dt = elapsed.min(0.1);
@@ -2423,7 +2423,7 @@ impl Renderer {
                 let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } };
                 rt.FillGeometry(&shape, &rt.CreateLinearGradientBrush(&line, None, &stops)?, None);
             }
-            let aurora_a = open * level * bars_level * gate;
+            let aurora_a = open * level * gate;
             if aurora_a > 0.01 && panel_ok {
                 self.draw_aurora(&shape, (l, r, nh), w, s, v.phase, aurora_a, panel_size(v.page)[1] * s);
             }
