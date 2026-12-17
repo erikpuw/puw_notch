@@ -8,58 +8,58 @@
 
 <p align="center">
   Nhạc, việc, thông báo, thời tiết, lịch và một chú robot nhỏ, gói gọn ở mép trên màn hình theo kiểu Dynamic Island.<br>
-  Viết bằng Rust, exe ~1235 KB, không WebView, không cần cài Visual C++ Redistributable.
+  Viết bằng Rust, gọn nhẹ (~1,2 MB), tải về là chạy ngay.
 </p>
 
 <p align="center"><b>Tiếng Việt</b> · <a href="README.en.md">English</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=B%E1%BA%A3n%20m%E1%BB%9Bi%20nh%E1%BA%A5t" alt="Bản mới nhất" valign="middle"></a></p>
 
-> **Chỉ tải từ nguồn của tác giả.** PUW Notch do tác giả (erikpuw) phát hành duy nhất tại [github.com/erikpuw/puw_notch](https://github.com/erikpuw/puw_notch). Bản tải từ nơi khác (trang chia sẻ, kho khác, bản đóng gói lại, tệp gửi qua mạng) không do tác giả kiểm soát và không được đảm bảo: có thể đã bị sửa đổi hoặc chèn thêm mã. Hãy chỉ dùng bản ở mục [Releases](https://github.com/erikpuw/puw_notch/releases) của kho này.
+> **Chỉ tải từ nguồn của tác giả.** PUW Notch chỉ phát hành tại [github.com/erikpuw/puw_notch](https://github.com/erikpuw/puw_notch). Các bản tải từ nơi khác có thể đã bị chỉnh sửa; hãy chỉ dùng file ở mục [Releases](https://github.com/erikpuw/puw_notch/releases) của kho này.
 
 ## Tính năng
 
 | Tính năng | Làm gì |
 |---|---|
-| **Notch** | Giờ, vòng pin và sóng nhạc. Rê chuột để mở bảng. Hai kiểu, chọn trong Cài đặt: tai thỏ hoặc viên thuốc nổi. |
-| **Bong bóng** | Khi đang Tập trung, có tác vụ nền hoặc tới giờ nhắc, một bong bóng tròn tách khỏi notch như giọt nước và nằm bên phải. Bấm vào để mở trang tương ứng. Mở bảng hay có banner thì bong bóng nhập lại, xong thì tách ra lại. |
-| **Tự né** | Thu mini khi đè lên chữ bên dưới, ẩn khi chơi game hoặc xem phim toàn màn hình. Vẫn hiện khi quay hoặc chia sẻ màn hình, trừ khi dùng kính Liquid Glass. |
-| **Banner** | Thông báo Windows, âm lượng, độ sáng, mic, Caps/Num Lock, pin, USB, Wi-Fi, Bluetooth, máy bay. Nhiều thông báo đến cùng lúc thì hiện lần lượt. |
-| **Banner mạng** | Wi-Fi, Bluetooth và máy bay mỗi thứ một banner. Wi-Fi bật hoặc máy bay tắt thì banner liệt kê từng bước (kết nối mạng, VPN, thiết bị Bluetooth), tích xanh khi xong. Bật tắt nhanh chỉ giữ trạng thái cuối. |
-| **Tác vụ trực tiếp** | Sao chép, xóa tệp, tải file và build đang chạy hiện trong bong bóng, xong thì banner báo kết quả. Mặc định tắt, [chi tiết](#tác-vụ-nền-trực-tiếp). |
-| **Duyệt trên notch** | Câu hỏi của Claude Code, Codex và Antigravity hiện thành banner, bấm **Đồng ý** / **Không**. Không tự duyệt. [Cách thiết lập](#thiết-lập-cho-claude-code-tuỳ-chọn). |
-| **Robot** | 30 giây không đụng máy thì mặt robot thay đồng hồ: mừng khi pin đầy, buồn khi pin yếu. Bật / tắt trong Cài đặt. |
-| **Nhẹ** | Khi nghỉ chừng 7 MB RAM và 0% CPU, phát nhạc chừng 14 MB, mở trang Nhạc chừng 22 MB ([ảnh Task Manager](#nhẹ-và-menu-tray)). |
-| **Tray** | Cài đặt…, Giới thiệu, Thoát. Cài đặt mở một cửa sổ riêng gồm Tổng quan, Giao diện, Trang hiển thị, Tính năng, Hệ thống và Giới thiệu. |
+| **Notch** | Giờ, vòng pin và sóng nhạc. Rê chuột để mở bảng. Hai kiểu dáng: tai thỏ hoặc viên thuốc nổi. |
+| **Bong bóng** | Khi đang Tập trung, có tác vụ nền hoặc tới giờ nhắc, một bong bóng tròn tách ra bên phải để mở nhanh trang tương ứng. |
+| **Tự né** | Thu nhỏ khi đè lên chữ bên dưới và tự ẩn khi chơi game hay xem phim toàn màn hình. |
+| **Banner** | Thông báo Windows, âm lượng, độ sáng, mic, Caps/Num Lock, pin, USB, Wi-Fi, Bluetooth, máy bay. Nhiều thông báo đến cùng lúc sẽ hiện lần lượt. |
+| **Banner mạng** | Theo dõi từng bước khi bật Wi-Fi, tắt chế độ máy bay (kết nối mạng, VPN, Bluetooth) và tích xanh khi xong. |
+| **Tác vụ trực tiếp** | Hiện tiến độ sao chép, tải file và build ngay trong bong bóng, xong báo kết quả. Mặc định tắt, [chi tiết](#tác-vụ-nền-trực-tiếp). |
+| **Duyệt trên notch** | Yêu cầu của Claude, Codex và Antigravity hiện thành banner rõ việc cần làm, bấm **Đồng ý** / **Không**. [Cách kết nối](#kết-nối-app-ai-tuỳ-chọn). |
+| **Robot** | Sau 30 giây không đụng máy, mặt robot thay đồng hồ: mừng khi pin đầy, buồn khi pin yếu. Bật/tắt trong Cài đặt. |
+| **Nhẹ** | Khi nghỉ tốn khoảng 7 MB RAM và 0% CPU ([ảnh Task Manager](#nhẹ-và-menu-tray)). |
+| **Tray** | Chuột phải biểu tượng khay hệ thống để mở **Cài đặt…**, **Giới thiệu** hoặc **Thoát**. |
 
 Trang đã ẩn trong Cài đặt thì ngừng hẳn.
 
-**Khởi động cùng Windows** hỏi quyền quản trị khi bật. Task mở notch qua Windows Shell sau khi đăng nhập 15 giây, hỗ trợ cả bản ký số có `uiAccess`. Nếu task được tạo bằng bản cũ, tắt rồi bật lại tùy chọn sau khi cập nhật. Bỏ tick thì tắt.
+**Khởi động cùng Windows** chỉ cần cấp quyền quản trị một lần khi bật; bỏ chọn là tắt.
 
-**10 trang**, chuyển bằng ‹ › hoặc rê chuột vào chấm trang: chấm mở thành hàng biểu tượng để chọn thẳng một trang.
+**10 trang**, chuyển bằng ‹ › hoặc rê chuột vào chấm trang để chọn nhanh.
 
 | Trang | Làm gì |
 |---|---|
-| **Nhạc** | Ảnh bìa, lời đồng bộ, điều khiển phát, kéo thanh để tua (Windows, iTunes, foobar2000). Nút lời mở rộng bảng; nền theo màu bìa. |
-| **Ghi chú** | Ghi chú và lịch hẹn trong một danh sách. Gõ "Họp 20:00" hay "Khám răng 28/10 14:30". Quá giờ tô đỏ; ⚙ chọn nhắc trước. |
-| **Task** | Việc lặp theo tuần, tháng hoặc quý, kèm lịch tuần có chấm màu. Báo đúng giờ hạn đã đặt (và nhắc khi mở máy từ 7 ngày trước hạn nếu bật) bằng hộp giữa màn hình, phía sau mờ đi. "Đã làm" là xong kỳ đó; "Nhắc lại sau" thì báo tiếp sau 30 phút (chỉnh được). |
-| **Tập trung** | Pomodoro: cả chu kỳ (4 vòng 25 phút, nghỉ 5 và 15) trên một thanh. Đang đếm thì bong bóng hiện số phút còn lại. Hết đoạn thì banner báo và đoạn kế tự chạy. |
-| **Thông báo** | ~30 thông báo Windows gần nhất, bấm để mở app. "Xóa hết" chỉ ẩn trong notch. |
-| **Sức khỏe** | Nhắc uống nước và đứng dậy bằng bong bóng, nút tròn để ghi nhận, chỉnh ở ⚙. |
-| **Thời tiết** | Gõ tên thành phố một lần: nhiệt độ, 5 mốc giờ tới trên một đường cong kèm khả năng mưa, cảm giác, độ ẩm, gió, °C \| °F. Nút mặt trời đổi sang đường đi của mặt trời. Dữ liệu Open-Meteo, khi Open-Meteo hết lượt thì lấy từ wttr.in. |
-| **Lịch** | Một tháng, tuần từ thứ Hai, ngày chọn hiện lớn bên trái. Không có ngày lễ. Ở máy đặt vùng Việt Nam, Trung Quốc, Hồng Kông, Ma Cao, Đài Loan hoặc Hàn Quốc có nút **Dương \| Âm** để xem âm lịch. |
-| **Giới hạn** | Hạn mức 5 giờ và tuần của Claude, Codex, Antigravity, mỗi app một tab, chỉ hiện app có trên máy. Banner báo khi qua 80% và 95%. |
-| **LocalSend** | Gửi và nhận ảnh, tệp hay đoạn chữ với điện thoại và máy tính cùng Wi-Fi qua app [LocalSend](https://localsend.org) (có sẵn trên App Store và Google Play). Chỉ mở nhận khi bạn vào trang này để tránh bị gửi nhầm; kéo tệp lên mép trên là notch tự mở để thả, còn khi đang truyền mà đóng bảng thì tiến độ chuyển ra bong bóng bên cạnh. |
+| **Nhạc** | Ảnh bìa, lời bài hát đồng bộ, điều khiển phát và kéo tua (Windows, iTunes, foobar2000). Nền đổi theo màu bìa. |
+| **Ghi chú** | Ghi chú và lịch hẹn trong một danh sách (ví dụ "Họp 20:00", "Khám răng 28/10 14:30"). Quá giờ tô đỏ; bấm ⚙ để chọn nhắc trước. |
+| **Task** | Việc lặp theo tuần, tháng hoặc quý kèm lịch tuần. Tới hạn sẽ hiện thẻ nhắc giữa màn hình để đánh dấu **Đã làm** hoặc **Nhắc lại sau**. |
+| **Tập trung** | Pomodoro 4 vòng 25 phút kèm nghỉ ngắn/dài trên một thanh. Bong bóng hiện số phút còn lại khi đang đếm. |
+| **Thông báo** | Xem ~30 thông báo Windows gần nhất, bấm để mở app. "Xóa hết" chỉ ẩn trong notch. |
+| **Sức khỏe** | Nhắc uống nước và đứng dậy bằng bong bóng, bấm nút tròn để ghi nhận, chỉnh giờ ở ⚙. |
+| **Thời tiết** | Nhập tên thành phố để xem nhiệt độ, dự báo 5 mốc giờ tới, độ ẩm, gió (°C \| °F) và đường đi mặt trời/trăng. |
+| **Lịch** | Lịch tháng (tuần từ thứ Hai), hỗ trợ nút **Dương \| Âm** ở các vùng có dùng âm lịch (như Việt Nam). |
+| **Giới hạn** | Hạn mức 5 giờ và theo tuần của Claude, Codex, Antigravity (chỉ hiện app có trên máy). Cảnh báo khi qua 80% và 95%. |
+| **LocalSend** | Gửi/nhận ảnh, tệp hoặc chữ với điện thoại và máy tính cùng Wi-Fi qua [LocalSend](https://localsend.org). Chỉ mở nhận khi vào trang này để tránh gửi nhầm. |
 
-Trang Giới hạn chỉ đọc dữ liệu trên máy, không gửi đi đâu: Claude đọc file do app desktop ghi (Claude Code ở terminal qua `statusLine`), Codex đọc log phiên trong `~/.codex`, Antigravity hỏi chính app khi nó đang mở.
+Trang Giới hạn chỉ đọc dữ liệu ngay trên máy, không gửi đi đâu.
 
 Ghi công: dữ liệu thời tiết [Open-Meteo](https://open-meteo.com) (CC BY 4.0) và [wttr.in](https://wttr.in), icon thời tiết và pin [Lucide](https://lucide.dev) (ISC), icon banner [Tabler Icons](https://tabler.io/icons) (MIT).
 
 ## Tác vụ nền trực tiếp
 
-Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (mặc định tắt). Trong lúc chạy, bong bóng cạnh notch hiện vòng phần trăm; tải file và build không có phần trăm thì vòng quay. Mỗi lần theo một tác vụ, ưu tiên Explorer, rồi tải file, rồi build. Xong thì banner báo kết quả.
+Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (mặc định tắt). Khi có việc chạy, bong bóng bên cạnh hiện vòng tiến độ và báo kết quả khi xong:
 
-- **Explorer:** sao chép, di chuyển, xóa và giải nén, kèm phần trăm. Không bắt được thao tác quá nhanh hoặc không có cửa sổ tiến trình.
-- **Tải file:** thư mục Downloads của Windows và thư mục tải của Edge, Chrome, Brave. Tải xong banner hiện tên file và dung lượng, bấm vào để mở thư mục. Không có phần trăm, chưa hỗ trợ Firefox.
-- **Build:** cargo, msbuild, dotnet, make, cmake, ninja, go chạy từ terminal. Kết thúc báo dấu tích xanh hoặc dấu ✕ đỏ theo mã thoát.
+- **Explorer:** sao chép, di chuyển, xóa và giải nén kèm phần trăm.
+- **Tải file:** theo dõi thư mục Downloads của Windows, Edge, Chrome, Brave; xong bấm vào banner để mở thư mục.
+- **Build:** theo dõi các lệnh build chạy từ terminal và báo thành công hay lỗi khi kết thúc.
 
 ## Ảnh chụp
 
@@ -105,13 +105,13 @@ Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (m�
 |---|---|
 | ![](assets/screenshots/banner-approve-claude.png) | ![](assets/screenshots/banner-approve-antigravity.png) |
 
-**Kính mờ cho trang** (Cài đặt, Giao diện): trang mở rộng trong suốt, nền phía sau mờ nhẹ và có viền sáng chạy quanh. Tai thỏ để hở cạnh trên nên không có vạch sáng sát mép màn hình. Mục **Kiểu kính** có ba lựa chọn: **Kính nổi** (mặc định, có viền và ánh sáng ở mép), **Kính phẳng** (không viền, chỉ có nền mờ) và **Liquid Glass** (mép kính bẻ cong hình phía sau như thủy tinh thật). Mục **Màu kính** có ba lựa chọn: **Theo Windows** (mặc định, đổi sáng hoặc tối cùng hệ thống), **Sáng** (kính như thường) và **Tối** (thêm một lớp đen lên kính, vẫn trong suốt). Bảng Cài đặt luôn tối.
+**Kính mờ cho trang** (Cài đặt → Giao diện): chọn giữa **Kính nổi** (có viền sáng), **Kính phẳng** (chỉ làm mờ nền) và **Liquid Glass**, cùng 3 tông màu (**Theo Windows**, **Sáng** hoặc **Tối**).
 
 | Tai thỏ | Viên thuốc |
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
 
-**Liquid Glass**: giữa kính mờ theo thanh trượt **Độ mờ kính**, còn mép kính vẫn nét và bẻ cong những gì nằm phía sau. Viền sáng chỉ nằm ở mép trên và hai góc bo phía trên, hai cạnh dọc và đáy không có vạch sáng. Chữ, icon và đường kẻ trên kính tự đổi màu theo độ sáng của thứ nằm phía sau: nền sáng thì chữ tối, nền tối thì chữ trắng, nên đặt notch trên desktop sáng vẫn đọc được. Các màu riêng như pin, nút duyệt hay vòng tiến độ giữ màu và đậm lên trên nền sáng. Để làm được vậy, notch tự đọc hình desktop phía sau nó qua Desktop Duplication và chỉ ẩn mình khỏi đường đọc đó. Ảnh chụp màn hình và phần lớn công cụ quay hay chia sẻ màn hình vẫn thấy notch, trừ công cụ cũng đọc màn hình bằng Desktop Duplication (ví dụ OBS Display Capture ở chế độ DXGI). Hai ảnh dưới đây chụp thẳng từ màn hình: trang Ghi chú trên một hình nền nhiều màu.
+**Liquid Glass**: mép kính bẻ cong hình nền phía sau như thủy tinh thật, chữ và icon tự đổi sáng/tối theo màu nền để luôn dễ đọc (một số phần mềm quay màn hình có thể không thu được hiệu ứng kính này).
 
 | Tai thỏ | Viên thuốc |
 |---|---|
@@ -151,15 +151,13 @@ Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài �
 
 ## Tải về và chạy
 
-Tải bản cài đặt `puw-notch-setup-*-x64.exe` (~1081 KB, chọn thư mục, tự khởi động cùng Windows và gỡ trong Settings → Apps) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài (chỉ tải ở đây, xem lưu ý ở đầu trang). Nếu PUW Notch đang chạy, hãy tắt trước khi cài đặt hoặc cập nhật (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
+Tải bộ cài `puw-notch-setup-*-x64.exe` (~1,2 MB) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài. Nếu PUW Notch đang mở, hãy tắt trước (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
 
-App chưa có chữ ký số, nên không có gì khác ngoài nguồn này để xác nhận file là của tác giả, và Windows có thể chặn:
-
-Exe đã gồm sẵn thư viện C của Visual C++ (liên kết tĩnh), nên máy mới cài Windows chạy được ngay, không cần cài vcredist.
+Vì app chưa có chữ ký số, Windows có thể hỏi xác nhận khi mở lần đầu:
 
 - **SmartScreen** ("Windows protected your PC"): bấm **More info** → **Run anyway**.
-- **File bị đánh dấu tải từ mạng**: chuột phải vào file → **Properties** → tick **Unblock** → OK.
-- **Smart App Control** (Windows 11, hiện "App blocked" và không có nút chạy tiếp): tắt ở Settings → Privacy & security → Windows Security → App & browser control → Smart App Control settings → **Off**. Tắt rồi không bật lại được nếu không cài lại Windows. Cách khác là tự build từ mã nguồn.
+- **File tải từ mạng**: chuột phải vào file → **Properties** → tick **Unblock** → OK.
+- **Smart App Control** (Windows 11 báo "App blocked"): tắt ở Settings → Privacy & security → Windows Security → App & browser control → Smart App Control settings → **Off** (hoặc tự build từ mã nguồn).
 
 ## Build
 
@@ -176,12 +174,21 @@ Test: `cargo test`. Cài đặt lưu ở `%APPDATA%\PuwNotch\`, nhật ký ở `
 
 Thông báo đọc từ trung tâm thông báo Windows, nên phải bật thông báo Windows. Muốn không hiện banner ở góc phải màn hình, bật **Không làm phiền** (Cài đặt → Hệ thống → Thông báo): notch vẫn hiện như thường.
 
-## Thiết lập cho Claude Code (tuỳ chọn)
+## Kết nối app AI (tuỳ chọn)
 
-**Cách nhanh:** vào **Cài đặt → Tính năng → Kết nối với app AI** và bật công tắc duyệt lệnh cho Claude Code, Codex hoặc Antigravity. Hạn mức thì notch tự đọc từ app Claude, Codex và Antigravity, không cần công tắc nào (riêng Claude Code ở terminal cần `statusLine`, làm tay theo phần dưới). PUW Notch tự chép script và thêm hook vào file cấu hình của app đó, sao lưu file cũ thành `.puw-notch.bak` và không đụng các hook khác. Tắt công tắc thì chỉ gỡ phần của notch. Không làm được (app chưa cài, file không phải JSON thường, đã có `statusLine` khác) thì hiện lỗi ngay dưới nhóm. Claude Code và Antigravity nhận hook ở phiên mới; Codex vẫn cần gõ `/hooks` để tin cậy. Cách làm tay bên dưới vẫn dùng được.
+Mở **Cài đặt → Tính năng → Kết nối với app AI** rồi bật công tắc cho **Claude Code / Desktop**, **Codex** hoặc **Antigravity**.
 
-Phần duyệt ngay trên notch và số giới hạn của Claude Code ở terminal cần hai script nhỏ trong `tools/`. Chép chúng vào `~/.claude/` rồi thêm vào `~/.claude/settings.json` (thay `<tên>` bằng tên người dùng Windows):
+- Notch tự sao lưu cấu hình cũ và tự thêm kết nối, tắt công tắc là gỡ sạch phần đã thêm.
+- Với **Codex**, sau khi bật công tắc hãy mở Codex và gõ `/hooks` một lần để xác nhận tin cậy.
+- Hạn mức sử dụng của cả 3 app được notch tự đọc, không cần bật thêm gì.
+- Khi app xin quyền chạy lệnh, sửa/đọc tệp hay dùng công cụ, banner sẽ tóm tắt rõ việc cần duyệt. Nếu bạn không bấm kịp hoặc notch đang đóng, app vẫn hỏi lại trong cửa sổ như bình thường.
 
+<details>
+<summary>Thiết lập thủ công (dành cho người dùng nâng cao)</summary>
+
+Chép `puw-notch-approve.ps1` (và `puw-notch-statusline.ps1` nếu dùng Claude Code ở terminal) từ `tools/` vào `~/.claude/`, rồi thêm vào file cấu hình tương ứng (thay `<tên>` bằng tên người dùng Windows):
+
+- **Claude (`~/.claude/settings.json`):**
 ```json
 "statusLine": { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<tên>/.claude/puw-notch-statusline.ps1" },
 "hooks": {
@@ -190,55 +197,10 @@ Phần duyệt ngay trên notch và số giới hạn của Claude Code ở term
   ]
 }
 ```
+- **Codex (`~/.codex/hooks.json`):** dùng `-App Codex`.
+- **Antigravity (`~/.gemini/config/hooks.json`):** gắn `PreToolUse` với `matcher: "run_command"` và `-App Antigravity`.
 
-- `puw-notch-approve.ps1` (hook): gửi yêu cầu duyệt tới notch. Notch không chạy, không bấm trong 50 giây hoặc bấm **Trong app** thì Claude hỏi như bình thường.
-- `puw-notch-statusline.ps1` (statusLine): chỉ cần khi dùng Claude Code ở terminal.
-- Antigravity và hạn mức của Codex không cần thiết lập. Duyệt lệnh Codex xem phần dưới.
-
-## Thiết lập cho Codex (tuỳ chọn)
-
-Hạn mức của Codex notch đọc thẳng từ `~/.codex`, không cần thiết lập. Để **duyệt lệnh của Codex ngay trên notch**, dùng chung script `puw-notch-approve.ps1` với Claude Code: chép nó vào `~/.claude/` (hoặc chỗ bạn thích) rồi thêm một mục `PermissionRequest` vào `~/.codex/hooks.json` (thay `<tên>` bằng tên người dùng Windows):
-
-```json
-{
-  "hooks": {
-    "PermissionRequest": [
-      { "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<tên>/.claude/puw-notch-approve.ps1 -App Codex" } ] }
-    ]
-  }
-}
-```
-
-- Nếu `hooks.json` đã có mục `PermissionRequest`, thêm nhóm trên vào **cuối** mảng để không đổi vị trí các hook cũ.
-- Codex chỉ chạy hook đã được tin cậy: mở Codex, gõ `/hooks` và tin cậy hook mới.
-- Từ đó khi Codex xin quyền, banner **Codex** hiện trên notch; bấm **Đồng ý** hoặc **Không**. Notch không chạy hoặc không bấm trong 50 giây thì Codex hỏi như bình thường.
-- `-App` là tên hiện trên banner. `-Log` ghi những gì hook nhận vào `%TEMP%\puw-notch-hook.log` để xem một app gửi gì; đừng để bật thường xuyên vì nó lưu cả lệnh.
-
-## Thiết lập cho Antigravity (tuỳ chọn)
-
-Để **duyệt lệnh của Antigravity ngay trên notch** qua cơ chế Hook chính thức (nhanh và ổn định hơn đọc tiến trình), dùng chung script `puw-notch-approve.ps1` rồi thêm vào `~/.gemini/config/hooks.json` (thay `<tên>` bằng tên người dùng Windows):
-
-```json
-{
-  "puw-notch-approve": {
-    "PreToolUse": [
-      {
-        "matcher": "run_command",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<tên>/.claude/puw-notch-approve.ps1 -App Antigravity",
-            "timeout": 60
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-- Lệnh chạy trong sandbox được cho qua ngay; chỉ lệnh cần thoát sandbox (`BypassSandbox: true`) mới bật banner **Antigravity** trên notch.
-- Notch không chạy, đang mở bảng hoặc quá 20 giây chưa bấm thì hook trả `{"decision":"ask"}` để Antigravity hỏi lại như bình thường.
+</details>
 
 ## Ủng hộ
 
