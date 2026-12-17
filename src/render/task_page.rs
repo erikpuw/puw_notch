@@ -200,10 +200,16 @@ impl Renderer {
             text(&format!("{} · {n}", tr("Đã lên lịch", "Scheduled")), F_LABEL, rect(x0, HEAD_Y * s, cr - 70.0 * s, (HEAD_Y + 20.0) * s), lead, grey(0.6, a))?;
             if let Some(sb) = rect_of(Button::TaskSwitch) {
                 let rad = (sb.bottom - sb.top) / 2.0;
-                let on = tasks.enabled;
-                rt.FillRoundedRectangle(&rounded(sb, rad), &self.brush(if on { solid(GREEN, a) } else { grey(0.3, a) })?);
-                let kx = if on { sb.right - rad } else { sb.left + rad };
-                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: kx, Y: (sb.top + sb.bottom) / 2.0 }, radiusX: rad - 2.0 * s, radiusY: rad - 2.0 * s }, &self.brush(grey(1.0, a))?);
+                let t = self.task_switch.unwrap_or(if tasks.enabled { 1.0 } else { 0.0 });
+                let lerp = |u: f32, v: f32| u + (v - u) * t;
+                let track = color(lerp(0.3, GREEN.0), lerp(0.3, GREEN.1), lerp(0.3, GREEN.2), a);
+                rt.FillRoundedRectangle(&rounded(sb, rad), &self.brush(track)?);
+                let stretch = 4.0 * t * (1.0 - t);
+                let kr = rad - 2.0 * s;
+                let rx = kr + 2.5 * s * stretch;
+                let kx = lerp(sb.left + rad, sb.right - rad);
+                let cy = (sb.top + sb.bottom) / 2.0;
+                rt.FillRoundedRectangle(&rounded(rect(kx - rx, cy - kr, kx + rx, cy + kr), kr), &self.brush(grey(1.0, a))?);
             }
             if let Some(eb) = rect_of(Button::TaskEdit) {
                 hover_disc(Button::TaskEdit)?;

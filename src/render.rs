@@ -1117,6 +1117,7 @@ pub struct Renderer {
     aurora_rts: RefCell<Option<((u32, u32), ID2D1BitmapRenderTarget, ID2D1BitmapRenderTarget)>>,
     glow: ((f32, f32, f32), f32, Instant),
     bars: f32,
+    task_switch: Option<f32>,
     pub slow_frames: bool,
     line_geoms: HashMap<&'static str, ID2D1PathGeometry>,
     lyric_heights: Option<(usize, u32, Vec<f32>)>,
@@ -1252,7 +1253,7 @@ impl Renderer {
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
-                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
+                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
         }
     }
 
@@ -2021,6 +2022,18 @@ impl Renderer {
             self.bars = bars_to;
         }
         let bars_level = self.bars;
+        let task_switch_busy = if let Some(tasks) = v.task.tasks {
+            let to = if tasks.enabled { 1.0 } else { 0.0 };
+            let cur = self.task_switch.get_or_insert(to);
+            *cur = anim::follow(*cur, to, dt, anim::LIST_GLIDE_RATE);
+            let busy = (to - *cur).abs() > 0.005;
+            if !busy {
+                *cur = to;
+            }
+            busy
+        } else {
+            false
+        };
         let banner_line = (|| {
             let icon = if v.mode == Mode::Alert { v.banner?.icon.unwrap_or(ICON_BELL) } else { return None };
             let ic = icons::lookup(icon)?;
@@ -2490,7 +2503,7 @@ impl Renderer {
             let pinging = v.weather.hours.first().is_some_and(|h| anim::now_column(h.hour, v.health.minute_of_day / 60, 5).is_some());
             let curve_moving = v.weather.now.is_some() && !v.sun_view && (pinging || v.page_age < anim::CURVE_ENTRY_S);
             let wx_busy = v.page == Page::Weather && v.mode == Mode::Expanded && (v.page_age < anim::ICON_MOTION_S || sun_moving || curve_moving);
-            Ok(morphing.get() || glow_busy || bars_busy || icon_busy || wx_busy || lyric_moving || cover_fading)
+            Ok(morphing.get() || glow_busy || bars_busy || task_switch_busy || icon_busy || wx_busy || lyric_moving || cover_fading)
         }
     }
 }
