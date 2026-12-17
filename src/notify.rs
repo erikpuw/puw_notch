@@ -1,6 +1,17 @@
 use std::ffi::{c_char, c_int, c_void, CString};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use windows::core::{s, w};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+
+pub const WM_NOTIFY: u32 = WM_APP + 18;
+const POLL_LIMIT: usize = 16;
+const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum BannerKind {
@@ -199,8 +210,10 @@ impl Reader {
 
     pub fn poll(&mut self) -> Vec<Toast> {
         let q = format!(
-            "SELECT n.Id, h.PrimaryId, n.Payload FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId \
-             WHERE n.Type = 'toast' AND n.Id > {} ORDER BY n.Id",
+            "SELECT Id, PrimaryId, Payload FROM (\
+             SELECT n.Id, h.PrimaryId, n.Payload FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId \
+             WHERE n.Type = 'toast' AND n.Id > {} ORDER BY n.Id DESC LIMIT {POLL_LIMIT}\
+             ) ORDER BY Id ASC",
             self.last_id
         );
         let mut out = Vec::new();
@@ -260,6 +273,120 @@ impl Reader {
 
     unsafe fn text(&self, stmt: *mut c_void, col: c_int) -> String {
         self.sql.text(stmt, col)
+    }
+}
+
+enum WatchCmd {
+    Refresh(usize, i64),
+    Clear(usize, i64),
+}
+
+#[derive(Default)]
+struct Shared {
+    toasts: Vec<Toast>,
+    notes: Vec<Note>,
+    notes_dirty: bool,
+}
+
+pub struct Watcher {
+    shared: Arc<Mutex<Shared>>,
+    cleared: Arc<AtomicI64>,
+    last_id: Arc<AtomicI64>,
+    cmd: Sender<WatchCmd>,
+}
+
+impl Watcher {
+    pub fn start(hwnd: HWND, initial_cleared: i64) -> Self {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let cleared = Arc::new(AtomicI64::new(initial_cleared));
+        let last_id = Arc::new(AtomicI64::new(-1));
+        let (tx, rx) = channel::<WatchCmd>();
+        let (sh, cl, lid, target) = (shared.clone(), cleared.clone(), last_id.clone(), hwnd.0 as isize);
+        crate::system::spawn("notify", move || {
+            let mut reader = Reader::open();
+            if let Some(r) = reader.as_mut() {
+                r.cleared = initial_cleared;
+                lid.store(r.last_id, Ordering::Relaxed);
+            }
+            let notify_ui = || unsafe {
+                let _ = PostMessageW(Some(HWND(target as _)), WM_NOTIFY, WPARAM(0), LPARAM(0));
+            };
+            loop {
+                match rx.recv_timeout(POLL_INTERVAL) {
+                    Ok(WatchCmd::Refresh(limit, utc)) => {
+                        if let Some(r) = reader.as_ref() {
+                            let notes = r.recent(limit, utc);
+                            if let Ok(mut g) = sh.lock() {
+                                g.notes = notes;
+                                g.notes_dirty = true;
+                            }
+                            notify_ui();
+                        }
+                    }
+                    Ok(WatchCmd::Clear(limit, utc)) => {
+                        if let Some(r) = reader.as_mut() {
+                            let c = r.clear();
+                            cl.store(c, Ordering::Relaxed);
+                            let notes = r.recent(limit, utc);
+                            if let Ok(mut g) = sh.lock() {
+                                g.notes = notes;
+                                g.notes_dirty = true;
+                            }
+                            notify_ui();
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        if !crate::render::page_shown(crate::render::Page::Notify) {
+                            continue;
+                        }
+                        let Some(r) = reader.as_mut() else { continue };
+                        let new = r.poll();
+                        lid.store(r.last_id, Ordering::Relaxed);
+                        if !new.is_empty() {
+                            let notes = r.recent(30, crate::system::utc_offset_min());
+                            if let Ok(mut g) = sh.lock() {
+                                g.toasts.extend(new);
+                                if g.toasts.len() > POLL_LIMIT {
+                                    let extra = g.toasts.len() - POLL_LIMIT;
+                                    g.toasts.drain(..extra);
+                                }
+                                g.notes = notes;
+                                g.notes_dirty = true;
+                            }
+                            notify_ui();
+                        }
+                    }
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        });
+        Watcher { shared, cleared, last_id, cmd: tx }
+    }
+
+    pub fn cleared(&self) -> i64 {
+        self.cleared.load(Ordering::Relaxed)
+    }
+
+    pub fn request_refresh(&self, limit: usize, utc_offset_min: i64) {
+        let _ = self.cmd.send(WatchCmd::Refresh(limit, utc_offset_min));
+    }
+
+    pub fn clear(&self, limit: usize, utc_offset_min: i64) {
+        let next = self.last_id.load(Ordering::Relaxed).max(self.cleared());
+        self.cleared.store(next, Ordering::Relaxed);
+        let _ = self.cmd.send(WatchCmd::Clear(limit, utc_offset_min));
+    }
+
+    pub fn take(&self) -> (Vec<Toast>, Option<Vec<Note>>) {
+        let Ok(mut g) = self.shared.lock() else {
+            return (Vec::new(), None);
+        };
+        let toasts = std::mem::take(&mut g.toasts);
+        let notes = g.notes_dirty.then(|| {
+            g.notes_dirty = false;
+            g.notes.clone()
+        });
+        (toasts, notes)
     }
 }
 
@@ -434,6 +561,29 @@ mod tests {
         assert_eq!(list[0].app, "MSTeams");
         assert_eq!(list[0].open.as_deref(), Some(r"shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams"), "a row opens its app");
         assert_eq!(r.recent(1, 0).len(), 1);
+    }
+
+    #[test]
+    fn poll_caps_flood_to_latest_sixteen_and_advances_last_id() {
+        let dir = std::env::temp_dir().join(format!("puw_wpn_cap_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wpn.db");
+        let _ = std::fs::remove_file(&path);
+        exec(&path, "CREATE TABLE NotificationHandler(RecordId INTEGER PRIMARY KEY, PrimaryId TEXT);\
+                     CREATE TABLE Notification(Id INTEGER, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER);\
+                     INSERT INTO NotificationHandler VALUES(1,'App!A');\
+                     INSERT INTO Notification VALUES(1,1,'toast','<toast><text>Init</text></toast>',134374746600000000);");
+        let mut r = Reader::open_path(path.to_str().unwrap()).expect("open");
+        let mut batch = String::new();
+        for i in 2..=25 {
+            batch.push_str(&format!("INSERT INTO Notification VALUES({i},1,'toast','<toast><text>Msg {i}</text></toast>',134374746600000000);"));
+        }
+        exec(&path, &batch);
+        let new = r.poll();
+        assert_eq!(new.len(), POLL_LIMIT);
+        assert_eq!(new.first().unwrap().title, "Msg 10");
+        assert_eq!(new.last().unwrap().title, "Msg 25");
+        assert!(r.poll().is_empty(), "last_id advanced to newest row");
     }
 
     fn exec(path: &std::path::Path, sql: &str) {

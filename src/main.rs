@@ -149,7 +149,7 @@ struct App {
     time: String,
     date: String,
     battery: Option<system::Battery>,
-    notifications: Option<notify::Reader>,
+    notifications: notify::Watcher,
     banner: Option<Toast>,
     banner_at: Instant,
     lyrics_open: bool,
@@ -420,7 +420,7 @@ impl App {
     }
 
     fn settings(&self) -> system::Settings {
-        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.as_ref().map_or(0, |r| r.cleared), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
+        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.cleared(), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
     }
 
     fn refresh_robot(&mut self) {
@@ -818,12 +818,6 @@ impl App {
         self.usage_banner();
         mark(4, &mut lap);
 
-        let new = self.notifications.as_mut().filter(|_| render::page_shown(Page::Notify)).map(|r| r.poll()).unwrap_or_default();
-        let showing_notes = self.notch.mode == Mode::Expanded && self.page == Page::Notify;
-        if showing_notes && !self.hidden && !new.is_empty() {
-            self.refresh_notes();
-            changed = true;
-        }
         let now = Instant::now();
         if self.conn_list.as_mut().is_some_and(|l| l.expire(now)) {
             let t = self.conn_list.as_ref().map(|l| (list_toast(l), l.life_ms(now)));
@@ -833,12 +827,7 @@ impl App {
         }
         let current = self.activity.poll(Instant::now(), self.hwnd.0 as isize);
         self.activity_banner(current);
-        self.conn_queue.extend(new);
-        if self.conn_queue.len() > QUEUE_MAX {
-            let extra = self.conn_queue.len() - QUEUE_MAX;
-            self.conn_queue.drain(..extra);
-        }
-        if !self.conn_busy && !self.conn_queue.is_empty() {
+        if !self.conn_busy && !self.conn_queue.is_empty() && !self.hidden && self.notch.mode != Mode::Expanded && self.approval.is_none() {
             self.next_connection_banner();
         }
 
@@ -936,6 +925,7 @@ impl App {
                 self.conn_queue.insert(0, t);
             }
             self.conn_busy = false;
+            unsafe { let _ = KillTimer(Some(self.hwnd), T_CONN); }
             return;
         }
         self.conn_busy = true;
@@ -1094,10 +1084,7 @@ impl App {
     }
 
     fn refresh_notes(&mut self) {
-        if let Some(r) = &self.notifications {
-            self.notes = r.recent(NOTES_MAX, system::utc_offset_min());
-        }
-        self.clamp_scroll();
+        self.notifications.request_refresh(NOTES_MAX, system::utc_offset_min());
     }
 
     fn hit(&self, x: f32, y: f32) -> Option<Button> {
@@ -1227,11 +1214,8 @@ impl App {
                 }
             }
             Button::NotesClear => {
-                if let Some(r) = self.notifications.as_mut() {
-                    r.clear();
-                }
+                self.notifications.clear(NOTES_MAX, system::utc_offset_min());
                 system::save_settings(self.settings());
-                self.refresh_notes();
             }
             Button::Gear(card) => self.settings_open = if self.settings_open == Some(card) { None } else { Some(card) },
             Button::RemindStep(dir) => self.todo.step_remind(dir, system::now_stamp()),
@@ -2024,7 +2008,10 @@ impl App {
                         unsafe {
                             let _ = KillTimer(Some(self.hwnd), T_ALERT);
                             let _ = KillTimer(Some(self.hwnd), T_DWELL);
+                            let _ = KillTimer(Some(self.hwnd), T_CONN);
                         }
+                        self.conn_busy = false;
+                        self.conn_queue.clear();
                         self.notch.on_alert_end();
                         self.kick();
                     }
@@ -2083,6 +2070,28 @@ impl App {
             }
             render::WM_ICONS => {
                 if self.active_page == Some(Page::Notify) || (!self.hidden && self.notch.mode == Mode::Alert) {
+                    self.redraw();
+                }
+            }
+            notify::WM_NOTIFY => {
+                let (new, notes) = self.notifications.take();
+                let mut draw_notes = false;
+                if let Some(list) = notes {
+                    self.notes = list;
+                    self.clamp_scroll();
+                    draw_notes = self.active_page == Some(Page::Notify) && !self.hidden && !self.animating;
+                }
+                if !new.is_empty() {
+                    self.conn_queue.extend(new);
+                    if self.conn_queue.len() > QUEUE_MAX {
+                        let extra = self.conn_queue.len() - QUEUE_MAX;
+                        self.conn_queue.drain(..extra);
+                    }
+                    if !self.conn_busy && !self.hidden && self.notch.mode != Mode::Expanded && self.approval.is_none() {
+                        self.next_connection_banner();
+                    }
+                }
+                if draw_notes {
                     self.redraw();
                 }
             }
@@ -2910,7 +2919,7 @@ fn run() -> windows::core::Result<()> {
             time,
             date,
             battery: system::battery(),
-            notifications: notify::Reader::open(),
+            notifications: notify::Watcher::start(hwnd, settings.notes_cleared),
             banner: None,
             banner_at: Instant::now(),
             lyrics_open: false,
@@ -3002,9 +3011,6 @@ fn run() -> windows::core::Result<()> {
             localsend: localsend::LocalSend::new(hwnd),
         };
         app.refresh_audio();
-        if let Some(r) = app.notifications.as_mut() {
-            r.cleared = settings.notes_cleared;
-        }
         let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &status::VIDEO_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
         status::take_volume_keys(settings.volume_keys);
         status::watch_lock_keys(hwnd);

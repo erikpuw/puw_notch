@@ -15,7 +15,7 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_INPRO
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_numerics::{Matrix3x2, Vector2};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU16, AtomicU64, AtomicU8, Ordering};
@@ -1123,6 +1123,7 @@ pub struct Renderer {
     lyric_heights: Option<(usize, u32, Vec<f32>)>,
     lyric_motion: lyrics::Motion,
     app_icons: HashMap<String, Option<ID2D1Bitmap>>,
+    img_order: VecDeque<String>,
     icon_loader: IconLoader,
     morphs: RefCell<HashMap<&'static str, (&'static str, &'static str, Instant)>>,
     sun_seen: std::cell::Cell<Option<(bool, Option<Instant>)>>,
@@ -1253,7 +1254,7 @@ impl Renderer {
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
-                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
+                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
         }
     }
 
@@ -1268,6 +1269,7 @@ impl Renderer {
         self.cover_fade = None;
         *self.aurora_rts.get_mut() = None;
         self.app_icons.clear();
+        self.img_order.clear();
         Ok(())
     }
 
@@ -1677,7 +1679,26 @@ impl Renderer {
             let _ = self.icon_loader.ask.send(id.to_string());
         }
     }
+}
 
+const MAX_BANNER_IMAGES: usize = 16;
+
+fn evict_old_images<V>(cache: &mut HashMap<String, V>, order: &mut VecDeque<String>, key: &str, max: usize) {
+    if !key.starts_with("img:") {
+        return;
+    }
+    if let Some(pos) = order.iter().position(|k| k == key) {
+        order.remove(pos);
+    }
+    order.push_back(key.to_string());
+    while order.len() > max {
+        if let Some(old) = order.pop_front() {
+            cache.remove(&old);
+        }
+    }
+}
+
+impl Renderer {
     fn take_icons(&mut self) {
         while let Ok(LoadedIcon { id, pixels, deferred }) = self.icon_loader.got.try_recv() {
             self.icon_loader.pending.remove(&id);
@@ -1686,6 +1707,7 @@ impl Renderer {
                 let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
                 self.rt.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(px.as_ptr() as *const _), w * 4, &props).ok()
             });
+            evict_old_images(&mut self.app_icons, &mut self.img_order, &id, MAX_BANNER_IMAGES);
             self.app_icons.insert(id, bitmap);
         }
     }
@@ -3714,6 +3736,23 @@ mod tests {
             }
             DestroyWindow(hwnd).unwrap();
         }
+    }
+
+    #[test]
+    fn evict_old_images_caps_banner_images_and_keeps_app_icons() {
+        let mut cache: HashMap<String, usize> = HashMap::new();
+        let mut order = VecDeque::new();
+        cache.insert("now:App".into(), 0);
+        cache.insert("puw:logo".into(), 0);
+        for i in 1..=20 {
+            let k = format!("img:{i}.png");
+            evict_old_images(&mut cache, &mut order, &k, MAX_BANNER_IMAGES);
+            cache.insert(k, i);
+        }
+        assert!(cache.contains_key("now:App") && cache.contains_key("puw:logo"));
+        assert!(!cache.contains_key("img:1.png") && !cache.contains_key("img:4.png"));
+        assert!(cache.contains_key("img:5.png") && cache.contains_key("img:20.png"));
+        assert_eq!(order.len(), MAX_BANNER_IMAGES);
     }
 
     #[test]
