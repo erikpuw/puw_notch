@@ -1,6 +1,6 @@
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY};
-use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, GENERIC_READ, HMODULE, HWND, RECT, SIZE};
+use windows::Win32::Foundation::{CloseHandle, D2DERR_RECREATE_TARGET, GENERIC_READ, HANDLE, HMODULE, HWND, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
@@ -1181,6 +1181,17 @@ struct Surface {
     swap: IDXGISwapChain1,
     comp: CompTarget,
     built_for_glass: bool,
+    waitable: Option<HANDLE>,
+}
+
+impl Drop for Surface {
+    fn drop(&mut self) {
+        if let Some(h) = self.waitable.take() {
+            if !h.is_invalid() {
+                unsafe { let _ = CloseHandle(h); }
+            }
+        }
+    }
 }
 
 impl Surface {
@@ -1282,10 +1293,15 @@ impl Renderer {
                 Scaling: DXGI_SCALING_STRETCH,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                 AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                Flags: 0,
+                Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
                 ..Default::default()
             };
             let swap = factory.CreateSwapChainForComposition(&self.d3d, &desc, None)?;
+            let waitable = swap.cast::<IDXGISwapChain2>().ok().and_then(|s2| {
+                let _ = s2.SetMaximumFrameLatency(1);
+                let h = s2.GetFrameLatencyWaitableObject();
+                (!h.is_invalid()).then_some(h)
+            });
             let glass = if self.glass { glass::GlassSurface::new(hwnd, &swap, w, h).map_err(|e| crate::system::log(&format!("glass init failed: {e}"))).ok() } else { None };
             let comp = match glass {
                 Some(g) => CompTarget::Glass(g),
@@ -1299,7 +1315,7 @@ impl Renderer {
                     CompTarget::Classic { _dcomp: dcomp, _target: target, _visual: visual }
                 }
             };
-            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass });
+            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable });
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: PIXELS,
@@ -1338,6 +1354,10 @@ impl Renderer {
 
     pub fn placed(&self) -> (i32, i32, i32, i32) {
         self.placed
+    }
+
+    pub fn frame_waitable(&self) -> Option<HANDLE> {
+        self.surface.as_ref().and_then(|s| s.waitable)
     }
 
     pub fn reset_placement(&mut self) {
@@ -2448,7 +2468,8 @@ impl Renderer {
                 let sat = if self.glass_style == notch::GlassStyle::Liquid { glass::LIQUID_SATURATION } else { 1.0 };
                 surface.sync_glass(&shape, gy, glass_opacity, glass::glass_blur_sigma(self.glass_blur), sat);
             }
-            let shown = self.surface.as_ref().unwrap().swap.Present(0, DXGI_PRESENT(0));
+            let sync = if cfg!(test) { 0 } else { 1 };
+            let shown = self.surface.as_ref().unwrap().swap.Present(sync, DXGI_PRESENT(0));
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
                 self.lose_device(&format!("Present returned {shown:?}"))?;
                 return Ok(true);

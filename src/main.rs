@@ -35,17 +35,16 @@ mod activity;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
-use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, GetCurrentThread, ProcessPowerThrottling, SetProcessInformation, SetThreadPriority, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE, THREAD_PRIORITY_ABOVE_NORMAL};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, ProcessPowerThrottling, SetProcessInformation, INFINITE, PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
@@ -64,7 +63,6 @@ use focus::Focus;
 use render::{Bubble, BubbleKind, Button, Card, HealthView, ListView, Page, Renderer, View, LIST_ROWS, NOTE_ROWS, PAGES};
 
 const WM_TRAY: u32 = WM_APP + 1;
-const WM_FRAME: u32 = WM_APP + 7;
 const WM_AUTOSTART_DONE: u32 = WM_APP + 16;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const T_CHECK: usize = 2;
@@ -182,8 +180,6 @@ struct App {
     robot_at: Instant,
     paused_since: Option<Instant>,
     started: Instant,
-    vsync_on: bool,
-    vsync: Vsync,
     hovered_button: Option<Button>,
     last_foreground: Option<(isize, RECT)>,
     rested: u32,
@@ -267,7 +263,6 @@ impl App {
     }
 
     fn sync_page_work(&mut self) {
-        self.set_vsync(self.animating || self.liquid_active());
         let page = render::visible_page(self.notch.mode, self.hidden, self.page);
         self.music.set_pill_visible(!self.hidden && matches!(self.notch.mode, Mode::Collapsed | Mode::Peek));
         if self.active_page != page {
@@ -339,10 +334,21 @@ impl App {
         }
     }
 
-    fn set_vsync(&mut self, on: bool) {
-        if self.vsync_on != on {
-            self.vsync_on = on;
-            self.vsync.set(on);
+    fn wait_mode(&self) -> WaitMode {
+        if self.animating && !(self.hidden && self.notch.is_hidden()) {
+            WaitMode::Animate(self.renderer.frame_waitable())
+        } else if self.liquid_active() {
+            WaitMode::Liquid
+        } else {
+            WaitMode::Idle
+        }
+    }
+
+    fn on_wait_ready(&mut self) {
+        if self.animating {
+            self.frame();
+        } else if self.liquid_active() && self.renderer.poll_liquid_backdrop() {
+            self.redraw();
         }
     }
 
@@ -404,7 +410,6 @@ impl App {
             self.animating = true;
             self.last_frame = Instant::now();
         }
-        self.set_vsync(true);
     }
 
     fn bars_active(&self) -> bool {
@@ -449,7 +454,7 @@ impl App {
     fn frame(&mut self) {
         let now = Instant::now();
         let gap = (now - self.last_frame).as_secs_f32();
-        let dt = gap.min(0.05);
+        let dt = pace_dt(gap, refresh_period_s());
         self.last_frame = now;
         let limit = 0.08;
         if gap > limit && self.animating && self.last_gap_log.is_none_or(|t| t.elapsed().as_secs() >= 10) {
@@ -471,7 +476,6 @@ impl App {
             unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); }
             self.renderer.set_moving(false);
             self.animating = false;
-            self.set_vsync(self.liquid_active());
             return;
         }
         let goal = self.note_scroll as f32;
@@ -500,11 +504,8 @@ impl App {
         };
         self.renderer.set_moving(moving);
         self.redraw();
-        if moving || morphing || self.icons_morphing || self.bars_active() || self.renderer.slow_frames || alert_moving {
-            self.set_vsync(true);
-        } else {
+        if !(moving || morphing || self.icons_morphing || self.bars_active() || self.renderer.slow_frames || alert_moving) {
             self.animating = false;
-            self.set_vsync(self.liquid_active());
             if self.notch.mode != Mode::Alert && self.banner.is_some() {
                 self.banner = None;
                 self.renderer.forget_morph("banner");
@@ -1853,18 +1854,6 @@ impl App {
     }
     fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         match msg {
-            WM_FRAME => {
-                FRAME_PENDING.store(false, Ordering::Relaxed);
-                if self.animating {
-                    self.frame();
-                } else if self.liquid_active() {
-                    if self.renderer.poll_liquid_backdrop() {
-                        self.redraw();
-                    }
-                } else if self.vsync_on {
-                    self.set_vsync(false);
-                }
-            }
             WM_AUTOSTART_DONE => {
                 let model = self.settings_model();
                 if let Some(win) = &mut self.settings_win {
@@ -2794,43 +2783,31 @@ fn power_toast(e: system::PowerEvent, b: system::Battery) -> Toast {
     }
 }
 
-static FRAME_PENDING: AtomicBool = AtomicBool::new(false);
-
-struct Vsync {
-    on: Arc<AtomicBool>,
-    thread: std::thread::Thread,
+enum WaitMode {
+    Idle,
+    Animate(Option<HANDLE>),
+    Liquid,
 }
 
-impl Vsync {
-    fn start(hwnd: HWND) -> Self {
-        let on = Arc::new(AtomicBool::new(false));
-        let (on2, target) = (on.clone(), hwnd.0 as isize);
-        let thread = crate::system::spawn("vsync", move || {
-            unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
-            loop {
-            if !on2.load(Ordering::Relaxed) {
-                std::thread::park();
-                continue;
-            }
-            if unsafe { DwmFlush() }.is_err() {
-                std::thread::sleep(std::time::Duration::from_millis(16));
-            }
-            if on2.load(Ordering::Relaxed) && !FRAME_PENDING.swap(true, Ordering::Relaxed) {
-                unsafe { let _ = PostMessageW(Some(HWND(target as _)), WM_FRAME, WPARAM(0), LPARAM(0)); }
-            }
-            }
-        })
-        .thread()
-        .clone();
-        Vsync { on, thread }
+fn refresh_period_s() -> Option<f32> {
+    let mut info = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+    unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut info) }.ok()?;
+    let (num, den) = (info.rateRefresh.uiNumerator, info.rateRefresh.uiDenominator);
+    if num == 0 || den == 0 {
+        return None;
     }
+    let p = den as f32 / num as f32;
+    (1.0 / 360.0..=1.0 / 24.0).contains(&p).then_some(p)
+}
 
-    fn set(&self, on: bool) {
-        self.on.store(on, Ordering::Relaxed);
-        if on {
-            self.thread.unpark();
+fn pace_dt(gap: f32, period: Option<f32>) -> f32 {
+    if let Some(p) = period {
+        let frames = (gap / p).round().max(1.0);
+        if (gap - frames * p).abs() <= p * 0.35 {
+            return (frames * p).min(0.05);
         }
     }
+    gap.min(0.05)
 }
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -2839,9 +2816,6 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         return LRESULT(0);
     }
     let handled = APP.with(|a| a.try_borrow_mut().ok().and_then(|mut g| g.as_mut().and_then(|app| app.handle(msg, wp, lp))));
-    if handled.is_none() && msg == WM_FRAME {
-        FRAME_PENDING.store(false, Ordering::Relaxed);
-    }
     handled.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wp, lp) })
 }
 
@@ -2972,8 +2946,6 @@ fn run() -> windows::core::Result<()> {
             robot_at: Instant::now(),
             paused_since: None,
             started: Instant::now(),
-            vsync_on: false,
-            vsync: Vsync::start(hwnd),
             hovered_button: None,
             last_foreground: None,
             rested: 0,
@@ -3049,9 +3021,32 @@ fn run() -> windows::core::Result<()> {
         SetTimer(Some(hwnd), T_CHECK, CHECK_MS, None);
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        'main: loop {
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    break 'main;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let mode = APP.with(|a| a.borrow().as_ref().map_or(WaitMode::Idle, App::wait_mode));
+            let ready = match mode {
+                WaitMode::Animate(Some(h)) => {
+                    let r = MsgWaitForMultipleObjectsEx(Some(&[h]), 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                    r == WAIT_OBJECT_0 || r == WAIT_TIMEOUT
+                }
+                WaitMode::Animate(None) | WaitMode::Liquid => {
+                    let r = MsgWaitForMultipleObjectsEx(None, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                    r == WAIT_TIMEOUT
+                }
+                WaitMode::Idle => {
+                    let _ = MsgWaitForMultipleObjectsEx(None, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                    false
+                }
+            };
+            if ready {
+                APP.with(|a| if let Some(app) = a.borrow_mut().as_mut() { app.on_wait_ready(); });
+            }
         }
         let app = APP.with(|a| a.borrow_mut().take());
         if let Some(app) = app {
@@ -3063,6 +3058,14 @@ fn run() -> windows::core::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pace_dt_snaps_jitter_to_refresh_multiples() {
+        let p = 1.0 / 60.0;
+        assert!((super::pace_dt(0.015, Some(p)) - p).abs() < 1e-6);
+        assert!((super::pace_dt(0.019, Some(p)) - p).abs() < 1e-6);
+        assert!((super::pace_dt(0.034, Some(p)) - 2.0 * p).abs() < 1e-6);
+        assert!((super::pace_dt(0.004, Some(p)) - 0.004).abs() < 1e-6);
+    }
     #[test]
     fn a_build_ends_with_a_check_or_a_cross_and_others_running_are_counted() {
         let mut a = activity::LiveActivity { kind: activity::ActivityKind::Build, title: "Cargo".into(), detail: "1m 15s".into(), progress: None, result: Some(true), file: None, more: 0 };
