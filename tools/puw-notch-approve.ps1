@@ -1,4 +1,4 @@
-# PermissionRequest hook for Claude Code and Codex: shows the question on PUW Notch (Allow / Deny, or the
+﻿# PermissionRequest hook for Claude Code and Codex: shows the question on PUW Notch (Allow / Deny, or the
 # options of a multiple-choice question) and answers for the app. Anything else (notch not running,
 # no click in time, "Trong app" pressed, a question the banner cannot hold) prints nothing, so
 # the app asks in its own window as usual. Do not name a variable $input here: PowerShell then takes
@@ -12,18 +12,77 @@ function Write-Log($text) {
     if ($Log) { Add-Content -Path (Join-Path $env:TEMP 'puw-notch-hook.log') -Value ((Get-Date -Format s) + ' ' + $text) }
 }
 
-# Values were already decoded by ConvertFrom-Json; serializing them again leaks JSON escapes into the banner.
-function Format-ToolDetail($value) {
-    if ($null -eq $value) { return '' }
-    if ($value -is [System.Management.Automation.PSCustomObject]) {
-        return (@($value.PSObject.Properties | ForEach-Object {
-            $_.Name + ': ' + (Format-ToolDetail $_.Value)
-        }) -join '; ')
+function Shorten-Path($p, $cwd = '') {
+    $s = ([string]$p -replace '\s+', ' ').Trim()
+    $norm = $s -replace '\\', '/'
+    if ($cwd -and ($norm -match '^[A-Za-z]:/|^/')) {
+        $normCwd = (([string]$cwd -replace '\s+', ' ').Trim() -replace '\\', '/').TrimEnd('/')
+        if ($normCwd -and -not ($norm -ieq $normCwd -or $norm.StartsWith($normCwd + '/', [System.StringComparison]::OrdinalIgnoreCase))) {
+            $parts = @($norm -split '/' | Where-Object { $_ -ne '' })
+            if ($parts.Count -gt 3) {
+                $prefix = if ($norm.StartsWith('/')) { '/' + $parts[0] } else { $parts[0] }
+                return 'outside:' + $prefix + '/.../' + $parts[$parts.Count - 2] + '/' + $parts[$parts.Count - 1]
+            }
+            return 'outside:' + $norm
+        }
     }
-    if ($value -is [System.Collections.IEnumerable] -and $value -isnot [string]) {
-        return '[' + (@($value | ForEach-Object { Format-ToolDetail $_ }) -join ', ') + ']'
+    if ($s -match '[\\/]') {
+        $parts = @($s -split '[\\/]' | Where-Object { $_ -ne '' })
+        if ($parts.Count -ge 2) {
+            return $parts[$parts.Count - 2] + '/' + $parts[$parts.Count - 1]
+        }
+        if ($parts.Count -eq 1) { return $parts[0] }
     }
-    return [string]$value
+    return $s
+}
+
+function Shorten-Preview($s, $max) {
+    $t = ([string]$s -replace '\s+', ' ').Trim()
+    if ($t -match '^rtk\s+(.+)$') { $t = $matches[1].Trim() }
+    $t = ($t -replace '(?i)(^|\s)-(NoProfile|NonInteractive|NoLogo|Command|File)\b', '$1')
+    $t = ($t -replace '(?i)(^|\s)-(ExecutionPolicy|WindowStyle)\s+\S+', '$1')
+    $t = ($t -replace '\s+', ' ').Trim()
+    if ($t.Length -gt $max) { return $t.Substring(0, $max - 3) + '...' }
+    return $t
+}
+
+function Get-ToolDetail($obj, $cwd = '') {
+    if ($null -eq $obj) { return '' }
+    $desc = ''
+    foreach ($key in 'toolSummary', 'description', 'summary', 'reason') {
+        if ($obj.$key) { $desc = ([string]$obj.$key -replace '\s+', ' ').Trim(); break }
+    }
+    $target = ''
+    if ($obj.ServerName -and $obj.ToolName) {
+        $target = "$($obj.ServerName)/$($obj.ToolName)"
+    } else {
+        foreach ($key in 'file_path', 'Path', 'path', 'TargetFile', 'AbsolutePath', 'DirectoryPath', 'SearchPath', 'directory', 'dir') {
+            if ($obj.$key) { $target = Shorten-Path $obj.$key $cwd; break }
+        }
+        if (-not $target) {
+            foreach ($key in 'CommandLine', 'command', 'cmd', 'url', 'Grant', 'query', 'search_query', 'target', 'pattern', 'name', 'symbol') {
+                if ($obj.$key) { $target = ([string]$obj.$key -replace '\s+', ' ').Trim(); break }
+            }
+        }
+        if (-not $target -and $obj.language) {
+            $target = [string]$obj.language
+        }
+    }
+    if ($target.StartsWith('outside:') -and $desc) {
+        $ext = $target.Substring(8)
+        if ($ext.Length -gt 55) { $ext = $ext.Substring(0, 52) + '...' }
+        return "outside:$desc ($ext)"
+    }
+    if ($desc -and $target -and ($desc -ne $target)) {
+        $prev = Shorten-Preview $target 55
+        if ($prev) { return "$desc ($prev)" }
+    }
+    if ($desc) { return $desc }
+    if ($target) {
+        if ($target.Length -gt 140) { return $target.Substring(0, 137) + '...' }
+        return $target
+    }
+    return ''
 }
 
 # One request to the notch: its answer line ('allow', 'deny', 'choice:N' or 'ask'), or $null.
@@ -57,11 +116,8 @@ try {
             '{"decision":"allow"}'
             exit 0
         }
-        $detail = ''
-        foreach ($key in 'CommandLine', 'command', 'Path', 'path', 'file_path', 'url', 'ToolName', 'description') {
-            if ($toolArgs.$key) { $detail = [string]$toolArgs.$key; break }
-        }
-        if (-not $detail) { $detail = Format-ToolDetail $toolArgs }
+        $cwd = if ($request.cwd) { [string]$request.cwd } else { '' }
+        $detail = Get-ToolDetail $toolArgs $cwd
         $answer = Ask-Notch $tool $detail @()
         Write-Log "answer(agy): $answer"
         if ($answer -eq 'allow') {
@@ -97,11 +153,8 @@ try {
         exit 0
     }
 
-    $detail = ''
-    foreach ($key in 'command', 'file_path', 'url', 'pattern', 'description') {
-        if ($request.tool_input.$key) { $detail = [string]$request.tool_input.$key; break }
-    }
-    if (-not $detail) { $detail = Format-ToolDetail $request.tool_input }
+    $cwd = if ($request.cwd) { [string]$request.cwd } else { '' }
+    $detail = Get-ToolDetail $request.tool_input $cwd
     $answer = Ask-Notch $tool $detail @()
     Write-Log "answer: $answer"
     if ($answer -eq 'allow') {

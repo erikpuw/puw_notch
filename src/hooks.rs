@@ -85,6 +85,12 @@ pub fn set(env: &Env, hook: Hook, on: bool) -> Result<(), String> {
     })
 }
 
+pub fn sync_scripts(env: &Env) {
+    if ALL.iter().any(|&h| is_on(env, h)) {
+        let _ = write_scripts(env);
+    }
+}
+
 fn write_scripts(env: &Env) -> Result<(), String> {
     std::fs::create_dir_all(&env.scripts).map_err(|e| format!("{}: {e}", tr("Không tạo được thư mục script", "Could not create the script folder")))?;
     std::fs::write(env.scripts.join(format!("{APPROVE_NAME}.ps1")), APPROVE_SCRIPT).map_err(|e| format!("{}: {e}", tr("Không ghi được script", "Could not write the script")))
@@ -286,5 +292,17 @@ mod tests {
         let env = Env { home: PathBuf::from("C:/Users/An Nguyen"), scripts: PathBuf::from("C:\\Users\\An Nguyen\\AppData\\Roaming\\PuwNotch\\hooks") };
         let command = env.command(APPROVE_NAME, Some("Codex"));
         assert_eq!(command, "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"C:/Users/An Nguyen/AppData/Roaming/PuwNotch/hooks/puw-notch-approve.ps1\" -App Codex");
+    }
+
+    #[test]
+    fn sync_scripts_updates_installed_hook_and_skips_when_all_off() {
+        let env = sandbox("sync");
+        sync_scripts(&env);
+        let script = env.scripts.join(format!("{APPROVE_NAME}.ps1"));
+        assert!(!script.exists(), "no script written when all hooks are off");
+        set(&env, Hook::ClaudeApprove, true).unwrap();
+        std::fs::write(&script, b"outdated").unwrap();
+        sync_scripts(&env);
+        assert_eq!(std::fs::read(&script).unwrap(), APPROVE_SCRIPT, "outdated script is replaced");
     }
 }

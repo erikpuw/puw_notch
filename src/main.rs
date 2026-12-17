@@ -1045,7 +1045,8 @@ impl App {
                 continue;
             }
             let choices = if p.options.is_empty() { vec![tr("Đồng ý", "Allow").to_string(), tr("Không", "Deny").to_string()] } else { p.options.clone() };
-            let toast = Toast { app: p.app.clone(), title: p.title.clone(), body: p.detail.clone(), level: None, icon: Some(render::ICON_WARN), image: None, open: None, badge: None, choices, app_id: None, rows: Vec::new() };
+            let (title, body) = approve::format_banner(&p.title, &p.detail, !p.options.is_empty());
+            let toast = Toast { app: p.app.clone(), title, body, level: None, icon: Some(render::ICON_WARN), image: None, open: None, badge: None, choices, app_id: None, rows: Vec::new() };
             if self.show_banner(toast, approve::BANNER.as_millis() as u32) {
                 self.approval = Some(p);
                 return;
@@ -1700,6 +1701,11 @@ impl App {
             }
             Action::Approve => {
                 self.approve.set_enabled(!self.approve.is_enabled());
+                if self.approve.is_enabled() {
+                    if let Some(env) = hooks::Env::real() {
+                        hooks::sync_scripts(&env);
+                    }
+                }
                 system::save_settings(self.settings());
                 self.finish_approval(approve::Answer::Ask);
             }
@@ -3107,6 +3113,9 @@ fn run() -> windows::core::Result<()> {
             approve: {
                 let server = approve::Server::start(hwnd);
                 server.set_enabled(settings.approve);
+                if let Some(env) = hooks::Env::real() {
+                    hooks::sync_scripts(&env);
+                }
                 antigravity::watch(server.queue(), server.cancelled(), server.enabled(), hwnd);
                 server
             },

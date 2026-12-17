@@ -181,7 +181,7 @@ pub fn watch(queue: Arc<Mutex<VecDeque<Pending>>>, cancelled: Arc<Mutex<HashSet<
                 }
                 let (title, detail, mut options) = match &waiting.ask {
                     Ask::Question { question, options } => (tr("Câu hỏi", "Question").to_string(), question.clone(), options.iter().map(|(_, text)| short_label(text)).collect::<Vec<_>>()),
-                    Ask::Permission { action, target } => (format!("{} {}", tr("Cho phép", "Allow"), action), target.clone(), Vec::new()),
+                    Ask::Permission { action, target } => (action.clone(), target.clone(), Vec::new()),
                 };
                 if !options.is_empty() {
                     options.push(tr("Trong app", "In the app").to_string());
