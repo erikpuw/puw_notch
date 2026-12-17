@@ -73,7 +73,6 @@ const T_SETTLE: usize = 7;
 const T_CONN: usize = 8;
 const CONN_MS: u32 = 1500;
 const NOTE_MS: u32 = 3500;
-const QUEUE_MAX: usize = 8;
 const SETTLE_MS: u32 = 120;
 const NOTES_MAX: usize = 30;
 const CARET_MS: u32 = 530;
@@ -2156,29 +2155,29 @@ impl App {
             }
             notify::WM_NOTIFY => {
                 let (new, notes) = self.notifications.take();
-                let mut draw_notes = false;
+                let mut redraw = false;
                 if let Some(list) = notes {
                     self.notes = list;
                     self.clamp_scroll();
-                    draw_notes = self.active_page == Some(Page::Notify) && !self.hidden && !self.animating;
+                    redraw = self.active_page == Some(Page::Notify) && !self.hidden && !self.animating;
                 }
                 if !new.is_empty() {
+                    let mut pushed = false;
                     for toast in new {
                         let dup = self.conn_queue.last().or_else(|| self.banner.as_ref().filter(|_| self.notch.mode == Mode::Alert))
                             .is_some_and(|last| last.app == toast.app && last.title == toast.title && last.body == toast.body);
                         if !dup {
                             self.conn_queue.push(toast);
+                            pushed = true;
                         }
-                    }
-                    if self.conn_queue.len() > QUEUE_MAX {
-                        let extra = self.conn_queue.len() - QUEUE_MAX;
-                        self.conn_queue.drain(..extra);
                     }
                     if !self.conn_busy && !self.banner_paused && !self.hidden && self.notch.mode != Mode::Expanded && self.approval.is_none() {
                         self.next_connection_banner();
+                    } else if pushed && !self.hidden && self.notch.mode == Mode::Alert && !self.animating {
+                        redraw = true;
                     }
                 }
-                if draw_notes {
+                if redraw {
                     self.redraw();
                 }
             }
