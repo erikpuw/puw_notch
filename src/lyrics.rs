@@ -1,6 +1,6 @@
 use crate::anim::{smooth, Spring, Tuning};
 
-const LEAD_MS: u64 = 80;
+pub const LEAD_MS: u64 = 180;
 pub const DIM: f32 = 0.42;
 
 pub fn current_index(lines: &[(u64, String)], pos_ms: u64) -> Option<usize> {
@@ -80,14 +80,14 @@ mod tests {
     }
 
     #[test]
-    fn phase_selects_the_last_line_with_an_eighty_ms_lead() {
+    fn phase_selects_the_last_line_with_lead() {
         let l = lines(&[1000, 5000, 9000]);
         assert_eq!(phase(&[], 3000), 0.0);
         assert_eq!(phase(&l, 0), 0.0, "before the first line");
         assert_eq!(phase(&l, 1000), 0.0, "first line starts");
         assert_eq!(phase(&l, 4000), 0.0, "still on line 0, before the glide");
-        assert_eq!(phase(&l, 4919), 0.0, "animation must not select a future line early");
-        assert_eq!(phase(&l, 4920), 1.0, "the next line is selected 80 ms early");
+        assert_eq!(phase(&l, 5000 - LEAD_MS - 1), 0.0, "animation must not select a future line early");
+        assert_eq!(phase(&l, 5000 - LEAD_MS), 1.0, "the next line is selected early by LEAD_MS");
         assert_eq!(phase(&l, 5000), 1.0, "next line starts: focus is on it");
         assert_eq!(phase(&l, 7000), 1.0);
         assert_eq!(phase(&l, 99_000), 2.0, "after the last line");

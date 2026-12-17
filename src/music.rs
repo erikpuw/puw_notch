@@ -479,7 +479,7 @@ fn asset_worker(shared: Arc<Mutex<Option<Track>>>, rx: Receiver<(Track, Option<G
         if LYRICS_FOR.swap(t.art_key, Ordering::Relaxed) == t.art_key { continue; }
         let (shared, page_open, pill_visible) = (shared.clone(), page_open.clone(), pill_visible.clone());
         crate::system::spawn("lyrics", move || {
-            let lines = fetch_lyrics(&t.title, &t.artist, t.duration_ms / 1000, &page_open);
+            let lines = fetch_lyrics(&t.title, &t.artist, (t.duration_ms + 500) / 1000, &page_open);
             if page_open.load(Ordering::Relaxed) && asset_job_current(&shared, &page_open, &pill_visible, t.art_key) {
                 if let Ok(mut g) = shared.lock() {
                     if let Some(cur) = g.as_mut().filter(|c| c.art_key == t.art_key) {
@@ -609,6 +609,7 @@ fn fetch_lyrics(title: &str, artist: &str, duration_s: u64, page_open: &AtomicBo
         searches.push(format!("{base}/search?q={}", url_encode(&format!("{artist} {title}"))));
     }
     searches.push(format!("{base}/search?q={}", url_encode(&title)));
+    let mut best: Option<(Vec<(u64, String)>, f64)> = None;
     for url in searches {
         if !active() { break; }
         let Some(body) = http_get(&url) else { continue };
@@ -619,11 +620,16 @@ fn fetch_lyrics(title: &str, artist: &str, duration_s: u64, page_open: &AtomicBo
             let length = o.GetNamedNumber(&HSTRING::from("duration")).unwrap_or(0.0);
             Some((lines, length))
         });
-        if let Some(lines) = closest_length(found.collect(), duration_s) {
-            return lines;
+        if let Some((lines, gap)) = closest_length(found.collect(), duration_s) {
+            if gap <= 2.0 {
+                return lines;
+            }
+            if best.as_ref().is_none_or(|(_, b)| gap < *b) {
+                best = Some((lines, gap));
+            }
         }
     }
-    Vec::new()
+    best.map(|(lines, _)| lines).unwrap_or_default()
 }
 
 pub fn clean_names(title: &str, artist: &str) -> (String, String) {
@@ -672,13 +678,16 @@ pub fn clean_names(title: &str, artist: &str) -> (String, String) {
 
 const LENGTH_TOLERANCE_S: f64 = 20.0;
 
-fn closest_length(mut found: Vec<(Vec<(u64, String)>, f64)>, duration_s: u64) -> Option<Vec<(u64, String)>> {
+fn closest_length(mut found: Vec<(Vec<(u64, String)>, f64)>, duration_s: u64) -> Option<(Vec<(u64, String)>, f64)> {
     if duration_s == 0 {
-        return found.into_iter().next().map(|(lines, _)| lines);
+        return found.into_iter().next().map(|(lines, _)| (lines, 0.0));
     }
     let gap = |length: f64| (length - duration_s as f64).abs();
     found.sort_by(|a, b| gap(a.1).total_cmp(&gap(b.1)));
-    found.into_iter().next().filter(|(_, length)| gap(*length) <= LENGTH_TOLERANCE_S).map(|(lines, _)| lines)
+    found.into_iter().next().and_then(|(lines, length)| {
+        let g = gap(length);
+        (g <= LENGTH_TOLERANCE_S).then_some((lines, g))
+    })
 }
 
 fn synced(o: &JsonObject) -> Option<Vec<(u64, String)>> {
@@ -712,6 +721,7 @@ pub fn url_encode(s: &str) -> String {
 
 pub fn parse_lrc(lrc: &str) -> Vec<(u64, String)> {
     let mut out = Vec::new();
+    let mut offset_ms: i64 = 0;
     for line in lrc.lines() {
         let mut rest = line.trim();
         let mut stamps = Vec::new();
@@ -720,11 +730,22 @@ pub fn parse_lrc(lrc: &str) -> Vec<(u64, String)> {
             rest = &rest[end + 2..];
             if let Some(ms) = parse_stamp(tag) {
                 stamps.push(ms);
+            } else if let Some((k, v)) = tag.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("offset") {
+                    if let Ok(ms) = v.trim().parse::<i64>() {
+                        offset_ms = ms;
+                    }
+                }
             }
         }
         let text = rest.trim();
         for ms in stamps {
             out.push((ms, text.to_string()));
+        }
+    }
+    if offset_ms != 0 {
+        for (ms, _) in &mut out {
+            *ms = (*ms as i64).saturating_sub(offset_ms).max(0) as u64;
         }
     }
     out.sort_by_key(|l| l.0);
@@ -1067,12 +1088,14 @@ mod tests {
         let l = parse_lrc(lrc);
         assert_eq!(l, vec![(1000, "Câu một".into()), (3500, "Điệp khúc".into()), (5000, String::new()), (10000, "Điệp khúc".into())]);
         assert_eq!(current_line(&l, 500), None);
-        assert_eq!(current_line(&l, 919), None);
-        assert_eq!(current_line(&l, 920), Some("Câu một"));
+        assert_eq!(current_line(&l, 1000 - crate::lyrics::LEAD_MS - 1), None);
+        assert_eq!(current_line(&l, 1000 - crate::lyrics::LEAD_MS), Some("Câu một"));
         assert_eq!(current_line(&l, 1000), Some("Câu một"));
         assert_eq!(current_line(&l, 4000), Some("Điệp khúc"));
         assert_eq!(current_line(&l, 6000), None);
         assert_eq!(current_line(&l, 60000), Some("Điệp khúc"));
+        assert_eq!(parse_lrc("[offset:+500]\n[00:02.00]A\n"), vec![(1500, "A".into())]);
+        assert_eq!(parse_lrc("[offset:-300]\n[00:02.00]B\n"), vec![(2300, "B".into())]);
     }
 
     #[test]
@@ -1115,9 +1138,9 @@ mod tests {
     fn lyrics_version_is_the_one_closest_in_length() {
         let v = |name: &str, length: f64| (vec![(0, name.to_string())], length);
         let found = vec![v("extended", 890.0), v("album", 302.0), v("mv", 289.0)];
-        assert_eq!(closest_length(found.clone(), 275).unwrap()[0].1, "mv");
-        assert_eq!(closest_length(found.clone(), 301).unwrap()[0].1, "album");
-        assert_eq!(closest_length(found.clone(), 0).unwrap()[0].1, "extended", "unknown length: first");
+        assert_eq!(closest_length(found.clone(), 275).unwrap().0[0].1, "mv");
+        assert_eq!(closest_length(found.clone(), 301).unwrap().0[0].1, "album");
+        assert_eq!(closest_length(found.clone(), 0).unwrap().0[0].1, "extended", "unknown length: first");
         assert!(closest_length(found, 120).is_none(), "nothing near 120 s");
     }
 
