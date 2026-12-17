@@ -947,13 +947,21 @@ impl App {
     }
 
     fn activity_banner(&mut self, current: Option<activity::LiveActivity>) {
-        self.task_bubble = current.map(|a| (a.progress, activity_icon(a.kind)));
+        let next = current.map(|a| (a.progress, activity_icon(a.kind)));
+        let changed = next != self.task_bubble;
+        self.task_bubble = next;
         if self.task_bubble.is_none() {
             if let Some(a) = self.activity.take_finished() {
                 self.show_activity(activity_toast(&a), ALERT_MS);
             }
         }
-        self.redraw();
+        if changed && !self.animating {
+            if self.sync_bubble() {
+                self.kick();
+            } else {
+                self.redraw();
+            }
+        }
     }
 
     fn show_connection_list(&mut self, t: Toast, ms: u32, replaces: bool) {
@@ -1110,7 +1118,9 @@ impl App {
         if !health {
             return;
         }
+        let mut ringed = false;
         for ring in self.health.tick(todo::minutes(now), minute_of_day(now), idle_seconds()) {
+            ringed = true;
             match ring {
                 health::Ring::Drink => self.reminder = Some(BubbleKind::Drink),
                 health::Ring::StandUp => self.reminder = Some(BubbleKind::Stand),
@@ -1122,7 +1132,13 @@ impl App {
                 }
             }
         }
-        self.redraw();
+        if !self.animating {
+            if ringed && self.sync_bubble() {
+                self.kick();
+            } else if ringed || (self.notch.mode == Mode::Expanded && self.page == Page::Health) {
+                self.redraw();
+            }
+        }
     }
 
     fn cal_view(&mut self, now: u64) -> calendar::CalView {
