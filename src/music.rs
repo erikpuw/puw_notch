@@ -296,6 +296,11 @@ fn watch_manager(manager: &GlobalSystemMediaTransportControlsSessionManager, wak
     }));
 }
 
+fn timeline_drifted(previous: &Track, current: &Track) -> bool {
+    current.position_ms().abs_diff(previous.position_ms()) >= 300
+        || (current.rate - previous.rate).abs() > 0.01
+}
+
 fn next_poll(shared: &Mutex<Option<Track>>) -> Duration {
     if unsafe { FindWindowW(None, w!("iTunes")) }.is_ok() {
         return POLL;
@@ -402,8 +407,6 @@ fn worker(shared: Arc<Mutex<Option<Track>>>, rx: Receiver<Msg>, wake: Sender<Msg
             art_key += 1;
         }
         t.art_key = art_key;
-        let visible_change = (detailed && resync) || had_command || prev.as_ref().is_none_or(|p| changed_track || p.playing != t.playing || p.duration_ms != t.duration_ms
-            || p.shuffle != t.shuffle || p.repeat != t.repeat);
         if let Ok(mut g) = shared.lock() {
             if let Some(p) = g.as_ref().filter(|p| !changed_track && p.art_key == art_key) {
                 t.inherit_cached(p, matches!(cmd, Some((Cmd::Seek(_), _))));
@@ -411,6 +414,8 @@ fn worker(shared: Arc<Mutex<Option<Track>>>, rx: Receiver<Msg>, wake: Sender<Msg
             if had_command { t.command_error = command_error; }
             *g = Some(t.clone());
         }
+        let visible_change = (detailed && resync) || had_command || prev.as_ref().is_none_or(|p| changed_track || p.playing != t.playing || p.duration_ms != t.duration_ms
+            || p.shuffle != t.shuffle || p.repeat != t.repeat || (detailed && timeline_drifted(p, &t)));
         if visible_change {
             notify();
         }
@@ -1165,5 +1170,16 @@ mod tests {
     #[test]
     fn encode() {
         assert_eq!(url_encode("Lạc Trôi & co"), "L%E1%BA%A1c%20Tr%C3%B4i%20%26%20co");
+    }
+
+    #[test]
+    fn timeline_drifted_catches_external_seeks_and_rate_changes() {
+        let base = Track { duration_ms: 60_000, position_ms: 10_000, rate: 1.0, playing: true, ..Default::default() };
+        let small = Track { position_ms: 10_100, ..base.clone() };
+        let seeked = Track { position_ms: 10_400, ..base.clone() };
+        let faster = Track { rate: 1.5, ..base.clone() };
+        assert!(!timeline_drifted(&base, &small), "ignore minor jitter");
+        assert!(timeline_drifted(&base, &seeked), "catch external seek or buffer stall");
+        assert!(timeline_drifted(&base, &faster), "catch playback rate change");
     }
 }
