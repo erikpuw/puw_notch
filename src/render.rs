@@ -2423,7 +2423,7 @@ impl Renderer {
                 let line = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: 0.0, Y: 0.0 }, endPoint: Vector2 { X: 0.0, Y: nh } };
                 rt.FillGeometry(&shape, &rt.CreateLinearGradientBrush(&line, None, &stops)?, None);
             }
-            let aurora_a = open * level * gate;
+            let aurora_a = open * level * bars_level * gate;
             if aurora_a > 0.01 && panel_ok {
                 self.draw_aurora(&shape, (l, r, nh), w, s, v.phase, aurora_a, panel_size(v.page)[1] * s);
             }
