@@ -1,5 +1,6 @@
 pub const ICON_MOTION_S: f32 = 1.0;
 pub const ICON_MORPH_S: f32 = 0.25;
+pub const BANNER_SWAP_S: f32 = 0.28;
 pub const GLOW_FADE_S: f32 = 0.3;
 pub const LIST_GLIDE_RATE: f32 = 14.0;
 pub const BARS_RATE: f32 = 9.0;

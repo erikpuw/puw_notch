@@ -10,6 +10,7 @@ impl Renderer {
         banner_line: &Option<(&'static icons::Icon, Vec<ID2D1PathGeometry>)>,
         banner_image: &Option<ID2D1Bitmap>,
         banner_app: &Option<ID2D1Bitmap>,
+        banner_prev_app: &Option<ID2D1Bitmap>,
     ) -> Result<bool> {
         let rt = &self.rt;
         let Ctx { v, s, l, r, cx, nh, shape, text, width, micon, .. } = *c;
@@ -21,6 +22,10 @@ impl Renderer {
         unsafe {
             let a = fade(30.0, 18.0);
             let kind = t.kind();
+            let swapping = kind == BannerKind::Notification && self.banner_prev.is_some() && self.banner_swap < 1.0;
+            let p = self.banner_swap.clamp(0.0, 1.0);
+            let e = anim::ease_out(p);
+            let same_app = self.banner_prev.as_ref().is_some_and(|prev| prev.app == t.app && prev.app_id == t.app_id);
             let d = 36.0 * s;
             let icon_mid = match kind {
                 BannerKind::Approval => (10.0 + v.size[1] - 42.0) / 2.0 * s,
@@ -31,10 +36,30 @@ impl Renderer {
             let icon = t.icon.unwrap_or(ICON_BELL);
             let (mx, my) = (ix + d / 2.0, iy + d / 2.0);
             let base = { let mut b = Matrix3x2::default(); rt.GetTransform(&mut b); b };
+            if swapping {
+                rt.PushAxisAlignedClip(&rect(l, 0.0, r, nh), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            }
             let age = v.banner_age;
             let (pop_scale, pop_alpha) = icons::pop(age);
             let pop = translate(-mx, -my) * scaling(pop_scale) * translate(mx, my);
             let charge = t.badge.as_deref().and_then(|b| b.trim_end_matches('%').parse::<u8>().ok()).filter(|_| matches!(icon, ICON_PLUG | ICON_BATTERY));
+            let draw_notif_icon = |img: &Option<ID2D1Bitmap>, dy: f32, sc: f32, alpha: f32| -> Result<()> {
+                let tr_icon = translate(-mx, -my) * scaling(sc) * translate(mx, my + dy);
+                rt.SetTransform(&(tr_icon * base));
+                match img {
+                    Some(img) => {
+                        let size = img.GetSize();
+                        let k = d / size.width.max(size.height);
+                        let brush = rt.CreateBitmapBrush(img, None, None)?;
+                        brush.SetTransform(&(scaling(k) * translate(ix, iy)));
+                        brush.SetOpacity(alpha);
+                        rt.FillRoundedRectangle(&rounded(rect(ix, iy, ix + d, iy + d), 9.0 * s), &brush);
+                    }
+                    None => micon("banner", icon, F_BANNER_ICON, rect(ix, iy, ix + d, iy + d), grey(1.0, alpha))?,
+                }
+                rt.SetTransform(&base);
+                Ok(())
+            };
             if let Some(percent) = charge {
                 icon_busy = age < anim::ICON_MOTION_S;
                 let rise = anim::ease_out((age / anim::ICON_MOTION_S).clamp(0.0, 1.0));
@@ -42,15 +67,19 @@ impl Renderer {
                 rt.SetTransform(&(pop * base));
                 self.draw_battery_ring((mx, my), CHARGE_RING * s, &shown, a * pop_alpha)?;
                 rt.SetTransform(&base);
-            } else if let (BannerKind::Notification, Some(img)) = (kind, banner_app) {
-                let size = img.GetSize();
-                let k = d / size.width.max(size.height);
-                let brush = rt.CreateBitmapBrush(img, None, None)?;
-                brush.SetTransform(&(scaling(k) * translate(ix, iy)));
-                brush.SetOpacity(a * pop_alpha);
-                rt.SetTransform(&(pop * base));
-                rt.FillRoundedRectangle(&rounded(rect(ix, iy, ix + d, iy + d), 9.0 * s), &brush);
-                rt.SetTransform(&base);
+            } else if kind == BannerKind::Notification && swapping && !same_app {
+                let a_out = a * (1.0 - p * 1.8).clamp(0.0, 1.0);
+                let a_in = a * ((p - 0.15) / 0.85).clamp(0.0, 1.0);
+                if a_out > 0.01 {
+                    draw_notif_icon(banner_prev_app, -12.0 * s * e, 1.0 - 0.18 * e, a_out)?;
+                }
+                if a_in > 0.01 {
+                    draw_notif_icon(banner_app, 12.0 * s * (1.0 - e), 0.82 + 0.18 * e, a_in)?;
+                }
+            } else if kind == BannerKind::Notification && banner_app.is_some() {
+                let pulse = if swapping && same_app { 1.0 + 0.08 * (p * std::f32::consts::PI).sin() } else { pop_scale };
+                let alpha = if swapping && same_app { a } else { a * pop_alpha };
+                draw_notif_icon(banner_app, 0.0, pulse, alpha)?;
             } else if let Some((ic, geoms)) = &banner_line {
                 icon_busy = age < anim::ICON_MOTION_S;
                 let size = LINE_ICON * s;
@@ -189,15 +218,27 @@ impl Renderer {
                         text(b, F_BADGE, rect(tr - 80.0 * s, 0.0, tr, nh + 4.0 * s), trail, grey(1.0, a))?;
                         tr -= 86.0 * s;
                     }
-                    if t.image.is_some() || t.open.is_some() {
+                    let has_close = t.image.is_some() || t.open.is_some();
+                    let mut badge_left = tr;
+                    if has_close {
                         let b = banner_close(cx, s, v.size[0], self.style == notch::Style::Pill);
-                        let (x, y, k) = ((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0, 4.0 * s);
-                        if self.close_hot {
-                            rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: 10.0 * s, radiusY: 10.0 * s }, &self.brush(grey(0.22, a))?);
-                        }
-                        let ink = self.brush(grey(if self.close_hot { 0.95 } else { 0.55 }, a))?;
+                        let (x, y, k) = ((b.left + b.right) / 2.0, (b.top + b.bottom) / 2.0, 3.8 * s);
+                        let bg_a = if self.close_hot { 0.24 } else { 0.12 };
+                        rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: x, Y: y }, radiusX: 9.5 * s, radiusY: 9.5 * s }, &self.brush(grey(1.0, a * bg_a))?);
+                        let ink = self.brush(grey(if self.close_hot { 0.98 } else { 0.78 }, a))?;
                         rt.DrawLine(Vector2 { X: x - k, Y: y - k }, Vector2 { X: x + k, Y: y + k }, &ink, 1.5 * s, &self.round);
                         rt.DrawLine(Vector2 { X: x - k, Y: y + k }, Vector2 { X: x + k, Y: y - k }, &ink, 1.5 * s, &self.round);
+                        badge_left = b.left - 5.0 * s;
+                    }
+                    if self.banner_queued > 0 {
+                        let tag = format!("+{}", self.banner_queued);
+                        let pw = (width(&tag, F_LABEL) + 10.0 * s).max(22.0 * s);
+                        let pr = if has_close { badge_left } else { r - 12.0 * s };
+                        let pl = pr - pw;
+                        let pill = rect(pl, 4.5 * s, pr, 19.5 * s);
+                        rt.FillRoundedRectangle(&rounded(pill, 7.5 * s), &self.brush(grey(1.0, a * 0.14))?);
+                        text(&tag, F_LABEL, pill, center, grey(0.92, a))?;
+                        badge_left = pl - 6.0 * s;
                     }
                     let mut head = tr;
                     if t.image.is_none() {
@@ -205,11 +246,44 @@ impl Renderer {
                         text(v.time, F_CLOCK_BOLD, rect(tr - w, 24.0 * s, tr, 42.0 * s), trail, grey(1.0, a))?;
                         head = tr - w;
                     }
-                    text(&t.app, F_LABEL, rect(tl, 8.0 * s, head, 24.0 * s), lead, grey(0.6, a))?;
-                    text(&t.title, F_TITLE, rect(tl, 24.0 * s, head, 42.0 * s), lead, grey(1.0, a))?;
+                    let app_r = head.min(badge_left);
                     let top = notch::BANNER_TEXT_TOP * s;
                     let bottom = (nh - 7.0 * s).max(top + notch::BANNER_LINE_H * s);
-                    text(&t.body, F_BODY_WRAP, rect(tl, top, tr, bottom), lead, grey(0.75, a))?;
+                    if swapping {
+                        let prev = self.banner_prev.as_ref().unwrap();
+                        let a_in = a * ((p - 0.12) / 0.88).clamp(0.0, 1.0);
+                        let dx_in = 28.0 * s * (1.0 - e);
+                        if same_app {
+                            let a_out = a * (1.0 - p * 1.6).clamp(0.0, 1.0);
+                            let dy_out = 14.0 * s * e;
+                            text(&t.app, F_LABEL, rect(tl, 8.0 * s, app_r, 24.0 * s), lead, grey(0.6, a))?;
+                            if a_out > 0.01 {
+                                text(&prev.title, F_TITLE, rect(tl, 24.0 * s + dy_out, head, 42.0 * s + dy_out), lead, grey(1.0, a_out))?;
+                                text(&prev.body, F_BODY_WRAP, rect(tl, top + dy_out, tr, bottom + dy_out), lead, grey(0.75, a_out))?;
+                            }
+                            if a_in > 0.01 {
+                                text(&t.title, F_TITLE, rect(tl + dx_in, 24.0 * s, head + dx_in, 42.0 * s), lead, grey(1.0, a_in))?;
+                                text(&t.body, F_BODY_WRAP, rect(tl + dx_in, top, tr + dx_in, bottom), lead, grey(0.75, a_in))?;
+                            }
+                        } else {
+                            let a_out = a * (1.0 - p * 1.7).clamp(0.0, 1.0);
+                            let dx_out = -22.0 * s * e;
+                            if a_out > 0.01 {
+                                text(&prev.app, F_LABEL, rect(tl + dx_out, 8.0 * s, app_r + dx_out, 24.0 * s), lead, grey(0.6, a_out))?;
+                                text(&prev.title, F_TITLE, rect(tl + dx_out, 24.0 * s, head + dx_out, 42.0 * s), lead, grey(1.0, a_out))?;
+                                text(&prev.body, F_BODY_WRAP, rect(tl + dx_out, top, tr + dx_out, bottom), lead, grey(0.75, a_out))?;
+                            }
+                            if a_in > 0.01 {
+                                text(&t.app, F_LABEL, rect(tl + dx_in, 8.0 * s, app_r + dx_in, 24.0 * s), lead, grey(0.6, a_in))?;
+                                text(&t.title, F_TITLE, rect(tl + dx_in, 24.0 * s, head + dx_in, 42.0 * s), lead, grey(1.0, a_in))?;
+                                text(&t.body, F_BODY_WRAP, rect(tl + dx_in, top, tr + dx_in, bottom), lead, grey(0.75, a_in))?;
+                            }
+                        }
+                    } else {
+                        text(&t.app, F_LABEL, rect(tl, 8.0 * s, app_r, 24.0 * s), lead, grey(0.6, a))?;
+                        text(&t.title, F_TITLE, rect(tl, 24.0 * s, head, 42.0 * s), lead, grey(1.0, a))?;
+                        text(&t.body, F_BODY_WRAP, rect(tl, top, tr, bottom), lead, grey(0.75, a))?;
+                    }
                 }
                 BannerKind::Approval => {
                     let left = (1.0 - age / approve::BANNER.as_secs_f32()).clamp(0.0, 1.0);
@@ -241,6 +315,9 @@ impl Renderer {
                     text(&t.title, F_TITLE, rect(tl, 24.0 * s, tr, 42.0 * s), lead, grey(1.0, a))?;
                     text(&t.body, F_BODY_WRAP, rect(tl, notch::BANNER_TEXT_TOP * s, tr, (nh - 40.0 * s).max(notch::BANNER_TEXT_TOP * s + notch::BANNER_LINE_H * s)), lead, grey(0.75, a))?;
                 }
+            }
+            if swapping {
+                rt.PopAxisAlignedClip();
             }
         }
         Ok(icon_busy)

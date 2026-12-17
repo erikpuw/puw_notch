@@ -1099,6 +1099,9 @@ pub struct Renderer {
     pub localsend: crate::localsend::Snapshot,
     pub usage_tab: usize,
     pub close_hot: bool,
+    pub banner_prev: Option<Toast>,
+    pub banner_swap: f32,
+    pub banner_queued: usize,
     pub style: notch::Style,
     pub glass: bool,
     pub glass_style: notch::GlassStyle,
@@ -1251,7 +1254,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), clip: None, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
@@ -2121,6 +2124,10 @@ impl Renderer {
         let banner_image: Option<ID2D1Bitmap> = v.banner.filter(|_| v.mode == Mode::Alert).and_then(|b| b.image.as_deref()).and_then(|p| self.app_icon(&format!("img:{p}")));
         let banner_app: Option<ID2D1Bitmap> = v.banner.filter(|b| v.mode == Mode::Alert && b.kind() == BannerKind::Notification)
             .and_then(|b| b.app_id.clone()).and_then(|id| self.banner_icon(&id));
+        let banner_prev_app: Option<ID2D1Bitmap> = self.banner_prev.as_ref()
+            .filter(|b| v.mode == Mode::Alert && self.banner_swap < 1.0 && b.kind() == BannerKind::Notification)
+            .and_then(|b| b.app_id.clone())
+            .and_then(|id| self.banner_icon(&id));
         let store_badges = if page == Some(Page::LocalSend) { self.store_badges() } else { [None, None] };
         match v.mode {
             Mode::Expanded => self.owner = Owner::Panel,
@@ -2477,7 +2484,7 @@ impl Renderer {
                 self.ink_now.set(self.body_ink);
             }
             if let (Mode::Alert, Some(t)) = (v.mode, v.banner) {
-                icon_busy |= self.draw_banner(&ctx, t, &banner_line, &banner_image, &banner_app)?;
+                icon_busy |= self.draw_banner(&ctx, t, &banner_line, &banner_image, &banner_app, &banner_prev_app)?;
             }
 
             let a = fade(110.0, 50.0);

@@ -72,7 +72,7 @@ const T_CARET: usize = 6;
 const T_SETTLE: usize = 7;
 const T_CONN: usize = 8;
 const CONN_MS: u32 = 1500;
-const NOTE_MS: u32 = 3000;
+const NOTE_MS: u32 = 2400;
 const QUEUE_MAX: usize = 8;
 const SETTLE_MS: u32 = 120;
 const NOTES_MAX: usize = 30;
@@ -152,6 +152,8 @@ struct App {
     notifications: notify::Watcher,
     banner: Option<Toast>,
     banner_at: Instant,
+    banner_swap_at: Option<Instant>,
+    banner_paused: bool,
     lyrics_open: bool,
     usb_last: Option<(String, usb::Change, Instant)>,
     last_brightness: Option<u8>,
@@ -328,6 +330,8 @@ impl App {
             task: render::TaskView { tasks: Some(&self.tasks), now, sel: self.task_sel, pick: (self.settings_open == Some(Card::TaskDate)).then_some(self.task_pick) },
             bubble: self.bubble_kind.filter(|_| !self.notch.bubble_gone()).map(|kind| Bubble { kind, t: self.notch.bubble(), size: self.notch.bubble_size(), age: self.bubble_since.elapsed().as_secs_f32() }),
         };
+        self.renderer.banner_queued = self.conn_queue.iter().filter(|t| t.kind() == notify::BannerKind::Notification).count();
+        self.renderer.banner_swap = self.banner_swap_at.map_or(1.0, |t0| (t0.elapsed().as_secs_f32() / anim::BANNER_SWAP_S).min(1.0));
         self.icons_morphing = self.renderer.present(self.hwnd, x, y, w, h, self.scale, &view).unwrap_or(false);
         if self.icons_morphing && !self.animating {
             self.kick();
@@ -494,6 +498,16 @@ impl App {
             }
             None => false,
         };
+        let banner_swapping = match self.banner_swap_at {
+            Some(t0) if t0.elapsed().as_secs_f32() < anim::BANNER_SWAP_S => true,
+            Some(_) => {
+                self.banner_swap_at = None;
+                self.renderer.banner_prev = None;
+                self.renderer.banner_swap = 1.0;
+                false
+            }
+            None => false,
+        };
         let alert_moving = if let Some(alert) = &mut self.task_alert {
             if alert.animating() {
                 alert.draw(&self.tasks, system::now_stamp());
@@ -504,10 +518,14 @@ impl App {
         };
         self.renderer.set_moving(moving);
         self.redraw();
-        if !(moving || morphing || self.icons_morphing || self.bars_active() || self.renderer.slow_frames || alert_moving) {
+        if !(moving || morphing || banner_swapping || self.icons_morphing || self.bars_active() || self.renderer.slow_frames || alert_moving) {
             self.animating = false;
             if self.notch.mode != Mode::Alert && self.banner.is_some() {
                 self.banner = None;
+                self.banner_swap_at = None;
+                self.banner_paused = false;
+                self.renderer.banner_prev = None;
+                self.renderer.banner_swap = 1.0;
                 self.renderer.forget_morph("banner");
                 self.activity.forget();
             }
@@ -605,6 +623,9 @@ impl App {
             self.notch.open_panel();
             self.kick();
             return;
+        }
+        if !self.cursor_inside() {
+            self.resume_banner();
         }
         let typing = self.editing && matches!(self.page, Page::Todo | Page::Weather);
         if self.seek_drag.is_some() || !notch::hover_stale(self.notch.mode, self.hover_in, typing, self.cursor_inside()) {
@@ -842,6 +863,33 @@ impl App {
         }
     }
 
+    fn pause_banner(&mut self) {
+        if self.notch.mode == Mode::Alert
+            && self.banner.as_ref().is_some_and(|b| b.kind() == notify::BannerKind::Notification)
+            && !self.banner_paused
+        {
+            self.banner_paused = true;
+            unsafe {
+                let _ = KillTimer(Some(self.hwnd), T_ALERT);
+                let _ = KillTimer(Some(self.hwnd), T_CONN);
+            }
+        }
+    }
+
+    fn resume_banner(&mut self) {
+        if !self.banner_paused {
+            return;
+        }
+        self.banner_paused = false;
+        if self.notch.mode == Mode::Alert {
+            unsafe { SetTimer(Some(self.hwnd), T_ALERT, 2500, None); }
+            if !self.conn_queue.is_empty() {
+                self.conn_busy = true;
+                unsafe { SetTimer(Some(self.hwnd), T_CONN, 1500, None); }
+            }
+        }
+    }
+
     fn banner_target(&self) -> Option<&str> {
         self.banner.as_ref().filter(|_| self.notch.mode == Mode::Alert).and_then(|b| b.image.as_deref().or(b.open.as_deref()))
     }
@@ -870,9 +918,25 @@ impl App {
             self.notch.set_alert_width(width);
         }
         self.notch.set_alert_rows(t.rows.len() as u8);
+        if !opening
+            && self.banner.as_ref().is_some_and(|b| b.kind() == notify::BannerKind::Notification)
+            && t.kind() == notify::BannerKind::Notification
+        {
+            self.renderer.banner_prev = self.banner.take();
+            self.banner_swap_at = Some(Instant::now());
+            self.renderer.banner_swap = 0.0;
+        } else {
+            self.renderer.banner_prev = None;
+            self.banner_swap_at = None;
+            self.renderer.banner_swap = 1.0;
+        }
         self.banner = Some(t);
         self.banner_at = Instant::now();
-        unsafe { SetTimer(Some(self.hwnd), T_ALERT, ms, None) };
+        if self.banner_paused {
+            unsafe { let _ = KillTimer(Some(self.hwnd), T_ALERT); }
+        } else {
+            unsafe { SetTimer(Some(self.hwnd), T_ALERT, ms, None) };
+        }
         self.kick();
         true
     }
@@ -1887,6 +1951,9 @@ impl App {
                     let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: self.hwnd, dwHoverTime: 0 };
                     self.tracking = unsafe { TrackMouseEvent(&mut tme) }.is_ok();
                 }
+                if self.cursor_inside() {
+                    self.pause_banner();
+                }
                 if !self.hover_in && self.cursor_inside() {
                     self.hover_in = true;
                     if self.notch.on_enter() && self.banner_target().is_none() && self.approval.is_none() {
@@ -1933,6 +2000,7 @@ impl App {
                 if std::mem::take(&mut self.renderer.close_hot) { self.redraw(); }
                 self.tracking = false;
                 self.hover_in = false;
+                self.resume_banner();
                 unsafe { let _ = KillTimer(Some(self.hwnd), T_DWELL); }
                 if !self.editing && self.seek_drag.is_none() {
                     self.notch.on_leave();
@@ -2012,6 +2080,9 @@ impl App {
                         }
                         self.conn_busy = false;
                         self.conn_queue.clear();
+                        self.banner_paused = false;
+                        self.banner_swap_at = None;
+                        self.renderer.banner_prev = None;
                         self.notch.on_alert_end();
                         self.kick();
                     }
@@ -2082,12 +2153,18 @@ impl App {
                     draw_notes = self.active_page == Some(Page::Notify) && !self.hidden && !self.animating;
                 }
                 if !new.is_empty() {
-                    self.conn_queue.extend(new);
+                    for toast in new {
+                        let dup = self.conn_queue.last().or_else(|| self.banner.as_ref().filter(|_| self.notch.mode == Mode::Alert))
+                            .is_some_and(|last| last.app == toast.app && last.title == toast.title && last.body == toast.body);
+                        if !dup {
+                            self.conn_queue.push(toast);
+                        }
+                    }
                     if self.conn_queue.len() > QUEUE_MAX {
                         let extra = self.conn_queue.len() - QUEUE_MAX;
                         self.conn_queue.drain(..extra);
                     }
-                    if !self.conn_busy && !self.hidden && self.notch.mode != Mode::Expanded && self.approval.is_none() {
+                    if !self.conn_busy && !self.banner_paused && !self.hidden && self.notch.mode != Mode::Expanded && self.approval.is_none() {
                         self.next_connection_banner();
                     }
                 }
@@ -2922,6 +2999,8 @@ fn run() -> windows::core::Result<()> {
             notifications: notify::Watcher::start(hwnd, settings.notes_cleared),
             banner: None,
             banner_at: Instant::now(),
+            banner_swap_at: None,
+            banner_paused: false,
             lyrics_open: false,
             usb_last: None,
             last_brightness: None,
