@@ -186,6 +186,7 @@ struct App {
     rested: u32,
     logged_open: bool,
     last_gap_log: Option<Instant>,
+    motion: MotionProbe,
     last_slow_tick: Option<Instant>,
     nav_open: bool,
     page: Page,
@@ -457,7 +458,8 @@ impl App {
     fn frame(&mut self) {
         let now = Instant::now();
         let gap = (now - self.last_frame).as_secs_f32();
-        let dt = pace_dt(gap, refresh_period_s());
+        let period = refresh_period_s();
+        let dt = pace_dt(gap, period);
         self.last_frame = now;
         let limit = 0.08;
         if gap > limit && self.animating && self.last_gap_log.is_none_or(|t| t.elapsed().as_secs() >= 10) {
@@ -476,10 +478,14 @@ impl App {
         self.sync_bubble();
         let mut moving = self.notch.step(dt);
         if self.hidden && self.notch.is_hidden() {
+            self.motion.reset();
             unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); }
             self.renderer.set_moving(false);
             self.animating = false;
             return;
+        }
+        if let Some(line) = self.motion.sample(moving, gap, period, self.notch.mode) {
+            system::log(&line);
         }
         let goal = self.note_scroll as f32;
         if self.note_pos != goal {
@@ -2884,6 +2890,70 @@ enum WaitMode {
     Liquid,
 }
 
+struct MotionProbe {
+    active: bool,
+    mode: Mode,
+    period_ms: f32,
+    gaps_ms: Vec<f32>,
+    drops: u32,
+}
+
+impl Default for MotionProbe {
+    fn default() -> Self {
+        Self { active: false, mode: Mode::Collapsed, period_ms: 16.67, gaps_ms: Vec::new(), drops: 0 }
+    }
+}
+
+impl MotionProbe {
+    fn reset(&mut self) {
+        self.active = false;
+        self.gaps_ms.clear();
+        self.drops = 0;
+    }
+
+    /// Accumulate frame intervals in memory and emit one summary line when motion settles.
+    fn sample(&mut self, moving: bool, gap_s: f32, period_s: Option<f32>, mode: Mode) -> Option<String> {
+        if moving {
+            if !self.active {
+                self.active = true;
+                self.mode = mode;
+                self.period_ms = period_s.map_or(16.67, |p| p * 1000.0);
+                self.gaps_ms.clear();
+                self.drops = 0;
+                return None;
+            }
+            self.mode = mode;
+            let ms = gap_s * 1000.0;
+            self.gaps_ms.push(ms);
+            if ms > self.period_ms * 1.5 {
+                self.drops += 1;
+            }
+            return None;
+        }
+        if !self.active {
+            return None;
+        }
+        let n = self.gaps_ms.len();
+        let mode = self.mode;
+        let period_ms = self.period_ms;
+        let drops = self.drops;
+        let out = if n >= 3 {
+            self.gaps_ms.sort_by(|a, b| a.total_cmp(b));
+            let sum: f32 = self.gaps_ms.iter().sum();
+            let avg = sum / n as f32;
+            let p95 = self.gaps_ms[((n - 1) * 95) / 100];
+            let max = self.gaps_ms[n - 1];
+            let hz = (1000.0 / period_ms).round();
+            let fps = if avg > 0.0 { 1000.0 / avg } else { 0.0 };
+            Some(format!("motion {:?} ({:.0}Hz): {}f, {:.1}fps, avg {:.1}ms, p95 {:.1}ms, max {:.1}ms, drops {}", mode, hz, n, fps, avg, p95, max, drops))
+        } else {
+            None
+        };
+        self.reset();
+        out
+    }
+}
+
 fn refresh_period_s() -> Option<f32> {
     let mut info = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
     unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut info) }.ok()?;
@@ -3048,6 +3118,7 @@ fn run() -> windows::core::Result<()> {
             rested: 0,
             logged_open: false,
             last_gap_log: None,
+            motion: MotionProbe::default(),
             last_slow_tick: None,
             nav_open: false,
             page: Page::Music,
@@ -3159,6 +3230,20 @@ mod tests {
         assert!((super::pace_dt(0.019, Some(p)) - p).abs() < 1e-6);
         assert!((super::pace_dt(0.034, Some(p)) - 2.0 * p).abs() < 1e-6);
         assert!((super::pace_dt(0.004, Some(p)) - 0.004).abs() < 1e-6);
+    }
+    #[test]
+    fn motion_probe_summarizes_frames_and_resets() {
+        let mut probe = super::MotionProbe::default();
+        let p = Some(1.0 / 60.0);
+        // First moving frame after kick() is ignored as frame 0.
+        assert!(probe.sample(true, 0.250, p, super::Mode::Expanded).is_none());
+        assert!(probe.sample(true, 0.0166, p, super::Mode::Expanded).is_none());
+        assert!(probe.sample(true, 0.0167, p, super::Mode::Expanded).is_none());
+        assert!(probe.sample(true, 0.0333, p, super::Mode::Expanded).is_none());
+        let line = probe.sample(false, 0.0166, p, super::Mode::Expanded).expect("summary expected");
+        assert!(line.contains("Expanded (60Hz): 3f"), "got: {line}");
+        assert!(line.contains("drops 1"), "got: {line}");
+        assert!(probe.sample(false, 0.0166, p, super::Mode::Expanded).is_none());
     }
     #[test]
     fn a_build_ends_with_a_check_or_a_cross_and_others_running_are_counted() {
