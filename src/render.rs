@@ -1,6 +1,6 @@
 use windows::core::{w, Interface, Result, HSTRING, PCWSTR};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY};
-use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, GENERIC_READ, HMODULE, HWND, SIZE};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, GENERIC_READ, HMODULE, HWND, RECT, SIZE};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
@@ -1188,12 +1188,6 @@ impl Surface {
         matches!(self.comp, CompTarget::Glass(_))
     }
 
-    fn resize(&self, w: i32, h: i32) {
-        if let CompTarget::Glass(g) = &self.comp {
-            let _ = g.resize(w, h);
-        }
-    }
-
     fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, blur_sigma: f32, saturation: f32) {
         if let CompTarget::Glass(g) = &mut self.comp {
             if let Err(e) = g.set_params(blur_sigma, saturation) {
@@ -1272,43 +1266,40 @@ impl Renderer {
         }
         unsafe {
             self.ctx.SetTarget(None);
-            if same_window {
-                let s = self.surface.as_ref().unwrap();
-                s.swap.ResizeBuffers(0, w as u32, h as u32, DXGI_FORMAT_UNKNOWN, DXGI_SWAP_CHAIN_FLAG(0))?;
-                s.resize(w, h);
-            } else {
-                self.surface = None;
-                let dxgi: IDXGIDevice = self.d3d.cast()?;
-                let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
-                let desc = DXGI_SWAP_CHAIN_DESC1 {
-                    Width: w as u32,
-                    Height: h as u32,
-                    Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                    BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                    BufferCount: 2,
-                    Scaling: DXGI_SCALING_STRETCH,
-                    SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-                    AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                    Flags: 0,
-                    ..Default::default()
-                };
-                let swap = factory.CreateSwapChainForComposition(&self.d3d, &desc, None)?;
-                let glass = if self.glass { glass::GlassSurface::new(hwnd, &swap, w, h).map_err(|e| crate::system::log(&format!("glass init failed: {e}"))).ok() } else { None };
-                let comp = match glass {
-                    Some(g) => CompTarget::Glass(g),
-                    None => {
-                        let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
-                        let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
-                        let visual = dcomp.CreateVisual()?;
-                        visual.SetContent(&swap)?;
-                        target.SetRoot(&visual)?;
-                        dcomp.Commit()?;
-                        CompTarget::Classic { _dcomp: dcomp, _target: target, _visual: visual }
-                    }
-                };
-                self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass });
-            }
+            self.surface = None;
+            self.region = (0, 0, 0, 0);
+            self.clip = None;
+            self.placed = (0, 0, 0, 0);
+            let dxgi: IDXGIDevice = self.d3d.cast()?;
+            let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: w as u32,
+                Height: h as u32,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: 0,
+                ..Default::default()
+            };
+            let swap = factory.CreateSwapChainForComposition(&self.d3d, &desc, None)?;
+            let glass = if self.glass { glass::GlassSurface::new(hwnd, &swap, w, h).map_err(|e| crate::system::log(&format!("glass init failed: {e}"))).ok() } else { None };
+            let comp = match glass {
+                Some(g) => CompTarget::Glass(g),
+                None => {
+                    let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
+                    let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
+                    let visual = dcomp.CreateVisual()?;
+                    visual.SetContent(&swap)?;
+                    target.SetRoot(&visual)?;
+                    dcomp.Commit()?;
+                    CompTarget::Classic { _dcomp: dcomp, _target: target, _visual: visual }
+                }
+            };
+            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass });
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: PIXELS,
@@ -1345,12 +1336,22 @@ impl Renderer {
         self.moving = moving;
     }
 
+    pub fn placed(&self) -> (i32, i32, i32, i32) {
+        self.placed
+    }
+
+    pub fn reset_placement(&mut self) {
+        self.placed = (0, 0, 0, 0);
+        self.clip = None;
+        self.region = (0, 0, 0, 0);
+    }
+
     /// The window keeps the canvas width and follows the region's bottom; a window region clips it
     /// to the notch, so clicks beside it fall through and the picture never moves against the window.
     fn place(&mut self, hwnd: HWND, at: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) {
         unsafe {
             let target = if self.moving {
-                if region.0 < self.region.0 || region.1 < self.region.1 || region.2 > self.region.2 || region.3 > self.region.3 {
+                if self.region.2 > at.2 || self.region.3 > at.3 || region.0 < self.region.0 || region.1 < self.region.1 || region.2 > self.region.2 || region.3 > self.region.3 {
                     (0, 0, at.2, at.3)
                 } else {
                     self.region
@@ -1361,13 +1362,16 @@ impl Renderer {
             let window = window_over(at, target);
             self.region = target;
             self.notch_area = region_on_screen(at, target);
-            if Some(target) != self.clip {
-                self.clip = Some(target);
-                SetWindowRgn(hwnd, Some(CreateRectRgn(target.0, target.1, target.2, target.3)), true);
-            }
-            if window != self.placed {
+            let mut actual = RECT::default();
+            let drifted = GetWindowRect(hwnd, &mut actual).is_ok()
+                && (actual.left, actual.top, actual.right - actual.left, actual.bottom - actual.top) != window;
+            if window != self.placed || drifted {
                 self.placed = window;
                 let _ = SetWindowPos(hwnd, None, window.0, window.1, window.2, window.3, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+            if Some(target) != self.clip || drifted {
+                self.clip = Some(target);
+                SetWindowRgn(hwnd, Some(CreateRectRgn(target.0, target.1, target.2, target.3)), true);
             }
         }
     }
@@ -3715,6 +3719,18 @@ mod tests {
         assert_eq!(window_over(canvas, (300, 0, 500, 40)), (100, 0, 800, 40), "pill: full width, tight at the bottom");
         assert_eq!(window_over(canvas, (150, 0, 650, 207)), (100, 0, 800, 207), "panel: same left edge, no shift");
         assert_eq!(window_over((0, 0, 0, 0), (0, 0, 0, 0)), (0, 0, 1, 1), "never an empty window");
+    }
+
+    #[test]
+    fn reset_placement_clears_cached_window_state() {
+        let mut renderer = Renderer::new().unwrap();
+        renderer.placed = (100, 0, 800, 40);
+        renderer.clip = Some((300, 0, 500, 40));
+        renderer.region = (300, 0, 500, 40);
+        renderer.reset_placement();
+        assert_eq!(renderer.placed(), (0, 0, 0, 0));
+        assert_eq!(renderer.clip, None);
+        assert_eq!(renderer.region, (0, 0, 0, 0));
     }
 
     #[test]

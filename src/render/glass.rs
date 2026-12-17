@@ -300,9 +300,9 @@ impl IGeometrySource2DInterop_Impl for PathSource_Impl {
 pub(super) struct GlassSurface {
     compositor: Compositor,
     _target: DesktopWindowTarget,
-    root: ContainerVisual,
+    _root: ContainerVisual,
     backdrop: SpriteVisual,
-    content: SpriteVisual,
+    _content: SpriteVisual,
     blur_sigma: f32,
     saturation: f32,
     active: bool,
@@ -334,6 +334,8 @@ impl GlassSurface {
         content.SetSize(size)?;
         let surface_brush = compositor.CreateSurfaceBrushWithSurface(&comp_surface)?;
         surface_brush.SetStretch(CompositionStretch::None)?;
+        surface_brush.SetHorizontalAlignmentRatio(0.0)?;
+        surface_brush.SetVerticalAlignmentRatio(0.0)?;
         content.SetBrush(&surface_brush)?;
 
         let children = root.Children()?;
@@ -341,7 +343,7 @@ impl GlassSurface {
         children.InsertAtTop(&content)?;
         target.SetRoot(&root)?;
 
-        Ok(Self { compositor, _target: target, root, backdrop, content, blur_sigma, saturation, active: false })
+        Ok(Self { compositor, _target: target, _root: root, backdrop, _content: content, blur_sigma, saturation, active: false })
     }
 
     fn clip_for(&self, shape: &ID2D1PathGeometry, gy: f32) -> Result<CompositionGeometricClip> {
@@ -394,14 +396,6 @@ impl GlassSurface {
         self.saturation = sat;
         Ok(())
     }
-    pub(super) fn resize(&self, w: i32, h: i32) -> Result<()> {
-        let size = Vector2 { X: w as f32, Y: h as f32 };
-        self.root.SetSize(size)?;
-        self.backdrop.SetSize(size)?;
-        self.content.SetSize(size)?;
-        Ok(())
-    }
-
     pub(super) fn sync(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32) -> Result<()> {
         if opacity <= 0.001 {
             if self.active {

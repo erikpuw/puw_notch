@@ -618,7 +618,18 @@ impl App {
     }
 
     fn keep_on_top(&self) {
-        if !self.hidden && screen::buried(self.hwnd) {
+        if self.hidden {
+            return;
+        }
+        let p = self.renderer.placed();
+        let mut actual = RECT::default();
+        let drifted = p.2 > 0
+            && p.3 > 0
+            && unsafe { GetWindowRect(self.hwnd, &mut actual) }.is_ok()
+            && (actual.left, actual.top, actual.right - actual.left, actual.bottom - actual.top) != p;
+        if drifted {
+            unsafe { let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), p.0, p.1, p.2, p.3, SWP_NOACTIVATE); }
+        } else if screen::buried(self.hwnd) {
             unsafe { let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         }
     }
@@ -2230,8 +2241,23 @@ impl App {
                     self.menu();
                 }
             }
+            WM_WINDOWPOSCHANGING => {
+                let p = self.renderer.placed();
+                if p.2 > 0 && p.3 > 0 && lp.0 != 0 {
+                    let wp = unsafe { &mut *(lp.0 as *mut WINDOWPOS) };
+                    if (wp.flags & SWP_NOMOVE).0 == 0 {
+                        wp.x = p.0;
+                        wp.y = p.1;
+                    }
+                    if (wp.flags & SWP_NOSIZE).0 == 0 {
+                        wp.cx = p.2;
+                        wp.cy = p.3;
+                    }
+                }
+            }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
                 self.renderer.system_light = system::windows_light();
+                self.renderer.reset_placement();
                 self.layout();
                 self.redraw();
             }
