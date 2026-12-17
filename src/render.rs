@@ -858,10 +858,10 @@ fn luminance(r: f32, g: f32, b: f32) -> f32 {
     0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
 }
 
-const COVER_SHADOW_PAD: f32 = 8.0;
-const COVER_SHADOW_DROP: f32 = 2.0;
-const COVER_SHADOW_ALPHA: f32 = 0.55;
-const COVER_SHADOW_SHRINK: f32 = 4.0;
+const COVER_SHADOW_PAD: f32 = 6.0;
+const COVER_SHADOW_DROP: f32 = 3.0;
+const COVER_SHADOW_ALPHA: f32 = 0.28;
+const COVER_SHADOW_SHRINK: f32 = 5.0;
 
 const GLOW_MAX_LUM: f32 = 0.17;
 
