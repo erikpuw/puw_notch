@@ -882,10 +882,10 @@ impl App {
         }
         self.banner_paused = false;
         if self.notch.mode == Mode::Alert {
-            unsafe { SetTimer(Some(self.hwnd), T_ALERT, 2500, None); }
+            unsafe { SetTimer(Some(self.hwnd), T_ALERT, 3000, None); }
             if !self.conn_queue.is_empty() {
                 self.conn_busy = true;
-                unsafe { SetTimer(Some(self.hwnd), T_CONN, 1500, None); }
+                unsafe { SetTimer(Some(self.hwnd), T_CONN, 2500, None); }
             }
         }
     }
@@ -983,7 +983,12 @@ impl App {
             return;
         }
         let t = self.conn_queue.remove(0);
-        let spacing = if t.icon.is_none() { NOTE_MS } else { CONN_MS };
+        let opening = self.notch.mode != Mode::Alert;
+        let spacing = if t.icon.is_none() {
+            if opening { ALERT_MS } else { NOTE_MS }
+        } else {
+            CONN_MS
+        };
         if !self.show_banner(t.clone(), ALERT_MS) {
             if !self.hidden {
                 self.conn_queue.insert(0, t);
