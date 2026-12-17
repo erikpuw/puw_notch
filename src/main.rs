@@ -985,11 +985,12 @@ impl App {
         let t = self.conn_queue.remove(0);
         let opening = self.notch.mode != Mode::Alert;
         let spacing = if t.icon.is_none() {
-            if opening { ALERT_MS } else { NOTE_MS }
+            if opening { 4500 } else { NOTE_MS }
         } else {
             CONN_MS
         };
-        if !self.show_banner(t.clone(), ALERT_MS) {
+        let alert_ms = if self.conn_queue.is_empty() { ALERT_MS } else { spacing + 1500 };
+        if !self.show_banner(t.clone(), alert_ms) {
             if !self.hidden {
                 self.conn_queue.insert(0, t);
             }
@@ -1937,7 +1938,11 @@ impl App {
                 }
                 T_CONN => self.next_connection_banner(),
                 T_ALERT => {
-                    unsafe { let _ = KillTimer(Some(self.hwnd), T_ALERT); }
+                    unsafe {
+                        let _ = KillTimer(Some(self.hwnd), T_ALERT);
+                        let _ = KillTimer(Some(self.hwnd), T_CONN);
+                    }
+                    self.conn_busy = false;
                     self.notch.on_alert_end();
                     self.finish_approval(approve::Answer::Ask);
                     if self.hover_in && self.notch.on_enter() {
