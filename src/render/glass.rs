@@ -144,9 +144,18 @@ pub(super) fn vibrant_text(c: D2D1_COLOR_F, on_glass: bool) -> D2D1_COLOR_F {
     if !on_glass {
         return c;
     }
-    let neutral = (c.r - c.g).abs() < 0.02 && (c.g - c.b).abs() < 0.02;
-    if neutral && c.r >= 0.18 && c.r < 0.99 {
-        D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: (0.42 + 0.58 * c.r).min(1.0) * c.a }
+    let max_c = c.r.max(c.g).max(c.b);
+    let min_c = c.r.min(c.g).min(c.b);
+    let spread = max_c - min_c;
+    if min_c >= 0.18 && max_c < 0.99 && spread < 0.20 {
+        let w = 1.0 - ((spread - 0.02) / 0.18).clamp(0.0, 1.0);
+        let lifted_a = (0.42 + 0.58 * max_c).min(1.0) * c.a;
+        D2D1_COLOR_F {
+            r: c.r + (1.0 - c.r) * w,
+            g: c.g + (1.0 - c.g) * w,
+            b: c.b + (1.0 - c.b) * w,
+            a: c.a + (lifted_a - c.a) * w,
+        }
     } else {
         c
     }
@@ -486,5 +495,20 @@ mod tests {
         assert_eq!(vibrant_text(dark, true).r, 0.05, "dark text on white pill stays dark");
         let blue = D2D1_COLOR_F { r: 0.3, g: 0.62, b: 1.0, a: 1.0 };
         assert_eq!(vibrant_text(blue, true).r, 0.3, "accent color stays intact");
+    }
+
+    #[test]
+    fn vibrant_text_fades_smoothly_across_tint_threshold() {
+        let mut prev: Option<D2D1_COLOR_F> = None;
+        for step in 0..=50 {
+            let level = 1.0 - step as f32 / 50.0;
+            let mix = |t: f32| 0.65 + (0.8 + 0.2 * t - 0.65) * level;
+            let out = vibrant_text(D2D1_COLOR_F { r: mix(1.0), g: mix(0.0), b: mix(0.0), a: 1.0 }, true);
+            if let Some(p) = prev {
+                let delta = (out.r - p.r).abs().max((out.g - p.g).abs()).max((out.b - p.b).abs()).max((out.a - p.a).abs());
+                assert!(delta < 0.05, "sudden color jump across threshold: {p:?} -> {out:?}");
+            }
+            prev = Some(out);
+        }
     }
 }
