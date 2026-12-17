@@ -2128,7 +2128,7 @@ impl Renderer {
             .filter(|b| v.mode == Mode::Alert && self.banner_swap < 1.0 && b.kind() == BannerKind::Notification)
             .and_then(|b| b.app_id.clone())
             .and_then(|id| self.banner_icon(&id));
-        let store_badges = if page == Some(Page::LocalSend) { self.store_badges() } else { [None, None] };
+        let store_badges = if page == Some(Page::LocalSend) || v.leaving.is_some_and(|(p, _, _)| p == Page::LocalSend) { self.store_badges() } else { [None, None] };
         match v.mode {
             Mode::Expanded => self.owner = Owner::Panel,
             Mode::Alert => self.owner = Owner::Banner,
