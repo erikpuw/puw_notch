@@ -42,7 +42,6 @@ cbuffer Params : register(b0) {
     float reveal;
     float4 bubble;
     float plain;
-    float lens_open;
 };
 
 struct VSOut {
@@ -169,7 +168,7 @@ float4 glass_px(VSOut inp) {
     float rim_f = 1.0 - height;
     float bend = pow(rim_f, 1.3) * top_mask;
     float2 lens_center = notch_origin + lerp(notch_size * 0.5, bubble.xy, bubbleSide(lp));
-    float2 magnified = lens_center + (p - lens_center) / (1.0 + 0.05 * lens_open);
+    float2 magnified = lens_center + (p - lens_center) / 1.05;
     float2 q = magnified - nrm * bend * 24.0 * scale;
 
     float2 prism = nrm * 2.5 * scale * smoothstep(-3.0 * scale, 0.0, sdf);
@@ -226,8 +225,7 @@ struct ShaderParams {
     reveal: f32,
     bubble: [f32; 4],
     plain: f32,
-    lens_open: f32,
-    _pad: [f32; 2],
+    _pad: [f32; 3],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
@@ -391,9 +389,6 @@ pub(super) struct LiquidParams {
     pub open: f32,
     pub own_window: (i32, i32, i32, i32),
     pub bubble: [f32; 4],
-    /// How far the notch has grown from the pill to the full panel, 0 to 1: the body magnifies by up to 5% with it,
-    /// so the picture never slides against the real backdrop while the notch grows or shrinks.
-    pub lens_open: f32,
     /// Frosted and Raised glass: the blurred backdrop under the dark veil, without the Liquid lens and rim.
     pub plain: bool,
 }
@@ -947,8 +942,7 @@ impl LiquidPass {
                 reveal,
                 bubble: p.bubble,
                 plain: if p.plain { 1.0 } else { 0.0 },
-                lens_open: p.lens_open,
-                _pad: [0.0; 2],
+                _pad: [0.0; 3],
             };
 
             ctx.RSSetState(&self.raster);
