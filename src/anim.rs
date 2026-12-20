@@ -6,9 +6,9 @@ pub const LIST_GLIDE_RATE: f32 = 14.0;
 pub const BARS_RATE: f32 = 9.0;
 pub const PAGE_MORPH_S: f32 = 0.38;
 pub const PAGE_SLIDE: f32 = 96.0;
-const PAGE_LEAVE_FADE: f32 = 0.6;
-const PAGE_ARRIVE_FADE: f32 = 0.45;
-const PAGE_ARRIVE_QUICK: f32 = 0.3;
+const PAGE_LEAVE_FADE: f32 = 0.3;
+const PAGE_ARRIVE_FADE: f32 = 0.3;
+const PAGE_ARRIVE_QUICK: f32 = 0.2;
 const PAGE_UNSEEN: f32 = 0.05;
 const PAGE_LAYERS: usize = 8;
 pub const COVER_FADE_S: f32 = 0.35;
@@ -317,10 +317,10 @@ mod tests {
         assert_eq!((m.at(0.0).alpha_of(1), m.at(0.0).alpha_of(2)), (1.0, 0.0));
         assert_eq!((m.at(1.0).alpha_of(1), m.at(1.0).alpha_of(2)), (0.0, 1.0));
         let at = |t: f32, page: i32| m.at(t).layers().find(|l| l.page == page).unwrap();
-        let (old, new) = (at(0.3, 1), at(0.3, 2));
-        assert!(old.a > 0.4 && old.x < -0.5, "the old page is still seen while it has slid half a slide: {old:?}");
-        assert!(new.a > 0.5 && new.x < 0.5, "the new page is seen while it slides in: {new:?}");
-        assert!(at(0.6, 1).a < 0.01, "the old page is gone by 60%");
+        let (old, new) = (at(0.15, 1), at(0.15, 2));
+        assert!(old.a > 0.4 && old.x < -0.3, "the old page is still seen while it slides away: {old:?}");
+        assert!(new.a > 0.4 && new.x < 0.65, "the new page is seen while it slides in: {new:?}");
+        assert!(at(0.3, 1).a < 0.01 && at(0.3, 2).a > 0.99, "no ghost: the old page is gone and the new one fully shown by 30%");
         assert_eq!(at(1.0, 2).x, 0.0, "the new page ends exactly in place");
     }
 
