@@ -41,7 +41,6 @@ cbuffer Params : register(b0) {
     float2 blur_dir;
     float reveal;
     float4 bubble;
-    float plain;
 };
 
 struct VSOut {
@@ -149,11 +148,6 @@ float4 glass_px(VSOut inp) {
         return float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top));
     }
 
-    if (plain > 0.5) {
-        float3 frosted = lerp(frostAt(p), float3(0.0, 0.0, 0.0), saturate(tint_alpha));
-        return float4(frosted * mask, mask) + float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top)) * (1.0 - mask);
-    }
-
     float eps = max(0.75 * scale, 0.75);
     float2 grad = float2(
         sdNotch(lp + float2(eps, 0.0)) - sdNotch(lp - float2(eps, 0.0)),
@@ -225,8 +219,6 @@ struct ShaderParams {
     blur_dir: [f32; 2],
     reveal: f32,
     bubble: [f32; 4],
-    plain: f32,
-    _pad: [f32; 3],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
@@ -390,8 +382,6 @@ pub(super) struct LiquidParams {
     pub is_pill: bool,
     pub open: f32,
     pub bubble: [f32; 4],
-    /// Frosted and Raised glass: the blurred backdrop under the dark veil, without the Liquid lens and rim.
-    pub plain: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1000,8 +990,6 @@ impl LiquidPass {
                 blur_dir: [0.0, 0.0],
                 reveal,
                 bubble: p.bubble,
-                plain: if p.plain { 1.0 } else { 0.0 },
-                _pad: [0.0; 3],
             };
 
             ctx.RSSetState(&self.raster);

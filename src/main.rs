@@ -79,6 +79,14 @@ const CARET_MS: u32 = 530;
 const CHECK_MS: u32 = 500;
 static ACTIVITY_SHOWN: AtomicBool = AtomicBool::new(true);
 const TRIM_TICKS: u32 = 10;
+const RETRIM_TICKS: u32 = 120;
+const LIQUID_FAST_MS: u32 = 16;
+const LIQUID_IDLE_MS: u32 = 160;
+const LIQUID_BURST: Duration = Duration::from_millis(800);
+
+fn liquid_poll_ms(now: Instant, fast_until: Instant) -> u32 {
+    if now < fast_until { LIQUID_FAST_MS } else { LIQUID_IDLE_MS }
+}
 static BEAT: AtomicU64 = AtomicU64::new(0);
 static WHERE: AtomicU8 = AtomicU8::new(0);
 const STALL_MS: u64 = 6000;
@@ -184,6 +192,7 @@ struct App {
     hovered_button: Option<Button>,
     last_foreground: Option<(isize, RECT)>,
     rested: u32,
+    liquid_fast_until: Instant,
     logged_open: bool,
     last_gap_log: Option<Instant>,
     motion: MotionProbe,
@@ -261,7 +270,11 @@ impl App {
     }
 
     fn liquid_active(&self) -> bool {
-        !self.hidden && self.renderer.glass
+        !self.hidden && self.renderer.glass && self.renderer.glass_style == notch::GlassStyle::Liquid
+    }
+
+    fn bump_liquid_poll(&mut self) {
+        self.liquid_fast_until = Instant::now() + LIQUID_BURST;
     }
 
     fn sync_page_work(&mut self) {
@@ -342,7 +355,7 @@ impl App {
         if self.animating && !(self.hidden && self.notch.is_hidden()) {
             WaitMode::Animate(self.renderer.frame_waitable())
         } else if self.liquid_active() {
-            WaitMode::Liquid
+            WaitMode::Liquid(liquid_poll_ms(Instant::now(), self.liquid_fast_until))
         } else {
             WaitMode::Idle
         }
@@ -352,6 +365,7 @@ impl App {
         if self.animating {
             self.frame();
         } else if self.liquid_active() && self.renderer.poll_liquid_backdrop() {
+            self.bump_liquid_poll();
             self.redraw();
         }
     }
@@ -843,7 +857,8 @@ impl App {
 
         let sample = self.notch.is_settled_rest();
         self.rested = if sample { self.rested.saturating_add(1) } else { 0 };
-        if self.rested == TRIM_TICKS {
+        if self.rested == TRIM_TICKS || (self.rested > TRIM_TICKS && self.rested % RETRIM_TICKS == 0) {
+            self.renderer.trim_gpu();
             unsafe { let _ = windows::Win32::System::Threading::SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
         }
         self.check_screen(sample);
@@ -1676,11 +1691,15 @@ impl App {
             }
             Action::Glass => {
                 self.renderer.glass = !self.renderer.glass;
+                self.rested = 0;
+                self.bump_liquid_poll();
                 system::save_settings(self.settings());
                 self.kick();
             }
             Action::GlassStyle(gs) => {
                 self.renderer.glass_style = gs;
+                self.rested = 0;
+                self.bump_liquid_poll();
                 system::save_settings(self.settings());
                 self.kick();
             }
@@ -2140,7 +2159,10 @@ impl App {
                     }
                 }
             }
-            WM_SCREENEVENT => unsafe { SetTimer(Some(self.hwnd), T_SETTLE, SETTLE_MS, None); },
+            WM_SCREENEVENT => {
+                self.bump_liquid_poll();
+                unsafe { SetTimer(Some(self.hwnd), T_SETTLE, SETTLE_MS, None); }
+            }
             WM_LOCKKEY => {
                 let (name, on) = status::lock_state(wp.0);
                 self.show_banner(status_toast(tr("Bàn phím", "Keyboard"), name.to_string(), on_off(on), None, render::ICON_KEYBOARD), STATUS_MS);
@@ -2918,7 +2940,7 @@ fn power_toast(e: system::PowerEvent, b: system::Battery) -> Toast {
 enum WaitMode {
     Idle,
     Animate(Option<HANDLE>),
-    Liquid,
+    Liquid(u32),
 }
 
 struct MotionProbe {
@@ -3150,6 +3172,7 @@ fn run() -> windows::core::Result<()> {
             hovered_button: None,
             last_foreground: None,
             rested: 0,
+            liquid_fast_until: Instant::now(),
             logged_open: false,
             last_gap_log: None,
             motion: MotionProbe::default(),
@@ -3234,8 +3257,12 @@ fn run() -> windows::core::Result<()> {
                     let r = MsgWaitForMultipleObjectsEx(Some(&[h]), 50, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                     r == WAIT_OBJECT_0 || r == WAIT_TIMEOUT
                 }
-                WaitMode::Animate(None) | WaitMode::Liquid => {
+                WaitMode::Animate(None) => {
                     let r = MsgWaitForMultipleObjectsEx(None, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+                    r == WAIT_TIMEOUT
+                }
+                WaitMode::Liquid(ms) => {
+                    let r = MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                     r == WAIT_TIMEOUT
                 }
                 WaitMode::Idle => {
@@ -3257,6 +3284,14 @@ fn run() -> windows::core::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn liquid_poll_is_fast_during_burst_and_slow_when_idle() {
+        let now = std::time::Instant::now();
+        assert_eq!(super::liquid_poll_ms(now, now + std::time::Duration::from_millis(200)), super::LIQUID_FAST_MS);
+        assert_eq!(super::liquid_poll_ms(now, now), super::LIQUID_IDLE_MS);
+        assert_eq!(super::liquid_poll_ms(now + std::time::Duration::from_millis(1), now), super::LIQUID_IDLE_MS);
+    }
+
     #[test]
     fn pace_dt_snaps_jitter_to_refresh_multiples() {
         let p = 1.0 / 60.0;

@@ -1352,8 +1352,14 @@ impl Renderer {
         Ok(())
     }
 
+    pub fn trim_gpu(&self) {
+        if let Ok(dxgi3) = self.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
+            unsafe { dxgi3.Trim(); }
+        }
+    }
+
     pub fn poll_liquid_backdrop(&mut self) -> bool {
-        if !self.glass {
+        if !self.glass || self.glass_style != notch::GlassStyle::Liquid {
             return false;
         }
         let (x, y, w, h) = self.last_canvas;
@@ -2179,14 +2185,17 @@ impl Renderer {
         let bubble_c = v.bubble.and_then(|b| bubble::bubble_shape(self.style == notch::Style::Pill, r, nh, s, &b));
         self.bubble_at = bubble_c;
 
-        if !self.glass {
-            if let Some(pass) = self.liquid.as_mut() {
+        let use_liquid = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
+        if !use_liquid {
+            if let Some(mut pass) = self.liquid.take() {
                 pass.restore_affinity(hwnd);
+                drop(pass);
+                self.trim_gpu();
             }
         }
 
         let mut liquid_reveal = None;
-        if glass_active && bg_alpha < 0.999 {
+        if use_liquid {
             if self.liquid.is_none() && !self.liquid_failed {
                 match liquid::LiquidPass::new(&self.d3d) {
                     Ok(pass) => self.liquid = Some(pass),
@@ -2218,7 +2227,6 @@ impl Renderer {
                     is_pill,
                     open,
                     bubble: bubble_c.map_or([0.0; 4], |(bx, by, rx, ry)| [bx - l, by, rx, ry]),
-                    plain: self.glass_style != notch::GlassStyle::Liquid,
                 };
                 match pass.render(&self.d3d, &surface.swap, lp) {
                     Ok(reveal) => liquid_reveal = reveal,
@@ -2236,7 +2244,7 @@ impl Renderer {
         self.body_ink = glass::ink_step(self.body_ink, self.body_white, ink_dt);
         self.bubble_ink = if v.bubble.is_none() { glass::ink_step(self.bubble_ink, self.bubble_white, 1.0) } else { glass::ink_step(self.bubble_ink, self.bubble_white, ink_dt) };
         let ink_settled = self.body_ink == if self.body_white { 1.0 } else { 0.0 } && self.bubble_ink == if self.bubble_white { 1.0 } else { 0.0 };
-        let liquid_wanted = glass_active && bg_alpha < 0.999;
+        let liquid_wanted = use_liquid;
         if liquid_wanted && liquid_rendered != self.liquid_drawn {
             crate::system::log(if liquid_rendered { "liquid: glass drawn by the liquid pass" } else { "liquid: fell back to the plain glass (no backdrop)" });
         }
@@ -2369,12 +2377,10 @@ impl Renderer {
                 }
                 rt.SetTransform(&base);
             }
-            if bg_alpha < 0.999 && (!liquid_rendered || self.glass_style != notch::GlassStyle::Liquid) {
-                if !liquid_rendered {
-                    self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
-                    rt.FillGeometry(&shape, &self.brush(color(0.0, 0.0, 0.0, bg_alpha))?, None);
-                    self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-                }
+            if !liquid_rendered && bg_alpha < 0.999 {
+                self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                rt.FillGeometry(&shape, &self.brush(color(0.0, 0.0, 0.0, bg_alpha))?, None);
+                self.ctx.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
                 match self.glass_style {
                     notch::GlassStyle::Flat => {}
                     notch::GlassStyle::Raised => {
