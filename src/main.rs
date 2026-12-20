@@ -216,7 +216,7 @@ struct App {
     bubble_since: Instant,
     focus: Focus,
     settings_open: Option<Card>,
-    page_anim: Option<(Page, Instant, i32)>,
+    page_anim: Option<(anim::PageMorph<Page>, Instant)>,
     icons_morphing: bool,
     active_page: Option<Page>,
     prev_foreground: HWND,
@@ -309,7 +309,7 @@ impl App {
             lyrics: self.lyrics_wide(),
             hovered: self.hovered_button,
             page: self.page,
-            leaving: self.page_anim.map(|(from, t0, dir)| (from, (t0.elapsed().as_secs_f32() / anim::PAGE_MORPH_S).min(1.0), dir)),
+            morph: self.page_morph(),
             list: ListView {
                 counts: self.todo.counts(self.today),
                 remind_before: self.todo.remind_before,
@@ -455,6 +455,16 @@ impl App {
         Some(self.robot.step(dt, cursor, mood))
     }
 
+    fn page_morph(&self) -> Option<anim::PageMorph<Page>> {
+        self.page_anim.map(|(m, t0)| m.at(t0.elapsed().as_secs_f32() / anim::PAGE_MORPH_S))
+    }
+
+    fn change_page(&mut self, to: Page, dir: i32) {
+        let running = self.page_morph();
+        self.page_anim = Some((anim::PageMorph::start(running.as_ref(), self.page, to, dir), Instant::now()));
+        self.page = to;
+    }
+
     fn frame(&mut self) {
         let now = Instant::now();
         let gap = (now - self.last_frame).as_secs_f32();
@@ -495,8 +505,8 @@ impl App {
             }
             moving = true;
         }
-        let morphing = match self.page_anim {
-            Some((_, t0, _)) if t0.elapsed().as_secs_f32() < anim::PAGE_MORPH_S => true,
+        let morphing = match self.page_morph() {
+            Some(m) if !m.done() => true,
             Some(_) => {
                 self.page_anim = None;
                 false
@@ -1229,8 +1239,7 @@ impl App {
                 if target != self.page {
                     let from = PAGES.iter().position(|p| *p == self.page).unwrap_or(0);
                     let to = PAGES.iter().position(|p| *p == target).unwrap_or(0);
-                    self.page_anim = Some((self.page, Instant::now(), if to > from { 1 } else { -1 }));
-                    self.page = target;
+                    self.change_page(target, if to > from { 1 } else { -1 });
                     self.settings_open = None;
                 }
                 self.kick();
@@ -1246,8 +1255,7 @@ impl App {
                         break PAGES[i as usize];
                     }
                 };
-                self.page_anim = Some((self.page, Instant::now(), dir));
-                self.page = next;
+                self.change_page(next, dir);
                 self.settings_open = None;
                 self.kick();
             }
@@ -1934,6 +1942,7 @@ impl App {
         Some(LRESULT(0))
     }
     fn handle(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+        let lp = if (WM_MOUSEMOVE..=WM_MBUTTONDBLCLK).contains(&msg) { self.renderer.canvas_point(lp) } else { lp };
         match msg {
             WM_AUTOSTART_DONE => {
                 let model = self.settings_model();

@@ -151,7 +151,7 @@ Right-click the tray icon for three items: **Settings…**, **About** and **Quit
 
 ## Download and run
 
-Get the installer `puw-notch-setup-*-x64.exe` (~1.1 MB) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install. If PUW Notch is already running, close it first (right-click the tray icon → **Quit**).
+Get the installer `puw-notch-setup-*-x64.exe` (~1.2 MB) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install. If PUW Notch is already running, close it first (right-click the tray icon → **Quit**).
 
 Because the app is not code-signed, Windows may ask for confirmation on first run:
 

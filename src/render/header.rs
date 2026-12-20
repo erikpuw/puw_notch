@@ -17,12 +17,11 @@ impl Renderer {
             }
             text(page.name(), F_HEAD, rect(hl + dx, ht, hl + dx + 170.0 * s, hb), lead, grey(1.0, a * ta))
         };
-        match v.leaving {
-            Some((from, t, dir)) => {
-                let d = dir as f32 * 24.0 * s;
-                let (out_a, in_a) = page_fades(t);
-                draw_title(from, -d * t.min(1.0), out_a)?;
-                draw_title(v.page, d * (1.0 - ease_out(t)), in_a)?;
+        match v.morph {
+            Some(m) => {
+                for layer in m.layers() {
+                    draw_title(layer.page, layer.x * 24.0 * s, layer.a)?;
+                }
             }
             None => draw_title(v.page, 0.0, 1.0)?,
         }

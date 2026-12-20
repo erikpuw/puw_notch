@@ -151,7 +151,7 @@ Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài �
 
 ## Tải về và chạy
 
-Tải bộ cài `puw-notch-setup-*-x64.exe` (~1,1 MB) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài. Nếu PUW Notch đang mở, hãy tắt trước (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
+Tải bộ cài `puw-notch-setup-*-x64.exe` (~1,2 MB) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài. Nếu PUW Notch đang mở, hãy tắt trước (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
 
 Vì app chưa có chữ ký số, Windows có thể hỏi xác nhận khi mở lần đầu:
 

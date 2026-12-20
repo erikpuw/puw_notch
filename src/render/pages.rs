@@ -27,7 +27,7 @@ impl Renderer {
             let minutes = todo::minutes;
             let solid = |c: (f32, f32, f32), a: f32| color(c.0, c.1, c.2, a);
 
-            let draw_page = |page: Page, dx: f32, pa: f32| -> Result<()> {
+            let draw_page = |page: Page, dx: f32, pa: f32, k: f32| -> Result<()> {
                 let a = a * pa;
                 if a <= 0.01 {
                     return Ok(());
@@ -51,7 +51,8 @@ impl Renderer {
                     }
                     Ok(())
                 };
-                rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: dx, M32: gy });
+                let mid_y = panel_size(page)[1] * s / 2.0;
+                rt.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: dx + cx * (1.0 - k), M32: gy + mid_y * (1.0 - k) });
 
                 let draw_input = |placeholder: &str| -> Result<()> {
                     let Some(ib) = rect_of(Button::ListInput) else { return Ok(()) };
@@ -147,15 +148,13 @@ impl Renderer {
             let ph = panel_size(v.page)[1];
             let clip_r = if v.size[0] > notch::target(Mode::Expanded, false)[0] + 1.0 { LYRIC_CLIP } else { PAGE_CLIP };
             rt.PushAxisAlignedClip(&rect(l + PAGE_CLIP * s, 30.0 * s, r - clip_r * s, (dots_y(ph) - 3.0) * s), D2D1_ANTIALIAS_MODE_ALIASED);
-            match v.leaving {
-                Some((from, t, dir)) => {
-                    let span = (cr - cl) * 0.55;
-                    let d = dir as f32;
-                    let (out_a, in_a) = page_fades(t);
-                    draw_page(from, -d * span * t.min(1.0), out_a)?;
-                    draw_page(v.page, d * span * (1.0 - ease_out(t)), in_a)?;
+            match v.morph {
+                Some(m) => {
+                    for layer in m.layers() {
+                        draw_page(layer.page, layer.x * anim::PAGE_SLIDE * s, layer.a, layer.scale)?;
+                    }
                 }
-                None => draw_page(v.page, 0.0, 1.0)?,
+                None => draw_page(v.page, 0.0, 1.0, 1.0)?,
             }
             rt.PopAxisAlignedClip();
 

@@ -28,7 +28,7 @@ use windows::Win32::System::WinRT::Graphics::Direct2D::{
 use windows::Win32::System::WinRT::{
     CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
 };
-use windows_numerics::Vector2;
+use windows_numerics::{Vector2, Vector3};
 
 /// Default dark-veil and blur slider positions (0..=100).
 pub(crate) const DEFAULT_GLASS_TINT: u8 = 50;
@@ -309,7 +309,7 @@ impl IGeometrySource2DInterop_Impl for PathSource_Impl {
 pub(super) struct GlassSurface {
     compositor: Compositor,
     _target: DesktopWindowTarget,
-    _root: ContainerVisual,
+    root: ContainerVisual,
     backdrop: SpriteVisual,
     _content: SpriteVisual,
     blur_sigma: f32,
@@ -352,7 +352,7 @@ impl GlassSurface {
         children.InsertAtTop(&content)?;
         target.SetRoot(&root)?;
 
-        Ok(Self { compositor, _target: target, _root: root, backdrop, _content: content, blur_sigma, saturation, active: false })
+        Ok(Self { compositor, _target: target, root, backdrop, _content: content, blur_sigma, saturation, active: false })
     }
 
     fn clip_for(&self, shape: &ID2D1PathGeometry, gy: f32) -> Result<CompositionGeometricClip> {
@@ -405,6 +405,10 @@ impl GlassSurface {
         self.saturation = sat;
         Ok(())
     }
+    pub(super) fn set_shift(&self, shift: i32) -> Result<()> {
+        self.root.SetOffset(Vector3 { X: -(shift as f32), Y: 0.0, Z: 0.0 })
+    }
+
     pub(super) fn sync(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32) -> Result<()> {
         if opacity <= 0.001 {
             if self.active {

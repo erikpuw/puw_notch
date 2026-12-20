@@ -47,13 +47,13 @@ impl Renderer {
             let (dot, wide, gap) = (DOT * s, DOT_WIDE * s, DOT_GAP * s);
             let total = dots_width() * s;
             let mut dx = cx - total / 2.0;
-            let arriving = v.leaving.map_or(1.0, |(_, t, _)| ease_out(t));
+            let arriving = v.morph.map_or(1.0, |m| m.arrived());
             let nav_fade = ((nh - ph * s - 4.0 * s) / (8.0 * s)).clamp(0.0, 1.0);
             let dots_a = a * dots_reached(nh / s, ph) * (1.0 - nav_fade);
             for p in PAGES.into_iter().filter(|p| page_shown(*p)) {
-                let weight = match v.leaving {
+                let weight = match v.morph {
                     _ if p == v.page => arriving,
-                    Some((from, _, _)) if p == from => 1.0 - arriving,
+                    Some(m) if p == m.from => 1.0 - arriving,
                     _ => 0.0,
                 };
                 let dw = dot + (wide - dot) * weight;
@@ -69,7 +69,7 @@ impl Renderer {
                 let cells = nav_cells(cx, s, ph);
                 let cell_of = |page: Page| cells.iter().find(|(p, _)| *p == page).map(|(_, c)| *c);
                 if let Some(to) = cell_of(v.page) {
-                    let from = v.leaving.and_then(|(from, _, _)| cell_of(from)).unwrap_or(to);
+                    let from = v.morph.and_then(|m| cell_of(m.from)).unwrap_or(to);
                     rt.FillRoundedRectangle(&rounded(lerp_cell(from, to, arriving), 8.0 * s), &self.brush(grey(0.17, a * nav_fade))?);
                 }
                 for (p, cell) in cells {
@@ -77,9 +77,9 @@ impl Renderer {
                     if hot && p != v.page {
                         rt.FillRoundedRectangle(&rounded(cell, 8.0 * s), &self.brush(grey(0.1, a * nav_fade))?);
                     }
-                    let weight = match v.leaving {
+                    let weight = match v.morph {
                         _ if p == v.page => arriving,
-                        Some((from, _, _)) if p == from => 1.0 - arriving,
+                        Some(m) if p == m.from => 1.0 - arriving,
                         _ => 0.0,
                     };
                     let ink = grey(if hot { 1.0 } else { 0.6 + 0.4 * weight }, a * nav_fade);
@@ -94,7 +94,7 @@ impl Renderer {
                     }
                 }
             }
-            if let (Page::Weather, None, Some(_), Some(u)) = (v.page, v.leaving, v.weather.now, v.weather.updated) {
+            if let (Page::Weather, None, Some(_), Some(u)) = (v.page, v.morph, v.weather.now, v.weather.updated) {
                 let stale = v.weather.is_stale(v.list.now);
                 let when = format!("{}{:02}:{:02}", if stale { format!("{} ", tr("cũ", "old")) } else { String::new() }, u / 100 % 100, u % 100);
                 let ca = a * (1.0 - nav_fade);
