@@ -166,10 +166,12 @@ float4 glass_px(VSOut inp) {
     float meniscus = saturate(max(-sdf, 0.0) / (22.0 * scale));
     float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
     float rim_f = 1.0 - height;
-    float bend = pow(rim_f, 1.85) * top_mask;
-    float2 q = p - nrm * bend * 24.0 * scale;
+    float bend = pow(rim_f, 1.3) * top_mask;
+    float2 lens_center = notch_origin + lerp(notch_size * 0.5, bubble.xy, bubbleSide(lp));
+    float2 magnified = lens_center + (p - lens_center) / 1.05;
+    float2 q = magnified - nrm * bend * 24.0 * scale;
 
-    float2 prism = nrm * 1.5 * scale * smoothstep(-2.0 * scale, 0.0, sdf);
+    float2 prism = nrm * 2.5 * scale * smoothstep(-3.0 * scale, 0.0, sdf);
     float sharp_mix = pow(rim_f, 0.8);
     float3 col = float3(
         lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
@@ -178,13 +180,10 @@ float4 glass_px(VSOut inp) {
     );
 
     col = saturateColor(col, 1.35);
-    // Soft luminous glass body lift so the shape floats cleanly instead of looking flat and muddy.
     float glass_lift = 0.035 * (1.0 - saturate(tint_alpha));
     col = lerp(col, float3(1.0, 1.0, 1.0), glass_lift);
     col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
 
-    // Continuous soft glass rim + inner specular glow driven by backdrop luminance.
-    // Pill gets the full rim; notch fades the top edge out cleanly where it meets the screen top.
     float fresnel = smoothstep(-2.0 * scale, -0.5 * scale, sdf) * (1.0 - smoothstep(-0.15 * scale, 0.5 * scale, sdf));
     float3 rim_src = frostAt(p + nrm * 3.0 * scale);
     float rim_lum = dot(rim_src, float3(0.2126, 0.7152, 0.0722));
@@ -944,7 +943,6 @@ impl LiquidPass {
             ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
 
 
-            // Separable half-res Gaussian blur passes driven 1:1 by blur_sigma (0 = skipped, sharp glass)
             let final_srv = if p.blur_sigma >= 0.25 {
                 if let (Some(ba), Some(bb)) = (&self.blur_a, &self.blur_b) {
                     let (bw, bh) = self.blur_size;
@@ -959,7 +957,6 @@ impl LiquidPass {
                     ctx.RSSetViewports(Some(&[bvp]));
                     ctx.PSSetShader(&self.ps_blur, None);
 
-                    // 1 pair (H+V) for light/medium blur, 2 pairs for heavy blur (> 8.0) -> smooth & fast
                     let passes = if p.blur_sigma > 8.0 { 2 } else { 1 };
                     let radius_scale = (p.blur_sigma / (passes as f32 * 4.5)).max(0.2);
                     let dx = radius_scale / bw as f32;
