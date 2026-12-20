@@ -1353,6 +1353,7 @@ impl Renderer {
     }
 
     pub fn trim_gpu(&self) {
+        self.aurora_rts.borrow_mut().take();
         if let Ok(dxgi3) = self.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
             unsafe { dxgi3.Trim(); }
         }
