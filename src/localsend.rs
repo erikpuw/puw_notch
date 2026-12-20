@@ -248,12 +248,6 @@ impl LocalSend {
             let mut g = inner.lock().unwrap();
             g.active = true;
             g.devices.clear();
-            if g.client_cert.is_none() {
-                if let Some(cert) = ClientCert::create() {
-                    g.fingerprint = cert.fingerprint.clone();
-                    g.client_cert = Some(Arc::new(cert));
-                }
-            }
         }
         system::spawn("localsend", move || run_worker(hwnd, inner, stop));
         notify_ui(hwnd);
@@ -542,7 +536,21 @@ fn send_multicast_announce(alias: &str, fp: &str, port: u16, announce: bool) {
     }
 }
 
+/// Making the RSA key takes 50 ms or more, so it happens here and never on the thread that draws.
+fn ensure_client_cert(inner: &Mutex<Inner>, stop: &AtomicBool) {
+    if inner.lock().unwrap().client_cert.is_some() {
+        return;
+    }
+    let Some(cert) = ClientCert::create() else { return };
+    let mut g = inner.lock().unwrap();
+    if !stop.load(Ordering::Relaxed) && g.client_cert.is_none() {
+        g.fingerprint = cert.fingerprint.clone();
+        g.client_cert = Some(Arc::new(cert));
+    }
+}
+
 fn run_worker(hwnd: isize, inner: Arc<Mutex<Inner>>, stop: Arc<AtomicBool>) {
+    ensure_client_cert(&inner, &stop);
     let lan_ip = detect_lan_ip();
     let listener = TcpListener::bind(("0.0.0.0", DEFAULT_PORT))
         .or_else(|_| TcpListener::bind(("0.0.0.0", 0)));
