@@ -1349,9 +1349,9 @@ impl Renderer {
         let (Some(pass), Some(hwnd)) = (self.liquid.as_mut(), self.surface.as_ref().map(|s| s.hwnd)) else {
             return false;
         };
-        let updated = pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h) == liquid::CaptureStatus::Updated;
+        pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h);
         let read = pass.collect_luma(&self.d3d);
-        updated || read || pass.transitioning()
+        pass.redraw_due(Instant::now()) || read || pass.transitioning()
     }
 
     pub fn set_moving(&mut self, moving: bool) {

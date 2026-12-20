@@ -229,7 +229,9 @@ struct ShaderParams {
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
-const UNDER_NOTCH_REFRESH: Duration = Duration::from_millis(500);
+const REDRAW_GAP: Duration = Duration::from_millis(100);
+const ECHO_WINDOW: Duration = Duration::from_millis(80);
+const SETTLE_GAP: Duration = Duration::from_millis(300);
 const WCA_EXCLUDED_FROM_DDA: u32 = 24;
 const LUMA_PATCH: u32 = 16;
 const LUMA_GRID: u32 = 4;
@@ -370,7 +372,6 @@ fn eased_progress(start: Option<Instant>, span: Duration) -> f32 {
 #[derive(Clone, Copy)]
 pub(super) struct LiquidParams {
     pub hwnd: HWND,
-    pub own_window: (i32, i32, i32, i32),
     pub screen_x: i32,
     pub screen_y: i32,
     pub canvas_w: i32,
@@ -386,17 +387,10 @@ pub(super) struct LiquidParams {
     pub tint_alpha: f32,
     pub is_pill: bool,
     pub open: f32,
+    pub own_window: (i32, i32, i32, i32),
     pub bubble: [f32; 4],
     /// Frosted and Raised glass: the blurred backdrop under the dark veil, without the Liquid lens and rim.
     pub plain: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum CaptureStatus {
-    Updated,
-    Reused,
-    Pending,
-    Unavailable,
 }
 
 struct OutputDup {
@@ -430,7 +424,10 @@ pub(super) struct LiquidPass {
     has_frame: bool,
     last_rect: (i32, i32, i32, i32),
     excluded_since: Option<Instant>,
-    last_copy: Instant,
+    unshown: bool,
+    suspect: bool,
+    settling: bool,
+    shown_at: Option<Instant>,
     retry_after: Option<Instant>,
     bubble_luma: LumaProbe,
     body_luma: LumaProbe,
@@ -495,6 +492,24 @@ fn make_blur_target(d3d: &ID3D11Device, w: u32, h: u32) -> Result<BlurTarget> {
         let srv = srv.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
         Ok(BlurTarget { _tex: tex, rtv, srv })
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum BackdropChange {
+    Real,
+    MaybeEcho,
+}
+
+/// Our own redraw comes back from Desktop Duplication as a change inside our window 16-35 ms later, although the
+/// window is excluded from it; only such a change, that soon after a redraw, may be that echo.
+fn backdrop_change(forced: bool, inside_own: bool, shown_at: Option<Instant>, now: Instant) -> BackdropChange {
+    let soon_after_redraw = shown_at.is_some_and(|t| now.saturating_duration_since(t) < ECHO_WINDOW);
+    if !forced && inside_own && soon_after_redraw { BackdropChange::MaybeEcho } else { BackdropChange::Real }
+}
+
+fn backdrop_redraw_due(unshown: bool, suspect: bool, shown_at: Option<Instant>, now: Instant) -> bool {
+    let since = shown_at.map_or(Duration::MAX, |t| now.saturating_duration_since(t));
+    (unshown && since >= REDRAW_GAP) || (suspect && since >= SETTLE_GAP)
 }
 
 fn rects_intersect(a: &RECT, l: i32, t: i32, r: i32, b: i32) -> bool {
@@ -586,7 +601,10 @@ impl LiquidPass {
                 has_frame: false,
                 last_rect: (0, 0, 0, 0),
                 excluded_since: None,
-                last_copy: Instant::now(),
+                unshown: false,
+                suspect: false,
+                settling: false,
+                shown_at: None,
                 retry_after: None,
                 bubble_luma: LumaProbe::default(),
                 body_luma: LumaProbe::default(),
@@ -744,37 +762,25 @@ impl LiquidPass {
     }
 
     /// The window stays hidden from capture while Liquid Glass is on, so every desktop frame is a clean backdrop.
-    /// A frame counts when it changed pixels under the canvas outside our own window (our redraws never loop back);
-    /// changes hidden entirely under the notch are picked up at most every `UNDER_NOTCH_REFRESH`.
-    pub(super) fn capture_region(
-        &mut self,
-        d3d: &ID3D11Device,
-        hwnd: HWND,
-        own: (i32, i32, i32, i32),
-        screen_x: i32,
-        screen_y: i32,
-        w: i32,
-        h: i32,
-    ) -> CaptureStatus {
+    /// Every frame that changed pixels under the canvas is copied at once; how often the glass redraws is up to `redraw_due`.
+    /// False when there is no backdrop to draw the glass on.
+    pub(super) fn capture_region(&mut self, d3d: &ID3D11Device, hwnd: HWND, own: (i32, i32, i32, i32), screen_x: i32, screen_y: i32, w: i32, h: i32) -> bool {
         if w <= 0 || h <= 0 || self.ensure_textures(d3d, w as u32, h as u32).is_err() {
-            return CaptureStatus::Unavailable;
+            return false;
         }
-        let cached = if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Pending };
         if !self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
             self.restore_affinity(hwnd);
-            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
+            return self.has_frame;
         }
         if self.excluded_since.is_none() {
             self.set_affinity(hwnd, true);
         }
         let Some(rect) = self.dup.as_ref().map(|d| d.rect) else {
-            return cached;
+            return true;
         };
         let (ox, oy) = (screen_x - rect.0, screen_y - rect.1);
         let own = (own.0 - rect.0, own.1 - rect.1, own.0 - rect.0 + own.2, own.1 - rect.1 + own.3);
-        let moved = (screen_x, screen_y, w, h) != self.last_rect;
-        let mut wanted = !self.has_frame || moved;
-        let mut under_notch = false;
+        let forced = !self.has_frame || (screen_x, screen_y, w, h) != self.last_rect;
         let mut copied = false;
         let mut lost = None;
         let mut dirty = std::mem::take(&mut self.dirty_buf);
@@ -788,25 +794,26 @@ impl LiquidPass {
                     }
                     break;
                 }
-                if info.LastPresentTime != 0 {
+                let change = if info.LastPresentTime == 0 {
+                    None
+                } else {
                     match frame_dirty_rects(&out.dup, &info, &mut dirty) {
                         Some(rects) => {
-                            let near = rects.iter().filter(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h));
-                            for rc in near {
-                                if rc.left >= own.0 && rc.top >= own.1 && rc.right <= own.2 && rc.bottom <= own.3 {
-                                    under_notch = true;
-                                } else {
-                                    wanted = true;
-                                }
+                            let mut near = rects.iter().filter(|rc| rects_intersect(rc, ox, oy, ox + w, oy + h)).peekable();
+                            near.peek().is_some().then(|| near.all(|rc| rc.left >= own.0 && rc.top >= own.1 && rc.right <= own.2 && rc.bottom <= own.3))
+                        }
+                        None => Some(false),
+                    }
+                };
+                if forced || change.is_some() {
+                    if let Some(r) = &res {
+                        if Self::copy_region(d3d, r, bg_tex, ox, oy, w, h) {
+                            copied = true;
+                            match backdrop_change(forced, change == Some(true), self.shown_at, Instant::now()) {
+                                BackdropChange::Real => self.unshown = true,
+                                BackdropChange::MaybeEcho => self.suspect |= !self.settling,
                             }
                         }
-                        None => wanted = true,
-                    }
-                }
-                let slow_lane = under_notch && self.last_copy.elapsed() >= UNDER_NOTCH_REFRESH;
-                if wanted || slow_lane {
-                    if let Some(r) = &res {
-                        copied |= Self::copy_region(d3d, r, bg_tex, ox, oy, w, h);
                     }
                 }
                 unsafe { let _ = out.dup.ReleaseFrame(); }
@@ -820,16 +827,21 @@ impl LiquidPass {
             self.retry_after = Some(Instant::now() + Duration::from_millis(wait));
         }
         if !copied {
-            return cached;
+            return true;
         }
-        self.last_copy = Instant::now();
         self.frame_no += 1;
         if !self.has_frame {
             self.reveal_start = Some(Instant::now());
         }
         self.has_frame = true;
         self.last_rect = (screen_x, screen_y, w, h);
-        if wanted { CaptureStatus::Updated } else { CaptureStatus::Reused }
+        true
+    }
+
+    /// True when a copied backdrop should reach the screen now. A real change shows at once, a burst at most every
+    /// `REDRAW_GAP`; a copy that may only be the echo of our own redraw shows once, `SETTLE_GAP` later.
+    pub(super) fn redraw_due(&self, now: Instant) -> bool {
+        backdrop_redraw_due(self.unshown, self.suspect, self.shown_at, now)
     }
 
     #[cfg(test)]
@@ -890,8 +902,7 @@ impl LiquidPass {
         swap: &IDXGISwapChain1,
         p: LiquidParams,
     ) -> Result<Option<f32>> {
-        let status = self.capture_region(d3d, p.hwnd, p.own_window, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h);
-        if status == CaptureStatus::Unavailable {
+        if !self.capture_region(d3d, p.hwnd, p.own_window, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h) {
             return Ok(None);
         }
         let Some(bg_srv) = self.bg_srv.clone() else {
@@ -1006,6 +1017,10 @@ impl LiquidPass {
             ctx.PSSetShaderResources(0, Some(&[None, None]));
             ctx.OMSetRenderTargets(None, None);
         }
+        let real = std::mem::take(&mut self.unshown);
+        let suspect = std::mem::take(&mut self.suspect);
+        self.settling = suspect && !real;
+        self.shown_at = Some(Instant::now());
         Ok(Some(reveal))
     }
 }
@@ -1039,6 +1054,29 @@ mod tests {
     #[test]
     fn shader_params_fill_whole_constant_registers() {
         assert_eq!(std::mem::size_of::<ShaderParams>() % 16, 0);
+    }
+
+    #[test]
+    fn a_changed_backdrop_shows_at_once_then_at_most_every_redraw_gap_and_the_last_change_always_shows() {
+        let t0 = Instant::now();
+        assert!(!backdrop_redraw_due(false, false, None, t0), "nothing new: no redraw");
+        assert!(backdrop_redraw_due(true, false, None, t0), "first change: at once");
+        assert!(backdrop_redraw_due(true, false, Some(t0), t0 + REDRAW_GAP * 2), "a change after a quiet spell: at once");
+        assert!(!backdrop_redraw_due(true, false, Some(t0), t0 + REDRAW_GAP / 2), "inside a burst: wait for the gap");
+        assert!(backdrop_redraw_due(true, false, Some(t0), t0 + REDRAW_GAP), "the held change shows once the gap is over");
+        assert_eq!(REDRAW_GAP, Duration::from_millis(100));
+    }
+
+    #[test]
+    fn our_own_echo_never_loops_but_a_change_hidden_by_it_still_shows_once() {
+        let t0 = Instant::now();
+        let echo = t0 + Duration::from_millis(25);
+        assert_eq!(backdrop_change(false, true, Some(t0), echo), BackdropChange::MaybeEcho, "inside our window just after a redraw");
+        assert_eq!(backdrop_change(false, false, Some(t0), echo), BackdropChange::Real, "reaches outside our window");
+        assert_eq!(backdrop_change(false, true, Some(t0), t0 + ECHO_WINDOW), BackdropChange::Real, "long after our redraw");
+        assert_eq!(backdrop_change(true, true, Some(t0), echo), BackdropChange::Real, "first frame or moved canvas");
+        assert!(!backdrop_redraw_due(false, true, Some(t0), t0 + SETTLE_GAP / 2), "a maybe-echo waits");
+        assert!(backdrop_redraw_due(false, true, Some(t0), t0 + SETTLE_GAP), "then shows once, in case it hid a real change");
     }
 
     #[test]
