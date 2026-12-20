@@ -380,6 +380,10 @@ fn region_on_screen(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) 
     (canvas.0 + left, canvas.1, width, region.3.min(canvas.3).max(1))
 }
 
+fn lens_open(notch_h: f32, panel_h: f32) -> f32 {
+    ((notch_h - 39.0) / (panel_h - 39.0).max(1.0)).clamp(0.0, 1.0)
+}
+
 fn dots_reached(notch_h: f32, h: f32) -> f32 {
     ((notch_h - (dots_y(h) + 6.0)) / 6.0).clamp(0.0, 1.0)
 }
@@ -2193,6 +2197,7 @@ impl Renderer {
                     open,
                     bubble: bubble_c.map_or([0.0; 4], |(bx, by, rx, ry)| [bx - l, by, rx, ry]),
                     plain: self.glass_style != notch::GlassStyle::Liquid,
+                    lens_open: lens_open(v.size[1], panel_size(v.page)[1]),
                 };
                 match pass.render(&self.d3d, &surface.swap, lp) {
                     Ok(reveal) => liquid_reveal = reveal,
@@ -3791,6 +3796,15 @@ mod tests {
         assert_eq!(region_on_screen(canvas, (0, 0, 800, 300)), (100, 0, 800, 300), "while moving: the whole canvas");
         assert_eq!(region_on_screen(canvas, (-5, 0, 900, 400)), (100, 0, 800, 300), "never outside the canvas");
         assert_eq!(region_on_screen((0, 0, 0, 0), (0, 0, 0, 0)), (0, 0, 1, 1), "never an empty region");
+    }
+
+    #[test]
+    fn the_lens_magnifies_only_as_far_as_the_notch_has_grown_into_the_panel() {
+        let ph = panel_size(Page::Calendar)[1];
+        assert_eq!(lens_open(30.0, ph), 0.0, "pill: no magnification");
+        assert_eq!(lens_open(ph, ph), 1.0, "full panel: the whole 5%");
+        assert!((lens_open((39.0 + ph) / 2.0, ph) - 0.5).abs() < 1e-6, "halfway: half of it");
+        assert_eq!(lens_open(ph + 18.0, ph), 1.0, "page-icon row open: still the whole 5%");
     }
 
     #[test]
