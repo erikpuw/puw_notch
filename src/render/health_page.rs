@@ -27,8 +27,7 @@ impl Renderer {
                 let x = if card == Card::Water { cl } else { cl + (card_w + CARD_GAP) * s };
                 let cb = rect(x, CARD_TOP * s, x + card_w * s, bottom * s);
                 let accent = if card == Card::Water { BLUE } else { ORANGE };
-                rt.FillRoundedRectangle(&rounded(cb, 14.0 * s), &self.brush(grey(0.067, a))?);
-                rt.FillRectangle(&rect(cb.left + 12.0 * s, cb.top, cb.right - 12.0 * s, cb.top + 1.0 * s), &self.brush(grey(1.0, a * 0.08))?);
+                self.draw_card(cb, s, a)?;
                 let ty = (CARD_TOP + 4.0) * s;
                 let title = if card == Card::Water { tr("Uống nước", "Water") } else { tr("Đứng dậy", "Stand up") };
                 text(title, F_TITLE, rect(x + 14.0 * s, ty, x + card_w * s - 34.0 * s, ty + 22.0 * s), lead, grey(1.0, a))?;

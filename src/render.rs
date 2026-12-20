@@ -1745,6 +1745,17 @@ impl Renderer {
         out
     }
 
+    /// A card on a page: see-through white over the glass, a little brighter on the black notch so it still shows.
+    fn draw_card(&self, r: D2D_RECT_F, s: f32, a: f32) -> Result<()> {
+        let (fill, edge) = if self.glass { (0.07, 0.14) } else { (0.10, 0.16) };
+        let shape = rounded(r, 14.0 * s);
+        unsafe {
+            self.rt.FillRoundedRectangle(&shape, &self.brush(grey(1.0, a * fill))?);
+            self.rt.DrawRoundedRectangle(&shape, &self.brush(grey(1.0, a * edge))?, 1.0 * s, None);
+        }
+        Ok(())
+    }
+
     fn brush(&self, c: D2D1_COLOR_F) -> Result<ID2D1SolidColorBrush> {
         unsafe { self.rt.CreateSolidColorBrush(&glass::inked(c, self.ink_now.get()), None) }
     }

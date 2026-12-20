@@ -1,15 +1,16 @@
 use super::*;
 use crate::localsend::{format_bytes, Snapshot};
 
-const LEFT_W: f32 = 152.0;
-const RIGHT_X: f32 = 166.0;
+const LEFT_W: f32 = 150.0;
+const RIGHT_X: f32 = 158.0;
+const INSET: f32 = 8.0;
+const BADGE_Y: f32 = TOP_Y + 84.5;
 const TOP_Y: f32 = 36.0;
 const BOT_Y: f32 = 156.0;
 const MAX_DEVICES: usize = 3;
 const DEV_ROW_Y: f32 = 60.0;
 const DEV_ROW_H: f32 = 32.0;
 
-const ICON_SHARE: &str = "\u{E72D}";
 const ICON_REFRESH: &str = "\u{E72C}";
 const ICON_UPLOAD: &str = "\u{E898}";
 
@@ -30,31 +31,31 @@ pub(super) fn buttons(
     } else if has_queued {
         out.push((Button::LsClear, r(cl + LEFT_W - 44.0, TOP_Y + 6.0, 38.0, 18.0)));
     } else {
-        out.push((Button::LsPick, r(cl + 10.0, TOP_Y + 86.0, 64.0, 22.0)));
-        out.push((Button::LsPaste, r(cl + 78.0, TOP_Y + 86.0, 64.0, 22.0)));
+        out.push((Button::LsPick, r(cl + 9.0, TOP_Y + 86.0, 64.0, 22.0)));
+        out.push((Button::LsPaste, r(cl + 77.0, TOP_Y + 86.0, 64.0, 22.0)));
     }
 
     let rx = cl + RIGHT_X;
     let rw = (cw - RIGHT_X).max(60.0);
     if has_incoming {
-        let bw = (rw - 8.0) / 2.0;
-        out.push((Button::LsAccept, r(rx, BOT_Y - 26.0, bw, 24.0)));
-        out.push((Button::LsDecline, r(rx + bw + 8.0, BOT_Y - 26.0, bw, 24.0)));
+        let bw = (rw - 2.0 * INSET - 8.0) / 2.0;
+        out.push((Button::LsAccept, r(rx + INSET, BOT_Y - 30.0, bw, 22.0)));
+        out.push((Button::LsDecline, r(rx + INSET + bw + 8.0, BOT_Y - 30.0, bw, 22.0)));
     } else {
-        out.push((Button::LsRefresh, r(rx + rw - 22.0, TOP_Y, 22.0, 20.0)));
+        out.push((Button::LsRefresh, r(rx + rw - 30.0, TOP_Y + 5.0, 22.0, 20.0)));
         if devices == 0 {
             let bh = 25.0;
             let aw = 75.0;
             let gw = 85.0;
             let gap = 8.0;
             let sx = rx + (rw - (aw + gap + gw)) * 0.5;
-            out.push((Button::LsAppStore, r(sx, BOT_Y - 26.0, aw, bh)));
-            out.push((Button::LsPlayStore, r(sx + aw + gap, BOT_Y - 26.0, gw, bh)));
+            out.push((Button::LsAppStore, r(sx, BADGE_Y, aw, bh)));
+            out.push((Button::LsPlayStore, r(sx + aw + gap, BADGE_Y, gw, bh)));
         } else {
             for i in 0..devices.min(MAX_DEVICES) {
                 out.push((
                     Button::LsSend(i),
-                    r(rx, DEV_ROW_Y + i as f32 * DEV_ROW_H, rw, DEV_ROW_H - 4.0),
+                    r(rx + INSET, DEV_ROW_Y + i as f32 * DEV_ROW_H, rw - 2.0 * INSET, DEV_ROW_H - 4.0),
                 ));
             }
         }
@@ -84,19 +85,8 @@ impl Renderer {
         let solid = |c: (f32, f32, f32), alpha: f32| color(c.0, c.1, c.2, alpha);
 
         unsafe {
-            // Left column: unified translucent Liquid Glass card (adaptive light/dark via grey(1.0, a * k))
-            let box_r = rect(cl, TOP_Y * s, cl + LEFT_W * s, BOT_Y * s);
-            rt.FillRoundedRectangle(&rounded(box_r, 14.0 * s), &self.brush(grey(1.0, a * 0.065))?);
-            rt.DrawRoundedRectangle(
-                &rounded(box_r, 14.0 * s),
-                &self.brush(grey(1.0, a * 0.12))?,
-                1.0 * s,
-                None,
-            );
-            rt.FillRectangle(
-                &rect(box_r.left + 12.0 * s, box_r.top, box_r.right - 12.0 * s, box_r.top + 1.0 * s),
-                &self.brush(grey(1.0, a * 0.14))?,
-            );
+            self.draw_card(rect(cl, TOP_Y * s, cl + LEFT_W * s, BOT_Y * s), s, a)?;
+            self.draw_card(rect(cl + RIGHT_X * s, TOP_Y * s, cr, BOT_Y * s), s, a)?;
 
             if let Some(ref tr_state) = snap.transfer {
                 let cx = cl + (LEFT_W * 0.5) * s;
@@ -240,18 +230,17 @@ impl Renderer {
                 )?;
             }
 
-            // Right column: clean breathing gap, inset header & AirDrop-style device list
             let rx = cl + RIGHT_X * s;
             text(
                 tr("Thiết bị gần đây", "Nearby devices"),
                 F_LABEL,
-                rect(rx + 2.0 * s, TOP_Y * s, cr - 26.0 * s, (TOP_Y + 20.0) * s),
+                rect(rx + 14.0 * s, (TOP_Y + 6.0) * s, cr - 34.0 * s, (TOP_Y + 24.0) * s),
                 lead,
-                grey(1.0, a * 0.55),
+                grey(1.0, a * 0.85),
             )?;
 
             if let Some(ref inc) = snap.incoming {
-                let card = rect(rx, (TOP_Y + 24.0) * s, cr, (BOT_Y - 32.0) * s);
+                let card = rect(rx + INSET * s, (TOP_Y + 26.0) * s, cr - INSET * s, (BOT_Y - 36.0) * s);
                 rt.FillRoundedRectangle(&rounded(card, 12.0 * s), &self.brush(grey(1.0, a * 0.09))?);
                 rt.DrawRoundedRectangle(&rounded(card, 12.0 * s), &self.brush(grey(1.0, a * 0.14))?, 1.0 * s, None);
                 let av = (card.left + 20.0 * s, card.top + 20.0 * s);
@@ -317,30 +306,17 @@ impl Renderer {
                     text(ICON_REFRESH, F_SMALL_ICON, rb, center, grey(1.0, a * if hot { 1.0 } else { 0.6 }))?;
                 }
                 if snap.devices.is_empty() {
-                    let mid_x = (rx + cr) * 0.5;
-                    let mid_y = (DEV_ROW_Y + 11.0) * s;
-                    rt.FillEllipse(
-                        &D2D1_ELLIPSE { point: Vector2 { X: mid_x, Y: mid_y }, radiusX: 13.5 * s, radiusY: 13.5 * s },
-                        &self.brush(grey(1.0, a * 0.08))?,
-                    );
-                    text(
-                        ICON_SHARE,
-                        F_SMALL_ICON,
-                        rect(mid_x - 13.5 * s, mid_y - 13.5 * s, mid_x + 13.5 * s, mid_y + 13.5 * s),
-                        center,
-                        grey(1.0, a * 0.55),
-                    )?;
                     text(
                         tr("Chưa thấy thiết bị", "No devices nearby"),
                         F_BODY,
-                        rect(rx, (DEV_ROW_Y + 27.0) * s, cr, (DEV_ROW_Y + 43.0) * s),
+                        rect(rx, (TOP_Y + 32.0) * s, cr, (TOP_Y + 50.0) * s),
                         center,
-                        grey(1.0, a * 0.78),
+                        grey(1.0, a * 0.85),
                     )?;
                     text(
                         tr("Mở LocalSend cùng Wi-Fi", "Open LocalSend on the same Wi-Fi"),
                         F_LABEL,
-                        rect(rx, (DEV_ROW_Y + 43.0) * s, cr, (DEV_ROW_Y + 58.0) * s),
+                        rect(rx, (TOP_Y + 50.0) * s, cr, (TOP_Y + 66.0) * s),
                         center,
                         grey(1.0, a * 0.45),
                     )?;
