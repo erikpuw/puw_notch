@@ -229,7 +229,6 @@ struct ShaderParams {
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
-const REDRAW_GAP: Duration = Duration::from_millis(100);
 const ECHO_WINDOW: Duration = Duration::from_millis(80);
 const SETTLE_GAP: Duration = Duration::from_millis(300);
 const WCA_EXCLUDED_FROM_DDA: u32 = 24;
@@ -509,7 +508,7 @@ fn backdrop_change(forced: bool, inside_own: bool, shown_at: Option<Instant>, no
 
 fn backdrop_redraw_due(unshown: bool, suspect: bool, shown_at: Option<Instant>, now: Instant) -> bool {
     let since = shown_at.map_or(Duration::MAX, |t| now.saturating_duration_since(t));
-    (unshown && since >= REDRAW_GAP) || (suspect && since >= SETTLE_GAP)
+    unshown || (suspect && since >= SETTLE_GAP)
 }
 
 fn rects_intersect(a: &RECT, l: i32, t: i32, r: i32, b: i32) -> bool {
@@ -838,8 +837,8 @@ impl LiquidPass {
         true
     }
 
-    /// True when a copied backdrop should reach the screen now. A real change shows at once, a burst at most every
-    /// `REDRAW_GAP`; a copy that may only be the echo of our own redraw shows once, `SETTLE_GAP` later.
+    /// True when a copied backdrop should reach the screen now. A real change shows on the next poll, every frame of a
+    /// burst included; a copy that may only be the echo of our own redraw shows once, `SETTLE_GAP` later.
     pub(super) fn redraw_due(&self, now: Instant) -> bool {
         backdrop_redraw_due(self.unshown, self.suspect, self.shown_at, now)
     }
@@ -1057,14 +1056,12 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_backdrop_shows_at_once_then_at_most_every_redraw_gap_and_the_last_change_always_shows() {
+    fn every_real_backdrop_change_shows_at_once_even_inside_a_burst() {
         let t0 = Instant::now();
         assert!(!backdrop_redraw_due(false, false, None, t0), "nothing new: no redraw");
         assert!(backdrop_redraw_due(true, false, None, t0), "first change: at once");
-        assert!(backdrop_redraw_due(true, false, Some(t0), t0 + REDRAW_GAP * 2), "a change after a quiet spell: at once");
-        assert!(!backdrop_redraw_due(true, false, Some(t0), t0 + REDRAW_GAP / 2), "inside a burst: wait for the gap");
-        assert!(backdrop_redraw_due(true, false, Some(t0), t0 + REDRAW_GAP), "the held change shows once the gap is over");
-        assert_eq!(REDRAW_GAP, Duration::from_millis(100));
+        assert!(backdrop_redraw_due(true, false, Some(t0), t0 + Duration::from_millis(16)), "next frame of a burst: at once");
+        assert!(backdrop_redraw_due(true, false, Some(t0), t0), "even in the same instant as the last redraw");
     }
 
     #[test]
