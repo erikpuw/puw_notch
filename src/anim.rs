@@ -4,13 +4,13 @@ pub const BANNER_SWAP_S: f32 = 0.40;
 pub const GLOW_FADE_S: f32 = 0.3;
 pub const LIST_GLIDE_RATE: f32 = 14.0;
 pub const BARS_RATE: f32 = 9.0;
-pub const PAGE_MORPH_S: f32 = 0.36;
-pub const PAGE_SLIDE: f32 = 48.0;
-const PAGE_LEAVE_FADE: f32 = 0.35;
-const PAGE_ARRIVE_FROM: f32 = 0.3;
-const PAGE_ARRIVE_SPAN: f32 = 0.5;
-const PAGE_ARRIVE_SCALE: f32 = 0.97;
+pub const PAGE_MORPH_S: f32 = 0.38;
+pub const PAGE_SLIDE: f32 = 96.0;
+const PAGE_LEAVE_FADE: f32 = 0.6;
+const PAGE_ARRIVE_FADE: f32 = 0.45;
+const PAGE_ARRIVE_QUICK: f32 = 0.3;
 const PAGE_UNSEEN: f32 = 0.05;
+const PAGE_LAYERS: usize = 8;
 pub const COVER_FADE_S: f32 = 0.35;
 pub const COVER_FADE_FROM: f32 = 0.96;
 
@@ -87,18 +87,12 @@ pub fn follow(current: f32, goal: f32, dt: f32, rate: f32) -> f32 {
     current + (goal - current) * (1.0 - (-dt * rate).exp())
 }
 
-pub fn ease_in_out(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    if x < 0.5 { 4.0 * x * x * x } else { 1.0 - (-2.0 * x + 2.0).powi(3) / 2.0 }
-}
-
-/// One page as drawn during a page change: offset in slides (times `PAGE_SLIDE`), opacity and scale.
+/// One page as drawn during a page change: offset in slides (times `PAGE_SLIDE`) and opacity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageLayer<P> {
     pub page: P,
     pub x: f32,
     pub a: f32,
-    pub scale: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -107,7 +101,6 @@ struct Leaving<P> {
     x0: f32,
     x1: f32,
     a0: f32,
-    scale0: f32,
 }
 
 /// A page change. A click while one runs starts from what is on screen, so pages never jump back.
@@ -116,7 +109,7 @@ pub struct PageMorph<P> {
     pub from: P,
     pub to: P,
     pub t: f32,
-    leaving: [Option<Leaving<P>>; 3],
+    leaving: [Option<Leaving<P>>; PAGE_LAYERS],
     arrive_x0: f32,
     arrive_a0: f32,
     quick: bool,
@@ -126,20 +119,21 @@ impl<P: Copy + PartialEq> PageMorph<P> {
     pub fn start(running: Option<&Self>, from: P, to: P, dir: i32) -> Self {
         let d = dir as f32;
         let Some(m) = running.filter(|m| m.t < 1.0) else {
-            let leaving = [Some(Leaving { page: from, x0: 0.0, x1: -d, a0: 1.0, scale0: 1.0 }), None, None];
+            let mut leaving = [None; PAGE_LAYERS];
+            leaving[0] = Some(Leaving { page: from, x0: 0.0, x1: -d, a0: 1.0 });
             return Self { from, to, t: 0.0, leaving, arrive_x0: d, arrive_a0: 0.0, quick: false };
         };
         let (mut arrive_x0, mut arrive_a0) = (d, 0.0);
-        let mut leaving: Vec<Leaving<P>> = Vec::with_capacity(4);
-        for (layer, x1) in m.parts().into_iter().flatten() {
+        let mut leaving: Vec<Leaving<P>> = Vec::with_capacity(PAGE_LAYERS + 1);
+        for (layer, x1) in m.parts() {
             if layer.page == to {
                 (arrive_x0, arrive_a0) = (layer.x, layer.a);
             } else if layer.a > PAGE_UNSEEN {
-                leaving.push(Leaving { page: layer.page, x0: layer.x, x1: x1.unwrap_or(-d), a0: layer.a, scale0: layer.scale });
+                leaving.push(Leaving { page: layer.page, x0: layer.x, x1: x1.unwrap_or(-d), a0: layer.a });
             }
         }
         leaving.sort_by(|a, b| b.a0.total_cmp(&a.a0));
-        let mut kept = [None; 3];
+        let mut kept = [None; PAGE_LAYERS];
         for (slot, l) in kept.iter_mut().zip(leaving) {
             *slot = Some(l);
         }
@@ -156,11 +150,11 @@ impl<P: Copy + PartialEq> PageMorph<P> {
 
     /// How far the change has gone, on the same curve the pages move on.
     pub fn arrived(&self) -> f32 {
-        ease_in_out(self.t)
+        ease_out(self.t)
     }
 
     pub fn layers(&self) -> impl Iterator<Item = PageLayer<P>> {
-        self.parts().into_iter().flatten().map(|(layer, _)| layer)
+        self.parts().map(|(layer, _)| layer)
     }
 
     pub fn alpha_of(&self, page: P) -> f32 {
@@ -171,21 +165,20 @@ impl<P: Copy + PartialEq> PageMorph<P> {
         self.layers().any(|l| l.page == page)
     }
 
-    fn parts(&self) -> [Option<(PageLayer<P>, Option<f32>)>; 4] {
+    fn parts(&self) -> impl Iterator<Item = (PageLayer<P>, Option<f32>)> {
         let t = self.t.clamp(0.0, 1.0);
-        let e = ease_in_out(t);
+        let e = ease_out(t);
         let gone = (1.0 - t / PAGE_LEAVE_FADE).max(0.0);
-        let leave = |l: &Leaving<P>| {
-            (PageLayer { page: l.page, x: l.x0 + (l.x1 - l.x0) * e, a: l.a0 * gone, scale: l.scale0 + (1.0 - l.scale0) * e }, Some(l.x1))
+        let leave = move |l: &Leaving<P>| {
+            (PageLayer { page: l.page, x: l.x0 + (l.x1 - l.x0) * e, a: l.a0 * gone }, Some(l.x1))
         };
-        let shown = if self.quick { t / PAGE_ARRIVE_SPAN } else { (t - PAGE_ARRIVE_FROM) / PAGE_ARRIVE_SPAN }.clamp(0.0, 1.0);
+        let shown = (t / if self.quick { PAGE_ARRIVE_QUICK } else { PAGE_ARRIVE_FADE }).min(1.0);
         let arrive = PageLayer {
             page: self.to,
             x: self.arrive_x0 * (1.0 - e),
             a: self.arrive_a0 + (1.0 - self.arrive_a0) * shown,
-            scale: 1.0 - (1.0 - PAGE_ARRIVE_SCALE) * (1.0 - e) * (1.0 - self.arrive_a0),
         };
-        [self.leaving[0].as_ref().map(leave), self.leaving[1].as_ref().map(leave), self.leaving[2].as_ref().map(leave), Some((arrive, None))]
+        self.leaving.into_iter().flatten().map(move |l| leave(&l)).chain([(arrive, None)])
     }
 }
 
@@ -319,17 +312,16 @@ mod tests {
     }
 
     #[test]
-    fn page_change_never_shows_both_pages_strongly() {
+    fn a_page_change_is_seen_sliding_and_ends_in_place() {
         let m = PageMorph::start(None, 1, 2, 1);
         assert_eq!((m.at(0.0).alpha_of(1), m.at(0.0).alpha_of(2)), (1.0, 0.0));
         assert_eq!((m.at(1.0).alpha_of(1), m.at(1.0).alpha_of(2)), (0.0, 1.0));
-        for i in 0..=100 {
-            let k = m.at(i as f32 / 100.0);
-            let (out_a, in_a) = (k.alpha_of(1), k.alpha_of(2));
-            assert!(out_a * in_a <= 0.05, "t={}: old {out_a:.2} over new {in_a:.2}", k.t);
-        }
-        let arrived = m.at(1.0).layers().find(|l| l.page == 2).unwrap();
-        assert_eq!((arrived.x, arrived.scale), (0.0, 1.0), "the new page ends exactly in place");
+        let at = |t: f32, page: i32| m.at(t).layers().find(|l| l.page == page).unwrap();
+        let (old, new) = (at(0.3, 1), at(0.3, 2));
+        assert!(old.a > 0.4 && old.x < -0.5, "the old page is still seen while it has slid half a slide: {old:?}");
+        assert!(new.a > 0.5 && new.x < 0.5, "the new page is seen while it slides in: {new:?}");
+        assert!(at(0.6, 1).a < 0.01, "the old page is gone by 60%");
+        assert_eq!(at(1.0, 2).x, 0.0, "the new page ends exactly in place");
     }
 
     #[test]
@@ -344,7 +336,7 @@ mod tests {
             page += 1;
             for l in &before {
                 let after = m.layers().find(|n| n.page == l.page).expect("a page on screen never vanishes at a click");
-                assert!((after.x - l.x).abs() < 1e-4 && (after.a - l.a).abs() < 1e-4 && (after.scale - l.scale).abs() < 1e-4, "page {} jumped: {l:?} to {after:?}", l.page);
+                assert!((after.x - l.x).abs() < 1e-4 && (after.a - l.a).abs() < 1e-4, "page {} jumped: {l:?} to {after:?}", l.page);
             }
             assert!(m.at(0.25).alpha_of(page) > 0.4, "the clicked page shows at once while pages are changing");
         }

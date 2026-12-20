@@ -27,7 +27,7 @@ impl Renderer {
             let minutes = todo::minutes;
             let solid = |c: (f32, f32, f32), a: f32| color(c.0, c.1, c.2, a);
 
-            let draw_page = |page: Page, dx: f32, pa: f32, k: f32| -> Result<()> {
+            let draw_page = |page: Page, dx: f32, pa: f32| -> Result<()> {
                 let a = a * pa;
                 if a <= 0.01 {
                     return Ok(());
@@ -51,8 +51,7 @@ impl Renderer {
                     }
                     Ok(())
                 };
-                let mid_y = panel_size(page)[1] * s / 2.0;
-                rt.SetTransform(&Matrix3x2 { M11: k, M12: 0.0, M21: 0.0, M22: k, M31: dx + cx * (1.0 - k), M32: gy + mid_y * (1.0 - k) });
+                rt.SetTransform(&Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: dx, M32: gy });
 
                 let draw_input = |placeholder: &str| -> Result<()> {
                     let Some(ib) = rect_of(Button::ListInput) else { return Ok(()) };
@@ -151,10 +150,10 @@ impl Renderer {
             match v.morph {
                 Some(m) => {
                     for layer in m.layers() {
-                        draw_page(layer.page, layer.x * anim::PAGE_SLIDE * s, layer.a, layer.scale)?;
+                        draw_page(layer.page, layer.x * anim::PAGE_SLIDE * s, layer.a)?;
                     }
                 }
-                None => draw_page(v.page, 0.0, 1.0, 1.0)?,
+                None => draw_page(v.page, 0.0, 1.0)?,
             }
             rt.PopAxisAlignedClip();
 
