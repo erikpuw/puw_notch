@@ -8,7 +8,7 @@
 
 <p align="center">
   Music, tasks, notifications, weather, a calendar and a tiny robot, tucked into the top edge of your screen, Dynamic Island style.<br>
-  Written in Rust, lightweight (~1.2 MB), ready to run out of the box.
+  Written in Rust, lightweight (~1.4 MB), ready to run out of the box.
 </p>
 
 <p align="center"><a href="README.md">Tiếng Việt</a> · <b>English</b> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=Latest" alt="Latest release" valign="middle"></a></p>
@@ -151,7 +151,7 @@ Right-click the tray icon for three items: **Settings…**, **About** and **Quit
 
 ## Download and run
 
-Get the installer `puw-notch-setup-*-x64.exe` (~1.2 MB) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install. If PUW Notch is already running, close it first (right-click the tray icon → **Quit**).
+Get the installer `puw-notch-setup-*-x64.exe` (~1.1 MB) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install. If PUW Notch is already running, close it first (right-click the tray icon → **Quit**).
 
 Because the app is not code-signed, Windows may ask for confirmation on first run:
 

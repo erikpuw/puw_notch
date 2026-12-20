@@ -230,7 +230,9 @@ struct ShaderParams {
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
-const UNDER_NOTCH_REFRESH: Duration = Duration::from_millis(500);
+const STEADY_GAP: Duration = Duration::from_millis(50);
+const ECHO_WINDOW: Duration = Duration::from_millis(80);
+const SETTLE_GAP: Duration = Duration::from_millis(150);
 const WCA_EXCLUDED_FROM_DDA: u32 = 24;
 const LUMA_PATCH: u32 = 16;
 const LUMA_GRID: u32 = 4;
@@ -400,6 +402,38 @@ pub(super) enum CaptureStatus {
     Unavailable,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum UnderNotch {
+    Skip,
+    Show,
+    Refresh,
+    Hold,
+    Keep,
+}
+
+/// What to do with a desktop frame that changed pixels only under our own window. Our redraws come back from Desktop
+/// Duplication as such a change 16-35 ms later although the window is excluded from it. While the notch redraws
+/// steadily the frame is dropped uncopied, as before; a frame that comes long after our last redraw is a real change.
+/// A frame soon after a lone redraw may be its echo: it is kept and shown once later, unless that redraw was itself
+/// such a settle, and it is shown at once when it brings back a change dropped while the notch was busy.
+fn under_notch_frame(steady: bool, echo: bool, missed: bool, settling: bool) -> UnderNotch {
+    match (steady, echo, missed, settling) {
+        (true, ..) => UnderNotch::Skip,
+        (false, false, ..) => UnderNotch::Show,
+        (false, true, true, _) => UnderNotch::Refresh,
+        (false, true, false, false) => UnderNotch::Hold,
+        (false, true, false, true) => UnderNotch::Keep,
+    }
+}
+
+fn redrawing_steadily(prev_gap: Option<Duration>, since_last: Option<Duration>) -> bool {
+    matches!((prev_gap, since_last), (Some(gap), Some(since)) if gap < STEADY_GAP && since < STEADY_GAP)
+}
+
+fn settle_redraw_due(pending: bool, steady: bool, since_last: Option<Duration>) -> bool {
+    pending && !steady && since_last.is_some_and(|since| since >= SETTLE_GAP)
+}
+
 struct OutputDup {
     dup: IDXGIOutputDuplication,
     rect: (i32, i32, i32, i32),
@@ -431,7 +465,11 @@ pub(super) struct LiquidPass {
     has_frame: bool,
     last_rect: (i32, i32, i32, i32),
     excluded_since: Option<Instant>,
-    last_copy: Instant,
+    shown_at: Option<Instant>,
+    shown_gap: Option<Duration>,
+    missed: bool,
+    unshown: bool,
+    settling: bool,
     retry_after: Option<Instant>,
     bubble_luma: LumaProbe,
     body_luma: LumaProbe,
@@ -587,7 +625,11 @@ impl LiquidPass {
                 has_frame: false,
                 last_rect: (0, 0, 0, 0),
                 excluded_since: None,
-                last_copy: Instant::now(),
+                shown_at: None,
+                shown_gap: None,
+                missed: false,
+                unshown: false,
+                settling: false,
                 retry_after: None,
                 bubble_luma: LumaProbe::default(),
                 body_luma: LumaProbe::default(),
@@ -746,7 +788,7 @@ impl LiquidPass {
 
     /// The window stays hidden from capture while Liquid Glass is on, so every desktop frame is a clean backdrop.
     /// A frame counts when it changed pixels under the canvas outside our own window (our redraws never loop back);
-    /// changes hidden entirely under the notch are picked up at most every `UNDER_NOTCH_REFRESH`.
+    /// a frame that changed pixels only under the notch is handled by `under_notch_frame`.
     pub(super) fn capture_region(
         &mut self,
         d3d: &ID3D11Device,
@@ -775,8 +817,12 @@ impl LiquidPass {
         let own = (own.0 - rect.0, own.1 - rect.1, own.0 - rect.0 + own.2, own.1 - rect.1 + own.3);
         let moved = (screen_x, screen_y, w, h) != self.last_rect;
         let mut wanted = !self.has_frame || moved;
-        let mut under_notch = false;
+        let mut show = false;
         let mut copied = false;
+        let now = Instant::now();
+        let since_last = self.shown_at.map(|t| now.saturating_duration_since(t));
+        let steady = redrawing_steadily(self.shown_gap, since_last);
+        let echo = since_last.is_some_and(|since| since < ECHO_WINDOW);
         let mut lost = None;
         let mut dirty = std::mem::take(&mut self.dirty_buf);
         if let (Some(out), Some(bg_tex)) = (&self.dup, &self.bg_tex) {
@@ -789,6 +835,7 @@ impl LiquidPass {
                     }
                     break;
                 }
+                let mut under_notch = false;
                 if info.LastPresentTime != 0 {
                     match frame_dirty_rects(&out.dup, &info, &mut dirty) {
                         Some(rects) => {
@@ -804,10 +851,26 @@ impl LiquidPass {
                         None => wanted = true,
                     }
                 }
-                let slow_lane = under_notch && self.last_copy.elapsed() >= UNDER_NOTCH_REFRESH;
-                if wanted || slow_lane {
+                let action = if wanted || !under_notch { None } else { Some(under_notch_frame(steady, echo, self.missed, self.settling)) };
+                let copy = wanted || action.is_some_and(|a| a != UnderNotch::Skip);
+                if action == Some(UnderNotch::Skip) {
+                    self.missed = true;
+                }
+                if copy {
                     if let Some(r) = &res {
-                        copied |= Self::copy_region(d3d, r, bg_tex, ox, oy, w, h);
+                        if Self::copy_region(d3d, r, bg_tex, ox, oy, w, h) {
+                            copied = true;
+                            match action {
+                                Some(UnderNotch::Show) => show = true,
+                                Some(UnderNotch::Refresh) => {
+                                    show = true;
+                                    self.missed = false;
+                                    self.unshown = true;
+                                }
+                                Some(UnderNotch::Hold) => self.unshown = true,
+                                _ => {}
+                            }
+                        }
                     }
                 }
                 unsafe { let _ = out.dup.ReleaseFrame(); }
@@ -823,14 +886,20 @@ impl LiquidPass {
         if !copied {
             return cached;
         }
-        self.last_copy = Instant::now();
         self.frame_no += 1;
         if !self.has_frame {
             self.reveal_start = Some(Instant::now());
         }
         self.has_frame = true;
         self.last_rect = (screen_x, screen_y, w, h);
-        if wanted { CaptureStatus::Updated } else { CaptureStatus::Reused }
+        if wanted || show { CaptureStatus::Updated } else { CaptureStatus::Reused }
+    }
+
+    /// True when a change under the notch may not be on screen yet and the notch has been still long enough that a
+    /// redraw is not one of a running animation: the redraw shows a held copy, or brings back a dropped one.
+    pub(super) fn settle_due(&self, now: Instant) -> bool {
+        let since_last = self.shown_at.map(|t| now.saturating_duration_since(t));
+        settle_redraw_due(self.missed || self.unshown, redrawing_steadily(self.shown_gap, since_last), since_last)
     }
 
     #[cfg(test)]
@@ -1009,12 +1078,38 @@ impl LiquidPass {
             ctx.PSSetShaderResources(0, Some(&[None, None]));
             ctx.OMSetRenderTargets(None, None);
         }
+        let now = Instant::now();
+        self.shown_gap = self.shown_at.map(|t| now.saturating_duration_since(t));
+        self.shown_at = Some(now);
+        self.settling = std::mem::take(&mut self.unshown);
         Ok(Some(reveal))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_change_under_the_notch_is_never_lost_and_our_own_echo_never_loops() {
+        assert_eq!(under_notch_frame(true, true, false, false), UnderNotch::Skip, "while animating: dropped uncopied, as in v1.0.57");
+        assert_eq!(under_notch_frame(false, false, true, false), UnderNotch::Show, "long after our last redraw: a real change, shown at once");
+        assert_eq!(under_notch_frame(false, true, true, false), UnderNotch::Refresh, "echo of the settle redraw brings back what was dropped");
+        assert_eq!(under_notch_frame(false, true, false, false), UnderNotch::Hold, "maybe our echo: kept, shown once later");
+        assert_eq!(under_notch_frame(false, true, false, true), UnderNotch::Keep, "echo of that settle redraw: no further redraw");
+    }
+
+    #[test]
+    fn steady_redraws_mean_an_animation_and_a_settle_waits_for_it_to_end() {
+        let ms = Duration::from_millis;
+        assert!(redrawing_steadily(Some(ms(7)), Some(ms(20))), "144 Hz animation");
+        assert!(!redrawing_steadily(Some(ms(300)), Some(ms(20))), "a lone redraw");
+        assert!(!redrawing_steadily(Some(ms(7)), Some(ms(60))), "the animation has ended");
+        assert!(!redrawing_steadily(None, None));
+        assert!(settle_redraw_due(true, false, Some(SETTLE_GAP)));
+        assert!(!settle_redraw_due(true, false, Some(SETTLE_GAP / 2)), "too soon");
+        assert!(!settle_redraw_due(true, true, Some(SETTLE_GAP)), "still animating");
+        assert!(!settle_redraw_due(false, false, Some(SETTLE_GAP)), "nothing pending");
+    }
+
     use super::*;
 
     #[test]
