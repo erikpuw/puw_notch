@@ -327,11 +327,13 @@ impl Renderer {
                         if let Some(br) = rect_of(btn) {
                             let hot = hovered == Some(btn);
                             if let Some(bmp) = bmp {
-                                rt.DrawBitmap(
+                                let crisp = rect(br.left.round(), br.top.round(), br.right.round(), br.bottom.round());
+                                self.ctx.DrawBitmap(
                                     bmp,
-                                    Some(&br),
-                                    a * if hot { 1.0 } else { 0.88 },
-                                    D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                                    Some(&crisp),
+                                    a * if hot { 1.0 } else { 0.92 },
+                                    D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC,
+                                    None,
                                     None,
                                 );
                             } else {
