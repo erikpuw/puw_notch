@@ -1144,7 +1144,7 @@ pub struct Renderer {
     halos: RefCell<Vec<halo::HaloShot>>,
     halo_later: std::cell::Cell<bool>,
     halo_lit: bool,
-    still: Option<ID3D11Texture2D>,
+    halo_shown: Instant,
     halo_pass: Option<halo_pass::HaloPass>,
     halo_box: (i32, i32, i32, i32),
     round: ID2D1StrokeStyle,
@@ -1205,6 +1205,26 @@ struct Surface {
     built_for_glass: bool,
     waitable: Option<HANDLE>,
     liquid_layer: Option<(IDXGISwapChain1, windows::UI::Composition::SpriteVisual)>,
+    halo_layer: Option<HaloLayer>,
+}
+
+enum LayerVisual {
+    Glass(windows::UI::Composition::SpriteVisual),
+    Classic(IDCompositionVisual),
+}
+
+struct HaloLayer {
+    swap: IDXGISwapChain1,
+    visual: LayerVisual,
+    size: (i32, i32),
+    at: (i32, i32),
+}
+
+fn layer_swap(d3d: &ID3D11Device, w: i32, h: i32) -> Result<IDXGISwapChain1> {
+    unsafe {
+        let factory: IDXGIFactory2 = d3d.cast::<IDXGIDevice>()?.GetAdapter()?.GetParent()?;
+        factory.CreateSwapChainForComposition(d3d, &layer_desc(w, h, false), None)
+    }
 }
 
 impl Drop for Surface {
@@ -1239,13 +1259,65 @@ impl Surface {
         let CompTarget::Glass(g) = &self.comp else {
             return Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL));
         };
-        let swap = unsafe {
-            let factory: IDXGIFactory2 = d3d.cast::<IDXGIDevice>()?.GetAdapter()?.GetParent()?;
-            factory.CreateSwapChainForComposition(d3d, &layer_desc(w, h, false), None)?
-        };
-        let visual = g.layer_under(&swap, w, h)?;
+        let swap = layer_swap(d3d, w, h)?;
+        let visual = g.layer(&swap, w, h, true)?;
         self.liquid_layer = Some((swap.clone(), visual));
         Ok(swap)
+    }
+
+    fn halo_swap(&mut self, d3d: &ID3D11Device, (l, t, r, b): (i32, i32, i32, i32)) -> Result<IDXGISwapChain1> {
+        let size = (r - l, b - t);
+        if self.halo_layer.as_ref().is_some_and(|h| h.size != size) {
+            self.drop_halo_layer();
+        }
+        if self.halo_layer.is_none() {
+            let swap = layer_swap(d3d, size.0, size.1)?;
+            let visual = match &self.comp {
+                CompTarget::Glass(g) => LayerVisual::Glass(g.layer(&swap, size.0, size.1, false)?),
+                CompTarget::Classic { visual, .. } => unsafe {
+                    let dcomp = self.dcomp()?;
+                    let child = dcomp.CreateVisual()?;
+                    child.SetContent(&swap)?;
+                    visual.AddVisual(&child, true, None::<&IDCompositionVisual>)?;
+                    LayerVisual::Classic(child)
+                },
+            };
+            self.halo_layer = Some(HaloLayer { swap, visual, size, at: (i32::MIN, i32::MIN) });
+        }
+        let layer = self.halo_layer.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        if layer.at != (l, t) {
+            layer.at = (l, t);
+            match &layer.visual {
+                LayerVisual::Glass(v) => v.SetOffset(windows_numerics::Vector3 { X: l as f32, Y: t as f32, Z: 0.0 })?,
+                LayerVisual::Classic(v) => unsafe {
+                    v.SetOffsetX2(l as f32)?;
+                    v.SetOffsetY2(t as f32)?;
+                },
+            }
+            if let CompTarget::Classic { dcomp, .. } = &self.comp {
+                unsafe { dcomp.Commit()? };
+            }
+        }
+        Ok(layer.swap.clone())
+    }
+
+    fn dcomp(&self) -> Result<IDCompositionDevice> {
+        match &self.comp {
+            CompTarget::Classic { dcomp, .. } => Ok(dcomp.clone()),
+            CompTarget::Glass(_) => Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL)),
+        }
+    }
+
+    fn drop_halo_layer(&mut self) {
+        let Some(layer) = self.halo_layer.take() else { return };
+        match (&layer.visual, &self.comp) {
+            (LayerVisual::Glass(v), CompTarget::Glass(g)) => g.drop_layer(v),
+            (LayerVisual::Classic(v), CompTarget::Classic { dcomp, visual, .. }) => unsafe {
+                let _ = visual.RemoveVisual(v);
+                let _ = dcomp.Commit();
+            },
+            _ => {}
+        }
     }
 
     fn drop_liquid_layer(&mut self) {
@@ -1323,7 +1395,7 @@ impl Renderer {
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, liquid_lp: None, ink_settled: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(), #[cfg(test)] inline_halos: false,
-                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, still: None, halo_pass: None, halo_box: (0, 0, 0, 0), round })
+                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, halo_shown: Instant::now(), halo_pass: None, halo_box: (0, 0, 0, 0), round })
         }
     }
 
@@ -1331,7 +1403,6 @@ impl Renderer {
         crate::system::log(&format!("GPU device lost ({why}), removed reason {:?}; making it again", unsafe { self.d3d.GetDeviceRemovedReason() }));
         (self.d3d, self.ctx, self.rt) = gpu_device(&self.factory)?;
         self.surface = None;
-        self.still = None;
         self.halo_pass = None;
         self.halos.get_mut().clear();
         self.liquid = None;
@@ -1353,7 +1424,6 @@ impl Renderer {
         unsafe {
             self.ctx.SetTarget(None);
             self.surface = None;
-            self.still = None;
             self.region = (0, 0, 0, 0);
             self.shift = 0;
             self.placed = (0, 0, 0, 0);
@@ -1378,7 +1448,7 @@ impl Renderer {
                     CompTarget::Classic { dcomp, _target: target, visual }
                 }
             };
-            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable, liquid_layer: None });
+            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable, liquid_layer: None, halo_layer: None });
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: PIXELS,
@@ -1500,6 +1570,24 @@ impl Renderer {
             }
             None => content,
         };
+        if let Some(halo) = &surface.halo_layer {
+            let top = self.read_back(&halo.swap)?;
+            let full_w = (self.grabbed.len() / 4) / self.h.max(1) as usize;
+            let (hw, hh) = (halo.size.0 as usize, halo.size.1 as usize);
+            for y in 0..hh {
+                for x in 0..hw {
+                    let (gx, gy) = (halo.at.0 as usize + x, halo.at.1 as usize + y);
+                    if gx >= full_w || gy >= self.h as usize {
+                        continue;
+                    }
+                    let (t, o) = ((y * hw + x) * 4, (gy * full_w + gx) * 4);
+                    let keep = 255 - top[t + 3] as u32;
+                    for i in 0..4 {
+                        self.grabbed[o + i] = (top[t + i] as u32 + (self.grabbed[o + i] as u32 * keep + 127) / 255).min(255) as u8;
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -2656,7 +2744,7 @@ impl Renderer {
                 self.lose_device("EndDraw asked to recreate the target")?;
                 return Ok(true);
             }
-            self.finish_halos()?;
+            let halo_layer = self.finish_halos()?;
             #[cfg(test)]
             if self.grab {
                 self.grab_frame()?;
@@ -2667,6 +2755,9 @@ impl Renderer {
             }
             let sync = if cfg!(test) { 0 } else { 1 };
             if let Some(layer) = &glass_layer {
+                layer.Present(0, DXGI_PRESENT(0)).ok()?;
+            }
+            if let Some(layer) = &halo_layer {
                 layer.Present(0, DXGI_PRESENT(0)).ok()?;
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(sync, DXGI_PRESENT(0));
@@ -3176,6 +3267,10 @@ mod tests {
                 }
                 let full = r.grabbed.clone();
                 let taken = r.halo_taken().expect("the ping is kept for its own frames");
+                let live: Vec<(f32, f32)> = r.halos.borrow().iter().filter(|h| h.halo.strength > 0.0).map(|h| h.halo.at).collect();
+                assert_eq!(live.len(), 1, "{what}: only the spot of the present time blinks");
+                let layer = r.surface.as_ref().unwrap().halo_layer.as_ref().expect("the ping has its own layer");
+                assert!(layer.size.0 < 120 && layer.size.1 < 120 && layer.at.0 > 0 && layer.at.1 >= 0, "{what}: a small layer just around the dot on the curve: {:?} at {:?}", layer.size, layer.at);
                 assert!(r.halo_frame_at(taken).unwrap(), "{what}: a radar frame is drawn");
                 assert!(r.grabbed == full, "{what}: the kept page with the ping on top is the full frame, pixel for pixel");
                 assert!(r.halo_frame_at(taken + std::time::Duration::from_millis(300)).unwrap());

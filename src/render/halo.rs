@@ -115,45 +115,22 @@ impl Renderer {
     }
 
     pub fn halos_live(&self) -> bool {
-        self.still.is_some() && !self.halos.borrow().is_empty()
+        !self.halos.borrow().is_empty() && self.surface.as_ref().is_some_and(|s| s.halo_layer.is_some())
     }
 
     pub fn halo_wait_ms(&self) -> Option<u32> {
-        rest_left(&self.halos.borrow(), Instant::now()).map(|secs| (secs * 1000.0).ceil() as u32)
+        let rest = rest_left(&self.halos.borrow(), Instant::now())?;
+        let step = HALO_FRAME_MS.saturating_sub(self.halo_shown.elapsed().as_millis() as u32);
+        Some(if rest == 0.0 || self.halo_lit { step } else { ((rest * 1000.0).ceil() as u32).max(step) })
     }
 
-    fn keep_still(&mut self, back: &ID3D11Texture2D) -> Result<()> {
-        unsafe {
-            let mut desc = D3D11_TEXTURE2D_DESC::default();
-            back.GetDesc(&mut desc);
-            let fits = self.still.as_ref().is_some_and(|t| {
-                let mut d = D3D11_TEXTURE2D_DESC::default();
-                t.GetDesc(&mut d);
-                (d.Width, d.Height) == (desc.Width, desc.Height)
-            });
-            if !fits {
-                desc.BindFlags = 0;
-                desc.MiscFlags = 0;
-                desc.CPUAccessFlags = 0;
-                desc.Usage = D3D11_USAGE_DEFAULT;
-                let mut tex = None;
-                self.d3d.CreateTexture2D(&desc, None, Some(&mut tex))?;
-                self.still = tex;
-            }
-            if let Some(still) = &self.still {
-                self.d3d.GetImmediateContext()?.CopyResource(still, back);
-            }
-        }
-        Ok(())
-    }
-
-    fn back_buffer(&self) -> Result<(ID3D11Texture2D, (u32, u32))> {
+    fn page_size(&self) -> Result<(u32, u32)> {
         let surface = self.surface.as_ref().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
         unsafe {
             let back: ID3D11Texture2D = surface.swap.GetBuffer(0)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             back.GetDesc(&mut desc);
-            Ok((back, (desc.Width, desc.Height)))
+            Ok((desc.Width, desc.Height))
         }
     }
 
@@ -186,30 +163,40 @@ impl Renderer {
         Ok(())
     }
 
-    fn paint_rings(&self, back: &ID3D11Texture2D, size: (u32, u32), now: Instant) -> Result<()> {
-        let Some(pass) = &self.halo_pass else { return Ok(()) };
-        pass.draw(&self.d3d, back, size, &halo_pass::RingParams::new(&self.rings(now), self.halo_box))
+    fn paint_halo_layer(&mut self, now: Instant) -> Result<IDXGISwapChain1> {
+        let bx = self.halo_box;
+        let surface = self.surface.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        let swap = surface.halo_swap(&self.d3d, bx)?;
+        let params = halo_pass::RingParams::new(&self.rings(now), bx);
+        if let Some(pass) = &self.halo_pass {
+            let back: ID3D11Texture2D = unsafe { swap.GetBuffer(0)? };
+            pass.draw(&self.d3d, &back, ((bx.2 - bx.0) as u32, (bx.3 - bx.1) as u32), &params)?;
+        }
+        self.halo_shown = Instant::now();
+        Ok(swap)
     }
 
-    pub(super) fn finish_halos(&mut self) -> Result<bool> {
-        if self.halos.borrow().is_empty() {
-            self.still = None;
-            return Ok(false);
+    fn drop_halos(&mut self) {
+        self.halos.borrow_mut().clear();
+        if let Some(surface) = self.surface.as_mut() {
+            surface.drop_halo_layer();
         }
-        let (back, size) = self.back_buffer()?;
-        let bx = halo_box(&self.halos.borrow(), size);
-        let Some(bx) = bx else {
-            self.halos.borrow_mut().clear();
-            self.still = None;
-            return Ok(false);
+    }
+
+    pub(super) fn finish_halos(&mut self) -> Result<Option<IDXGISwapChain1>> {
+        if self.halos.borrow().is_empty() {
+            self.drop_halos();
+            return Ok(None);
+        }
+        let Some(bx) = halo_box(&self.halos.borrow(), self.page_size()?) else {
+            self.drop_halos();
+            return Ok(None);
         };
-        self.keep_still(&back)?;
         self.halo_box = bx;
         self.paint_caps(bx)?;
         let now = self.halos.borrow().iter().map(|h| h.taken).max().unwrap_or_else(Instant::now);
         self.halo_lit = rest_left(&self.halos.borrow(), now) == Some(0.0);
-        self.paint_rings(&back, size, now)?;
-        Ok(true)
+        self.paint_halo_layer(now).map(Some)
     }
 
     pub fn halo_frame(&mut self) -> Result<bool> {
@@ -217,8 +204,7 @@ impl Renderer {
     }
 
     pub(super) fn halo_frame_at(&mut self, now: Instant) -> Result<bool> {
-        let Some(still) = self.still.clone() else { return Ok(false) };
-        if self.halos.borrow().is_empty() || self.halo_pass.is_none() {
+        if !self.halos_live() || self.halo_pass.is_none() {
             return Ok(false);
         }
         let lit = rest_left(&self.halos.borrow(), now) == Some(0.0);
@@ -226,28 +212,25 @@ impl Renderer {
             return Ok(true);
         }
         self.halo_lit = lit;
-        let (back, size) = self.back_buffer()?;
-        unsafe { self.d3d.GetImmediateContext()?.CopyResource(&back, &still) };
-        self.paint_rings(&back, size, now)?;
+        let swap = self.paint_halo_layer(now)?;
         #[cfg(test)]
         if self.grab {
             self.grab_frame()?;
         }
-        let sync = if cfg!(test) { 0 } else { 1 };
-        let shown = unsafe { self.surface.as_ref().map(|s| s.swap.Present(sync, DXGI_PRESENT(0))) };
-        if let Some(shown) = shown {
-            if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
-                self.lose_device(&format!("Present returned {shown:?}"))?;
-                return Ok(false);
-            }
-            shown.ok()?;
+        let shown = unsafe { swap.Present(0, DXGI_PRESENT(0)) };
+        if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
+            self.lose_device(&format!("halo Present returned {shown:?}"))?;
+            return Ok(false);
         }
+        shown.ok()?;
         if let Some(pass) = self.liquid.as_mut() {
             pass.note_shown();
         }
         Ok(true)
     }
 }
+
+const HALO_FRAME_MS: u32 = 50;
 
 fn on_device(m: &Matrix3x2, (x, y): (f32, f32)) -> (f32, f32) {
     (x * m.M11 + y * m.M21 + m.M31, x * m.M12 + y * m.M22 + m.M32)

@@ -355,7 +355,7 @@ impl GlassSurface {
         Ok(Self { compositor, _target: target, root, backdrop, _content: content, blur_sigma, saturation, active: false })
     }
 
-    pub(super) fn layer_under(&self, swap: &IDXGISwapChain1, w: i32, h: i32) -> Result<SpriteVisual> {
+    pub(super) fn layer(&self, swap: &IDXGISwapChain1, w: i32, h: i32, under_page: bool) -> Result<SpriteVisual> {
         let interop: ICompositorInterop = self.compositor.cast()?;
         let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(swap)? };
         let visual = self.compositor.CreateSpriteVisual()?;
@@ -365,7 +365,12 @@ impl GlassSurface {
         brush.SetHorizontalAlignmentRatio(0.0)?;
         brush.SetVerticalAlignmentRatio(0.0)?;
         visual.SetBrush(&brush)?;
-        self.root.Children()?.InsertAbove(&visual, &self.backdrop)?;
+        let children = self.root.Children()?;
+        if under_page {
+            children.InsertAbove(&visual, &self.backdrop)?;
+        } else {
+            children.InsertAtTop(&visual)?;
+        }
         Ok(visual)
     }
 

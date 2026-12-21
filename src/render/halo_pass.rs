@@ -18,14 +18,15 @@ float4 vs_main(uint id : SV_VertexID) : SV_POSITION {
 
 float4 ps_main(float4 pos : SV_POSITION) : SV_TARGET {
     float4 c = float4(0.0, 0.0, 0.0, 0.0);
+    float2 at = pos.xy + box.xy;
     for (int i = 0; i < 4; i++) {
         if (i < (int)count) {
-            float cover = saturate(disc[i].z - distance(pos.xy, disc[i].xy) + 0.5);
+            float cover = saturate(disc[i].z - distance(at, disc[i].xy) + 0.5);
             float4 s = tint[i] * cover;
             c = s + c * (1.0 - s.a);
         }
     }
-    float4 cap = capTex.Load(int3(int2(pos.xy - box.xy), 0));
+    float4 cap = capTex.Load(int3(int2(pos.xy), 0));
     return cap + c * (1.0 - cap.a);
 }
 "#;
@@ -92,14 +93,9 @@ impl HaloPass {
             d3d.CreateBuffer(&cbuf_desc, None, Some(&mut cbuf))?;
             let mut blend_desc = D3D11_BLEND_DESC::default();
             blend_desc.RenderTarget[0] = D3D11_RENDER_TARGET_BLEND_DESC {
-                BlendEnable: true.into(),
-                SrcBlend: D3D11_BLEND_ONE,
-                DestBlend: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOp: D3D11_BLEND_OP_ADD,
-                SrcBlendAlpha: D3D11_BLEND_ONE,
-                DestBlendAlpha: D3D11_BLEND_INV_SRC_ALPHA,
-                BlendOpAlpha: D3D11_BLEND_OP_ADD,
+                BlendEnable: false.into(),
                 RenderTargetWriteMask: D3D11_COLOR_WRITE_ENABLE_ALL.0 as u8,
+                ..Default::default()
             };
             let mut blend = None;
             d3d.CreateBlendState(&blend_desc, Some(&mut blend))?;
@@ -107,7 +103,6 @@ impl HaloPass {
                 FillMode: D3D11_FILL_SOLID,
                 CullMode: D3D11_CULL_NONE,
                 DepthClipEnable: false.into(),
-                ScissorEnable: true.into(),
                 ..Default::default()
             };
             let mut raster = None;
@@ -179,10 +174,8 @@ impl HaloPass {
                 }
             };
             let viewport = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: bw as f32, Height: bh as f32, MinDepth: 0.0, MaxDepth: 1.0 };
-            let scissor = RECT { left: p.bx[0] as i32, top: p.bx[1] as i32, right: (p.bx[0] + p.bx[2]) as i32, bottom: (p.bx[1] + p.bx[3]) as i32 };
             ctx.RSSetState(&self.raster);
             ctx.RSSetViewports(Some(&[viewport]));
-            ctx.RSSetScissorRects(Some(&[scissor]));
             ctx.OMSetBlendState(&self.blend, None, 0xFFFFFFFF);
             ctx.OMSetRenderTargets(Some(&[Some(rtv)]), None);
             ctx.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -194,7 +187,6 @@ impl HaloPass {
             ctx.Draw(3, 0);
             ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(None, None);
-            ctx.RSSetScissorRects(None);
         }
         Ok(())
     }
