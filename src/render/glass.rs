@@ -355,6 +355,26 @@ impl GlassSurface {
         Ok(Self { compositor, _target: target, root, backdrop, _content: content, blur_sigma, saturation, active: false })
     }
 
+    pub(super) fn layer_under(&self, swap: &IDXGISwapChain1, w: i32, h: i32) -> Result<SpriteVisual> {
+        let interop: ICompositorInterop = self.compositor.cast()?;
+        let surface = unsafe { interop.CreateCompositionSurfaceForSwapChain(swap)? };
+        let visual = self.compositor.CreateSpriteVisual()?;
+        visual.SetSize(Vector2 { X: w as f32, Y: h as f32 })?;
+        let brush = self.compositor.CreateSurfaceBrushWithSurface(&surface)?;
+        brush.SetStretch(CompositionStretch::None)?;
+        brush.SetHorizontalAlignmentRatio(0.0)?;
+        brush.SetVerticalAlignmentRatio(0.0)?;
+        visual.SetBrush(&brush)?;
+        self.root.Children()?.InsertAbove(&visual, &self.backdrop)?;
+        Ok(visual)
+    }
+
+    pub(super) fn drop_layer(&self, visual: &SpriteVisual) {
+        if let Ok(children) = self.root.Children() {
+            let _ = children.Remove(visual);
+        }
+    }
+
     fn clip_for(&self, shape: &ID2D1PathGeometry, gy: f32) -> Result<CompositionGeometricClip> {
         let source: IGeometrySource2D = PathSource(shape.clone()).into();
         let path = CompositionPath::Create(&source)?;

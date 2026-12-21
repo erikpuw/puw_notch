@@ -391,7 +391,9 @@ impl App {
             self.liquid_polled = now;
             if self.renderer.poll_liquid_backdrop() {
                 self.bump_liquid_poll();
-                self.redraw();
+                if !self.renderer.glass_frame().unwrap_or(false) {
+                    self.redraw();
+                }
                 return;
             }
         }

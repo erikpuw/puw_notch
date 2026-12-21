@@ -1087,6 +1087,8 @@ pub struct Renderer {
     liquid: Option<liquid::LiquidPass>,
     liquid_failed: bool,
     liquid_drawn: bool,
+    liquid_lp: Option<liquid::LiquidParams>,
+    ink_settled: bool,
     last_canvas: (i32, i32, i32, i32),
     w: i32,
     h: i32,
@@ -1202,6 +1204,7 @@ struct Surface {
     comp: CompTarget,
     built_for_glass: bool,
     waitable: Option<HANDLE>,
+    liquid_layer: Option<(IDXGISwapChain1, windows::UI::Composition::SpriteVisual)>,
 }
 
 impl Drop for Surface {
@@ -1229,6 +1232,28 @@ impl Surface {
         matches!(self.comp, CompTarget::Glass(_))
     }
 
+    fn liquid_swap(&mut self, d3d: &ID3D11Device, w: i32, h: i32) -> Result<IDXGISwapChain1> {
+        if let Some((swap, _)) = &self.liquid_layer {
+            return Ok(swap.clone());
+        }
+        let CompTarget::Glass(g) = &self.comp else {
+            return Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL));
+        };
+        let swap = unsafe {
+            let factory: IDXGIFactory2 = d3d.cast::<IDXGIDevice>()?.GetAdapter()?.GetParent()?;
+            factory.CreateSwapChainForComposition(d3d, &layer_desc(w, h, false), None)?
+        };
+        let visual = g.layer_under(&swap, w, h)?;
+        self.liquid_layer = Some((swap.clone(), visual));
+        Ok(swap)
+    }
+
+    fn drop_liquid_layer(&mut self) {
+        if let (Some((_, visual)), CompTarget::Glass(g)) = (self.liquid_layer.take(), &self.comp) {
+            g.drop_layer(&visual);
+        }
+    }
+
     fn sync_glass(&mut self, shape: &ID2D1PathGeometry, gy: f32, opacity: f32, blur_sigma: f32, saturation: f32) {
         if let CompTarget::Glass(g) = &mut self.comp {
             if let Err(e) = g.set_params(blur_sigma, saturation) {
@@ -1238,6 +1263,22 @@ impl Surface {
                 crate::system::log(&format!("glass sync failed: {e}"));
             }
         }
+    }
+}
+
+fn layer_desc(w: i32, h: i32, waitable: bool) -> DXGI_SWAP_CHAIN_DESC1 {
+    DXGI_SWAP_CHAIN_DESC1 {
+        Width: w as u32,
+        Height: h as u32,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+        BufferCount: 2,
+        Scaling: DXGI_SCALING_STRETCH,
+        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+        AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+        Flags: if waitable { DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32 } else { 0 },
+        ..Default::default()
     }
 }
 
@@ -1279,7 +1320,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, liquid_lp: None, ink_settled: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(), #[cfg(test)] inline_halos: false,
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, still: None, halo_pass: None, halo_box: (0, 0, 0, 0), round })
@@ -1318,20 +1359,7 @@ impl Renderer {
             self.placed = (0, 0, 0, 0);
             let dxgi: IDXGIDevice = self.d3d.cast()?;
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
-            let desc = DXGI_SWAP_CHAIN_DESC1 {
-                Width: w as u32,
-                Height: h as u32,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: 2,
-                Scaling: DXGI_SCALING_STRETCH,
-                SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
-                Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
-                ..Default::default()
-            };
-            let swap = factory.CreateSwapChainForComposition(&self.d3d, &desc, None)?;
+            let swap = factory.CreateSwapChainForComposition(&self.d3d, &layer_desc(w, h, true), None)?;
             let waitable = swap.cast::<IDXGISwapChain2>().ok().and_then(|s2| {
                 let _ = s2.SetMaximumFrameLatency(1);
                 let h = s2.GetFrameLatencyWaitableObject();
@@ -1350,7 +1378,7 @@ impl Renderer {
                     CompTarget::Classic { dcomp, _target: target, visual }
                 }
             };
-            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable });
+            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable, liquid_layer: None });
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: PIXELS,
@@ -1460,8 +1488,26 @@ impl Renderer {
 
     #[cfg(test)]
     fn grab_frame(&mut self) -> Result<()> {
+        let surface = self.surface.as_ref().unwrap();
+        let content = self.read_back(&surface.swap)?;
+        self.grabbed = match surface.liquid_layer.as_ref().filter(|_| self.liquid_drawn) {
+            Some((glass, _)) => {
+                let under = self.read_back(glass)?;
+                content.chunks(4).zip(under.chunks(4)).flat_map(|(c, g)| {
+                    let keep = 255 - c[3] as u32;
+                    std::array::from_fn::<u8, 4, _>(|i| (c[i] as u32 + (g[i] as u32 * keep + 127) / 255).min(255) as u8)
+                }).collect()
+            }
+            None => content,
+        };
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn read_back(&self, swap: &IDXGISwapChain1) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
         unsafe {
-            let back: ID3D11Texture2D = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
+            let back: ID3D11Texture2D = swap.GetBuffer(0)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             back.GetDesc(&mut desc);
             desc.Usage = D3D11_USAGE_STAGING;
@@ -1476,13 +1522,46 @@ impl Renderer {
             let mut map = D3D11_MAPPED_SUBRESOURCE::default();
             ctx.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
             let row = desc.Width as usize * 4;
-            self.grabbed.clear();
             for y in 0..desc.Height as usize {
-                self.grabbed.extend_from_slice(std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), row));
+                out.extend_from_slice(std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), row));
             }
             ctx.Unmap(&staging, 0);
         }
-        Ok(())
+        Ok(out)
+    }
+
+    fn show_liquid_layer(&mut self, layer: &IDXGISwapChain1) -> Result<bool> {
+        let shown = unsafe { layer.Present(0, DXGI_PRESENT(0)) };
+        if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
+            self.lose_device(&format!("liquid Present returned {shown:?}"))?;
+            return Ok(true);
+        }
+        shown.ok()?;
+        Ok(false)
+    }
+
+    pub fn glass_frame(&mut self) -> Result<bool> {
+        let (Some(lp), true) = (self.liquid_lp, self.ink_settled) else { return Ok(false) };
+        let Some(layer) = self.surface.as_ref().and_then(|s| s.liquid_layer.as_ref()).map(|(swap, _)| swap.clone()) else { return Ok(false) };
+        let light = self.light();
+        let Some(pass) = self.liquid.as_mut() else { return Ok(false) };
+        if pass.render(&self.d3d, &layer, lp)?.is_none() {
+            return Ok(false);
+        }
+        let (body, bubble) = (pass.body_luma(), pass.bubble_luma());
+        let same_ink = glass::ink_white(self.body_white, body, lp.tint_alpha, light) == self.body_white
+            && glass::ink_white(self.bubble_white, bubble, lp.tint_alpha, light) == self.bubble_white;
+        if !same_ink {
+            return Ok(false);
+        }
+        #[cfg(test)]
+        if self.grab {
+            self.grab_frame()?;
+        }
+        if self.show_liquid_layer(&layer)? {
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     fn fonts(&mut self, scale: f32) -> Result<Vec<IDWriteTextFormat>> {
@@ -2225,6 +2304,10 @@ impl Renderer {
 
         let use_liquid = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
         if !use_liquid {
+            if let Some(surface) = self.surface.as_mut() {
+                surface.drop_liquid_layer();
+            }
+            self.liquid_lp = None;
             if let Some(mut pass) = self.liquid.take() {
                 pass.restore_affinity(hwnd);
                 drop(pass);
@@ -2233,6 +2316,7 @@ impl Renderer {
         }
 
         let mut liquid_reveal = None;
+        let mut glass_layer = None;
         if use_liquid {
             if self.liquid.is_none() && !self.liquid_failed {
                 match liquid::LiquidPass::new(&self.d3d) {
@@ -2243,7 +2327,11 @@ impl Renderer {
                     }
                 }
             }
-            if let (Some(pass), Some(surface)) = (self.liquid.as_mut(), self.surface.as_ref()) {
+            let layer = match (self.liquid.is_some(), self.surface.as_mut()) {
+                (true, Some(surface)) => surface.liquid_swap(&self.d3d, w, h).map_err(|e| crate::system::log(&format!("liquid layer failed: {e}"))).ok(),
+                _ => None,
+            };
+            if let (Some(pass), Some(layer)) = (self.liquid.as_mut(), layer) {
                 let is_pill = self.style == notch::Style::Pill;
                 let shader_rad = if is_pill { (nr * 1.1).min(nh / 2.0).min(nw / 2.0).max(0.0) } else { nr.min(nh - ear).min(nw / 2.0).max(0.0) };
                 let lp = liquid::LiquidParams {
@@ -2266,13 +2354,22 @@ impl Renderer {
                     open,
                     bubble: bubble_c.map_or([0.0; 4], |(bx, by, rx, ry)| [bx - l, by, rx, ry]),
                 };
-                match pass.render(&self.d3d, &surface.swap, lp) {
+                self.liquid_lp = Some(lp);
+                match pass.render(&self.d3d, &layer, lp) {
                     Ok(reveal) => liquid_reveal = reveal,
                     Err(e) => crate::system::log(&format!("liquid render failed: {e}")),
+                }
+                if liquid_reveal.is_some() {
+                    glass_layer = Some(layer);
                 }
             }
         }
         let liquid_rendered = liquid_reveal.is_some();
+        if !liquid_rendered {
+            if let Some(surface) = self.surface.as_mut() {
+                surface.drop_liquid_layer();
+            }
+        }
         let lumas = self.liquid.as_ref().map_or((None, None), |p| (p.body_luma(), p.bubble_luma()));
         let light = self.light();
         self.body_white = !liquid_rendered || glass::ink_white(self.body_white, lumas.0, bg_alpha, light);
@@ -2282,6 +2379,7 @@ impl Renderer {
         self.body_ink = glass::ink_step(self.body_ink, self.body_white, ink_dt);
         self.bubble_ink = if v.bubble.is_none() { glass::ink_step(self.bubble_ink, self.bubble_white, 1.0) } else { glass::ink_step(self.bubble_ink, self.bubble_white, ink_dt) };
         let ink_settled = self.body_ink == if self.body_white { 1.0 } else { 0.0 } && self.bubble_ink == if self.bubble_white { 1.0 } else { 0.0 };
+        self.ink_settled = ink_settled;
         let liquid_wanted = use_liquid;
         if liquid_wanted && liquid_rendered != self.liquid_drawn {
             crate::system::log(if liquid_rendered { "liquid: glass drawn by the liquid pass" } else { "liquid: fell back to the plain glass (no backdrop)" });
@@ -2383,9 +2481,7 @@ impl Renderer {
             self.halo_later.set(later);
             rt.BeginDraw();
             self.ink_now.set(1.0);
-            if !liquid_rendered {
-                rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
-            }
+            rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
 
             rt.SetTransform(&Matrix3x2::translation(0.0, gy));
             let shape = self.notch_shape(l, r, nh, nr, ear, true)?;
@@ -2570,6 +2666,9 @@ impl Renderer {
                 surface.sync_glass(&shape, gy, glass_opacity, glass::glass_blur_sigma(self.glass_blur), sat);
             }
             let sync = if cfg!(test) { 0 } else { 1 };
+            if let Some(layer) = &glass_layer {
+                layer.Present(0, DXGI_PRESENT(0)).ok()?;
+            }
             let shown = self.surface.as_ref().unwrap().swap.Present(sync, DXGI_PRESENT(0));
             if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
                 self.lose_device(&format!("Present returned {shown:?}"))?;
@@ -3103,6 +3202,49 @@ mod tests {
                 let worst = edge.iter().copied().max().unwrap_or(0);
                 assert!(edge.len() < 400 && worst < 64, "{what}: drawn on the GPU it looks as Direct2D drew it: {} pixels differ, worst {worst}", edge.len());
             }
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_backdrop_repaints_only_the_glass_layer_and_matches_a_full_frame() {
+        unsafe {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (w, h) = (900i32, 300i32);
+            let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Probe"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
+            let (health, idle_focus) = (Health::default(), Focus::default());
+            let ph = panel_size(Page::Weather)[1];
+            let hours: Vec<weather::Hour> = (0..24).map(|i| weather::Hour { hour: ((12 + i) % 24) as u8, temp: 20.0 + (i % 5) as f32, rain: 0, wind: 5.0, sky: weather::Sky::Clear, day: true }).collect();
+            let wx = weather::State { place: Some(weather::Place { name: "Hà Nội".into(), lat: 21.0, lon: 105.8 }),
+                now: Some(weather::Now { temp: 29.0, feels: 31.0, humidity: 77.0, wind: 6.0, sky: weather::Sky::Clear, day: true }), hours, ..weather::State::default() };
+            let view = View { mode: Mode::Expanded, size: [480.0, ph, 28.0], time: "14:00", date: "T5, 05/11",
+                battery: None, banner: None, music: None, live: false, robot: None, phase: 0.0, banner_age: 0.0, lyrics: false, hovered: None, page: Page::Weather,
+                morph: None, todos: &[], notes: &[], weather: &wx, page_age: 5.0, unit: weather::Unit::C, sun_view: false, cal: Default::default(), task: Default::default(), bubble: None,
+                list: ListView { counts: (0, 0), remind_before: 15, now: 0, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
+                focus: &idle_focus, health: HealthView { h: &health, now: 0, minute_of_day: 14 * 60, settings: None } };
+            let backdrop = |blue: u8| -> Vec<u8> { (0..(w * h) as usize).flat_map(|i| { let (x, y) = (i % w as usize, i / w as usize); [(x * 255 / w as usize) as u8, (y * 255 / h as usize) as u8, blue, 255u8] }).collect() };
+            let mut r = Renderer::new().unwrap();
+            r.grab = true;
+            r.glass_style = notch::GlassStyle::Liquid;
+            r.inline_halos = true;
+            let mut pass = liquid::LiquidPass::new(&r.d3d).unwrap();
+            pass.hold_backdrop(&r.d3d, w as u32, h as u32, &backdrop(120)).unwrap();
+            r.liquid = Some(pass);
+            for _ in 0..60 {
+                r.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
+            assert!(r.liquid_drawn, "the liquid pass drew the glass");
+            let page = r.read_back(&r.surface.as_ref().unwrap().swap).unwrap();
+            let before = r.grabbed.clone();
+            r.liquid.as_mut().unwrap().hold_backdrop(&r.d3d, w as u32, h as u32, &backdrop(200)).unwrap();
+            assert!(r.glass_frame().unwrap(), "a new backdrop is shown by the glass layer alone");
+            assert!(r.read_back(&r.surface.as_ref().unwrap().swap).unwrap() == page, "the page layer is left as it was");
+            let glass_only = r.grabbed.clone();
+            assert!(glass_only != before, "the glass follows the new backdrop");
+            r.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
+            assert!(r.grabbed == glass_only, "a glass-only frame looks the same as a full frame");
             DestroyWindow(hwnd).unwrap();
         }
     }
