@@ -467,14 +467,18 @@ pub(super) struct LiquidPass {
 }
 
 fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
+    compile_hlsl(HLSL_SRC, entry, target)
+}
+
+pub(super) fn compile_hlsl(src: &str, entry: &str, target: &str) -> Result<ID3DBlob> {
     let entry_c = std::ffi::CString::new(entry).unwrap();
     let target_c = std::ffi::CString::new(target).unwrap();
     let mut code: Option<ID3DBlob> = None;
     let mut errs: Option<ID3DBlob> = None;
     let res = unsafe {
         D3DCompile(
-            HLSL_SRC.as_ptr() as _,
-            HLSL_SRC.len(),
+            src.as_ptr() as _,
+            src.len(),
             None,
             None,
             None,
@@ -493,7 +497,7 @@ fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
                 let len = blob.GetBufferSize();
                 String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned()
             };
-            crate::system::log(&format!("liquid HLSL {entry} error: {msg}"));
+            crate::system::log(&format!("HLSL {entry} error: {msg}"));
         }
         return Err(e);
     }

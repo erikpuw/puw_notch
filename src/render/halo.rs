@@ -49,13 +49,6 @@ impl Renderer {
         }
     }
 
-    pub(super) fn paint_halos(&self, now: Instant) -> Result<()> {
-        for shot in self.halos.borrow().iter() {
-            self.paint_halo(shot, now)?;
-        }
-        Ok(())
-    }
-
     fn paint_halo(&self, shot: &HaloShot, now: Instant) -> Result<()> {
         let rt = &self.rt;
         let h = &shot.halo;
@@ -69,16 +62,31 @@ impl Renderer {
                     let c = color(h.c.0, h.c.1, h.c.2, alpha * h.strength);
                     rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: h.at.0, Y: h.at.1 }, radiusX: r, radiusY: r }, &self.brush(c)?);
                 }
-                match &h.cap {
-                    HaloCap::Disc { r, c } => rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: h.at.0, Y: h.at.1 }, radiusX: *r, radiusY: *r }, &self.brush(*c)?),
-                    HaloCap::Icon { ic, geoms, x, y, size, tint, a } => self.stroke_icon(ic, geoms, *x, *y, *size, *tint, *a, 9.0)?,
-                }
             }
-            Ok(())
+            self.paint_cap(h)
         })();
         unsafe { rt.SetTransform(&base) };
         self.ink_now.set(ink);
         painted
+    }
+
+    fn paint_cap(&self, h: &Halo) -> Result<()> {
+        unsafe {
+            match &h.cap {
+                HaloCap::Disc { r, c } => self.rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: h.at.0, Y: h.at.1 }, radiusX: *r, radiusY: *r }, &self.brush(*c)?),
+                HaloCap::Icon { ic, geoms, x, y, size, tint, a } => self.stroke_icon(ic, geoms, *x, *y, *size, *tint, *a, 9.0)?,
+            }
+        }
+        Ok(())
+    }
+
+    fn rings(&self, now: Instant) -> Vec<((f32, f32), f32, D2D1_COLOR_F)> {
+        self.halos.borrow().iter().filter_map(|shot| {
+            let h = &shot.halo;
+            let (reach, alpha) = anim::ping_every(shot.age_at(now), h.period)?;
+            let c = glass::inked(color(h.c.0, h.c.1, h.c.2, alpha * h.strength), shot.ink);
+            (c.a > 0.0).then(|| (on_device(&shot.transform, h.at), (h.inner + (h.outer - h.inner) * reach) * shot.transform.M11, c))
+        }).collect()
     }
 
     pub(super) fn stroke_icon(&self, ic: &icons::Icon, geoms: &[ID2D1PathGeometry], x: f32, y: f32, size: f32, tint: Option<((f32, f32, f32), (f32, f32, f32))>, a: f32, age: f32) -> Result<()> {
@@ -114,10 +122,8 @@ impl Renderer {
         rest_left(&self.halos.borrow(), Instant::now()).map(|secs| (secs * 1000.0).ceil() as u32)
     }
 
-    fn keep_still(&mut self) -> Result<()> {
-        let Some(surface) = self.surface.as_ref() else { return Ok(()) };
+    fn keep_still(&mut self, back: &ID3D11Texture2D) -> Result<()> {
         unsafe {
-            let back: ID3D11Texture2D = surface.swap.GetBuffer(0)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             back.GetDesc(&mut desc);
             let fits = self.still.as_ref().is_some_and(|t| {
@@ -135,10 +141,54 @@ impl Renderer {
                 self.still = tex;
             }
             if let Some(still) = &self.still {
-                self.d3d.GetImmediateContext()?.CopyResource(still, &back);
+                self.d3d.GetImmediateContext()?.CopyResource(still, back);
             }
         }
         Ok(())
+    }
+
+    fn back_buffer(&self) -> Result<(ID3D11Texture2D, (u32, u32))> {
+        let surface = self.surface.as_ref().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        unsafe {
+            let back: ID3D11Texture2D = surface.swap.GetBuffer(0)?;
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            back.GetDesc(&mut desc);
+            Ok((back, (desc.Width, desc.Height)))
+        }
+    }
+
+    fn paint_caps(&mut self, bx: (i32, i32, i32, i32)) -> Result<()> {
+        if self.halo_pass.is_none() {
+            self.halo_pass = Some(halo_pass::HaloPass::new(&self.d3d)?);
+        }
+        let (w, h) = ((bx.2 - bx.0) as u32, (bx.3 - bx.1) as u32);
+        let target = self.halo_pass.as_mut().map(|p| p.cap_target(&self.d3d, &self.ctx, w, h)).transpose()?;
+        let Some(target) = target else { return Ok(()) };
+        unsafe {
+            let back = self.ctx.GetTarget()?;
+            self.ctx.SetTarget(&target);
+            self.rt.BeginDraw();
+            self.rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+            let shift = Matrix3x2::translation(-bx.0 as f32, -bx.1 as f32);
+            let mut painted = Ok(());
+            for shot in self.halos.borrow().iter() {
+                let ink = self.ink_now.replace(shot.ink);
+                self.rt.SetTransform(&(shot.transform * shift));
+                painted = painted.and(self.paint_cap(&shot.halo));
+                self.ink_now.set(ink);
+            }
+            self.rt.SetTransform(&Matrix3x2::identity());
+            let ended = self.rt.EndDraw(None, None);
+            self.ctx.SetTarget(&back);
+            painted?;
+            ended?;
+        }
+        Ok(())
+    }
+
+    fn paint_rings(&self, back: &ID3D11Texture2D, size: (u32, u32), now: Instant) -> Result<()> {
+        let Some(pass) = &self.halo_pass else { return Ok(()) };
+        pass.draw(&self.d3d, back, size, &halo_pass::RingParams::new(&self.rings(now), self.halo_box))
     }
 
     pub(super) fn finish_halos(&mut self) -> Result<bool> {
@@ -146,12 +196,19 @@ impl Renderer {
             self.still = None;
             return Ok(false);
         }
-        self.keep_still()?;
+        let (back, size) = self.back_buffer()?;
+        let bx = halo_box(&self.halos.borrow(), size);
+        let Some(bx) = bx else {
+            self.halos.borrow_mut().clear();
+            self.still = None;
+            return Ok(false);
+        };
+        self.keep_still(&back)?;
+        self.halo_box = bx;
+        self.paint_caps(bx)?;
         let now = self.halos.borrow().iter().map(|h| h.taken).max().unwrap_or_else(Instant::now);
         self.halo_lit = rest_left(&self.halos.borrow(), now) == Some(0.0);
-        unsafe { self.rt.BeginDraw() };
-        self.paint_halos(now)?;
-        unsafe { self.rt.EndDraw(None, None) }?;
+        self.paint_rings(&back, size, now)?;
         Ok(true)
     }
 
@@ -160,8 +217,8 @@ impl Renderer {
     }
 
     pub(super) fn halo_frame_at(&mut self, now: Instant) -> Result<bool> {
-        let (Some(still), Some(surface)) = (self.still.clone(), self.surface.as_ref()) else { return Ok(false) };
-        if self.halos.borrow().is_empty() {
+        let Some(still) = self.still.clone() else { return Ok(false) };
+        if self.halos.borrow().is_empty() || self.halo_pass.is_none() {
             return Ok(false);
         }
         let lit = rest_left(&self.halos.borrow(), now) == Some(0.0);
@@ -169,20 +226,9 @@ impl Renderer {
             return Ok(true);
         }
         self.halo_lit = lit;
-        unsafe {
-            let back: ID3D11Texture2D = surface.swap.GetBuffer(0)?;
-            self.d3d.GetImmediateContext()?.CopyResource(&back, &still);
-            self.rt.BeginDraw();
-            self.rt.SetTransform(&Matrix3x2::identity());
-        }
-        self.paint_halos(now)?;
-        if let Err(e) = unsafe { self.rt.EndDraw(None, None) } {
-            if e.code() != D2DERR_RECREATE_TARGET {
-                return Err(e);
-            }
-            self.lose_device("EndDraw asked to recreate the target")?;
-            return Ok(false);
-        }
+        let (back, size) = self.back_buffer()?;
+        unsafe { self.d3d.GetImmediateContext()?.CopyResource(&back, &still) };
+        self.paint_rings(&back, size, now)?;
         #[cfg(test)]
         if self.grab {
             self.grab_frame()?;
@@ -201,4 +247,27 @@ impl Renderer {
         }
         Ok(true)
     }
+}
+
+fn on_device(m: &Matrix3x2, (x, y): (f32, f32)) -> (f32, f32) {
+    (x * m.M11 + y * m.M21 + m.M31, x * m.M12 + y * m.M22 + m.M32)
+}
+
+fn halo_box(shots: &[HaloShot], (bw, bh): (u32, u32)) -> Option<(i32, i32, i32, i32)> {
+    let mut bx: Option<(f32, f32, f32, f32)> = None;
+    for shot in shots {
+        let h = &shot.halo;
+        let (cx, cy) = on_device(&shot.transform, h.at);
+        let mut reach = h.outer.max(h.inner);
+        if let HaloCap::Icon { x, y, size, .. } = &h.cap {
+            let (ix, iy) = on_device(&shot.transform, (*x, *y));
+            reach = reach.max((ix - cx).abs().max((iy - cy).abs()) + size);
+        }
+        let r = reach * shot.transform.M11.abs() + 2.0;
+        let one = (cx - r, cy - r, cx + r, cy + r);
+        bx = Some(bx.map_or(one, |b| (b.0.min(one.0), b.1.min(one.1), b.2.max(one.2), b.3.max(one.3))));
+    }
+    let (l, t, r, b) = bx?;
+    let clamped = ((l.floor() as i32).max(0), (t.floor() as i32).max(0), (r.ceil() as i32).min(bw as i32), (b.ceil() as i32).min(bh as i32));
+    (clamped.2 > clamped.0 && clamped.3 > clamped.1).then_some(clamped)
 }

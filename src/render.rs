@@ -53,6 +53,7 @@ mod nav;
 mod pages;
 mod sun_path;
 mod halo;
+mod halo_pass;
 use halo::{Halo, HaloCap};
 mod task_page;
 mod usage_page;
@@ -1119,6 +1120,8 @@ pub struct Renderer {
     grab: bool,
     #[cfg(test)]
     grabbed: Vec<u8>,
+    #[cfg(test)]
+    inline_halos: bool,
     fonts: Option<(f32, Vec<IDWriteTextFormat>)>,
     cover: Option<CoverCache>,
     cover_fade: Option<CoverFade>,
@@ -1140,6 +1143,8 @@ pub struct Renderer {
     halo_later: std::cell::Cell<bool>,
     halo_lit: bool,
     still: Option<ID3D11Texture2D>,
+    halo_pass: Option<halo_pass::HaloPass>,
+    halo_box: (i32, i32, i32, i32),
     round: ID2D1StrokeStyle,
 }
 
@@ -1276,8 +1281,8 @@ impl Renderer {
             }, None)?;
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
-                #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
-                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, still: None, round })
+                #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(), #[cfg(test)] inline_halos: false,
+                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, still: None, halo_pass: None, halo_box: (0, 0, 0, 0), round })
         }
     }
 
@@ -1286,6 +1291,7 @@ impl Renderer {
         (self.d3d, self.ctx, self.rt) = gpu_device(&self.factory)?;
         self.surface = None;
         self.still = None;
+        self.halo_pass = None;
         self.halos.get_mut().clear();
         self.liquid = None;
         self.liquid_failed = false;
@@ -2371,7 +2377,10 @@ impl Renderer {
             };
 
             self.halos.borrow_mut().clear();
-            self.halo_later.set(v.morph.is_none() && page == Some(Page::Weather));
+            let later = v.morph.is_none() && page == Some(Page::Weather);
+            #[cfg(test)]
+            let later = later && !self.inline_halos;
+            self.halo_later.set(later);
             rt.BeginDraw();
             self.ink_now.set(1.0);
             if !liquid_rendered {
@@ -3072,8 +3081,27 @@ mod tests {
                 assert!(r.grabbed == full, "{what}: the kept page with the ping on top is the full frame, pixel for pixel");
                 assert!(r.halo_frame_at(taken + std::time::Duration::from_millis(300)).unwrap());
                 assert!(r.grabbed != full, "{what}: the ping still moves");
+                for k in 1..=5 {
+                    r.halo_frame_at(taken + std::time::Duration::from_millis(40 * k)).unwrap();
+                }
+                r.halo_frame_at(taken).unwrap();
+                assert!(r.grabbed == full, "{what}: later ping frames still match the full frame");
                 let changed = r.grabbed.chunks(4).zip(full.chunks(4)).filter(|(a, b)| a != b).count();
                 assert!(changed < 2000, "{what}: only the ping changes, {changed} pixels");
+                let seen = r.sun_seen.get();
+                drop(r);
+                let mut d2d = Renderer::new().unwrap();
+                d2d.grab = true;
+                d2d.glass = false;
+                d2d.inline_halos = true;
+                d2d.sun_seen.set(seen);
+                for _ in 0..4 {
+                    d2d.present(hwnd, 0, 0, w, h, 1.0, &view!(sun, minute)).unwrap();
+                }
+                let drift = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+                let edge: Vec<u8> = full.chunks(4).zip(d2d.grabbed.chunks(4)).map(|(a, b)| drift(a, b)).filter(|d| *d > 0).collect();
+                let worst = edge.iter().copied().max().unwrap_or(0);
+                assert!(edge.len() < 400 && worst < 64, "{what}: drawn on the GPU it looks as Direct2D drew it: {} pixels differ, worst {worst}", edge.len());
             }
             DestroyWindow(hwnd).unwrap();
         }
