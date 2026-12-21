@@ -601,7 +601,17 @@ impl App {
                 self.renderer.forget_morph("banner");
                 self.activity.forget();
             }
+            if self.notch.is_settled_rest() {
+                self.rested = TRIM_TICKS;
+                self.trim_memory();
+            }
         }
+    }
+
+    fn trim_memory(&mut self) {
+        self.renderer.release_unseen(render::visible_page(self.notch.mode, self.hidden, self.page));
+        self.renderer.trim_gpu();
+        unsafe { let _ = windows::Win32::System::Threading::SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
     }
 
     fn refresh_music(&mut self) {
@@ -904,9 +914,7 @@ impl App {
         let page_still = self.notch.mode == Mode::Expanded && !self.animating && self.notch.is_settled();
         self.rested = if sample || page_still { self.rested.saturating_add(1) } else { 0 };
         if trim_due(self.rested, if sample { TRIM_TICKS } else { PAGE_TRIM_TICKS }) {
-            self.renderer.release_unseen(render::visible_page(self.notch.mode, self.hidden, self.page));
-            self.renderer.trim_gpu();
-            unsafe { let _ = windows::Win32::System::Threading::SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
+            self.trim_memory();
         }
         self.check_screen(sample);
 
@@ -3339,6 +3347,7 @@ mod tests {
         assert!(super::trim_due(super::PAGE_TRIM_TICKS, super::PAGE_TRIM_TICKS), "a page still for 2 s is trimmed");
         assert!(!super::trim_due(super::PAGE_TRIM_TICKS + 1, super::PAGE_TRIM_TICKS), "only once");
         assert!(super::trim_due(super::RETRIM_TICKS, super::PAGE_TRIM_TICKS), "and again after a minute");
+        assert!(!super::trim_due(super::TRIM_TICKS + 1, super::TRIM_TICKS), "back at rest the trim is done at once, so the count starts past it");
         assert!(super::trim_due(super::TRIM_TICKS, super::TRIM_TICKS));
     }
 
