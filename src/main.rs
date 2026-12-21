@@ -199,6 +199,7 @@ struct App {
     rested: u32,
     liquid_fast_until: Instant,
     liquid_polled: Instant,
+    focus_mins: u64,
     logged_open: bool,
     last_gap_log: Option<Instant>,
     motion: MotionProbe,
@@ -355,6 +356,14 @@ impl App {
         if self.icons_morphing && !self.animating {
             self.kick();
         }
+    }
+
+    fn focus_ring_only(&mut self) -> bool {
+        let now = Instant::now();
+        let mins = self.focus.remaining(now).as_secs().div_ceil(60);
+        let same_figure = std::mem::replace(&mut self.focus_mins, mins) == mins;
+        let bubble_only = self.notch.mode != Mode::Expanded && !self.animating && self.bubble_kind == Some(BubbleKind::Focus);
+        same_figure && bubble_only && self.renderer.ring_frame(self.focus.fill(self.focus.seg, now)).unwrap_or(false)
     }
 
     fn halo_live(&self) -> bool {
@@ -887,7 +896,9 @@ impl App {
         self.refresh_robot();
         mark(2, &mut lap);
         changed |= self.notch.mode == Mode::Expanded && self.page == Page::Music && self.track.as_ref().is_some_and(|t| t.playing);
-        changed |= self.focus.running() && self.audio_ticks % 2 == 0;
+        if self.focus.running() && self.audio_ticks % 2 == 0 {
+            changed |= !self.focus_ring_only();
+        }
 
         let sample = self.notch.is_settled_rest();
         let page_still = self.notch.mode == Mode::Expanded && !self.animating && self.notch.is_settled();
@@ -3210,6 +3221,7 @@ fn run() -> windows::core::Result<()> {
             rested: 0,
             liquid_fast_until: Instant::now(),
             liquid_polled: Instant::now(),
+            focus_mins: 0,
             logged_open: false,
             last_gap_log: None,
             motion: MotionProbe::default(),

@@ -166,7 +166,7 @@ impl Renderer {
     fn paint_halo_layer(&mut self, now: Instant) -> Result<IDXGISwapChain1> {
         let bx = self.halo_box;
         let surface = self.surface.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-        let swap = surface.halo_swap(&self.d3d, bx)?;
+        let swap = surface.top_swap(Top::Halo, &self.d3d, bx)?;
         let params = halo_pass::RingParams::new(&self.rings(now), bx);
         if let Some(pass) = &self.halo_pass {
             let back: ID3D11Texture2D = unsafe { swap.GetBuffer(0)? };
@@ -179,7 +179,7 @@ impl Renderer {
     fn drop_halos(&mut self) {
         self.halos.borrow_mut().clear();
         if let Some(surface) = self.surface.as_mut() {
-            surface.drop_halo_layer();
+            surface.drop_top(Top::Halo);
         }
     }
 

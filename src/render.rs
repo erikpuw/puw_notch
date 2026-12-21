@@ -1145,6 +1145,8 @@ pub struct Renderer {
     halo_later: std::cell::Cell<bool>,
     halo_lit: bool,
     halo_shown: Instant,
+    ring: RefCell<Option<bubble::RingShot>>,
+    ring_later: std::cell::Cell<bool>,
     halo_pass: Option<halo_pass::HaloPass>,
     halo_box: (i32, i32, i32, i32),
     round: ID2D1StrokeStyle,
@@ -1205,7 +1207,14 @@ struct Surface {
     built_for_glass: bool,
     waitable: Option<HANDLE>,
     liquid_layer: Option<(IDXGISwapChain1, windows::UI::Composition::SpriteVisual)>,
-    halo_layer: Option<HaloLayer>,
+    halo_layer: Option<TopLayer>,
+    ring_layer: Option<TopLayer>,
+}
+
+#[derive(Clone, Copy)]
+enum Top {
+    Halo,
+    Ring,
 }
 
 enum LayerVisual {
@@ -1213,11 +1222,12 @@ enum LayerVisual {
     Classic(IDCompositionVisual),
 }
 
-struct HaloLayer {
+struct TopLayer {
     swap: IDXGISwapChain1,
     visual: LayerVisual,
     size: (i32, i32),
     at: (i32, i32),
+    spin: Option<(f32, f32)>,
 }
 
 fn layer_swap(d3d: &ID3D11Device, w: i32, h: i32) -> Result<IDXGISwapChain1> {
@@ -1265,26 +1275,33 @@ impl Surface {
         Ok(swap)
     }
 
-    fn halo_swap(&mut self, d3d: &ID3D11Device, (l, t, r, b): (i32, i32, i32, i32)) -> Result<IDXGISwapChain1> {
-        let size = (r - l, b - t);
-        if self.halo_layer.as_ref().is_some_and(|h| h.size != size) {
-            self.drop_halo_layer();
+    fn top(&mut self, which: Top) -> (&CompTarget, &mut Option<TopLayer>) {
+        match which {
+            Top::Halo => (&self.comp, &mut self.halo_layer),
+            Top::Ring => (&self.comp, &mut self.ring_layer),
         }
-        if self.halo_layer.is_none() {
+    }
+
+    fn top_swap(&mut self, which: Top, d3d: &ID3D11Device, (l, t, r, b): (i32, i32, i32, i32)) -> Result<IDXGISwapChain1> {
+        let size = (r - l, b - t);
+        if self.top(which).1.as_ref().is_some_and(|h| h.size != size) {
+            self.drop_top(which);
+        }
+        let (comp, slot) = self.top(which);
+        if slot.is_none() {
             let swap = layer_swap(d3d, size.0, size.1)?;
-            let visual = match &self.comp {
+            let visual = match comp {
                 CompTarget::Glass(g) => LayerVisual::Glass(g.layer(&swap, size.0, size.1, false)?),
-                CompTarget::Classic { visual, .. } => unsafe {
-                    let dcomp = self.dcomp()?;
+                CompTarget::Classic { dcomp, visual, .. } => unsafe {
                     let child = dcomp.CreateVisual()?;
                     child.SetContent(&swap)?;
                     visual.AddVisual(&child, true, None::<&IDCompositionVisual>)?;
                     LayerVisual::Classic(child)
                 },
             };
-            self.halo_layer = Some(HaloLayer { swap, visual, size, at: (i32::MIN, i32::MIN) });
+            *slot = Some(TopLayer { swap, visual, size, at: (i32::MIN, i32::MIN), spin: None });
         }
-        let layer = self.halo_layer.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        let layer = slot.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
         if layer.at != (l, t) {
             layer.at = (l, t);
             match &layer.visual {
@@ -1294,23 +1311,63 @@ impl Surface {
                     v.SetOffsetY2(t as f32)?;
                 },
             }
-            if let CompTarget::Classic { dcomp, .. } = &self.comp {
+            if let CompTarget::Classic { dcomp, .. } = comp {
                 unsafe { dcomp.Commit()? };
             }
         }
         Ok(layer.swap.clone())
     }
 
-    fn dcomp(&self) -> Result<IDCompositionDevice> {
-        match &self.comp {
-            CompTarget::Classic { dcomp, .. } => Ok(dcomp.clone()),
-            CompTarget::Glass(_) => Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL)),
+    fn spin_top(&mut self, which: Top, centre: Option<(f32, f32)>) -> Result<()> {
+        let (comp, slot) = self.top(which);
+        let Some(layer) = slot.as_mut() else { return Ok(()) };
+        if layer.spin == centre {
+            return Ok(());
         }
+        layer.spin = centre;
+        let angle = windows::core::HSTRING::from("RotationAngleInDegrees");
+        match (&layer.visual, comp) {
+            (LayerVisual::Glass(v), _) => match centre {
+                Some((x, y)) => {
+                    let compositor = v.Compositor()?;
+                    v.SetCenterPoint(windows_numerics::Vector3 { X: x, Y: y, Z: 0.0 })?;
+                    let turn = compositor.CreateScalarKeyFrameAnimation()?;
+                    turn.InsertKeyFrame(0.0, 0.0)?;
+                    turn.InsertKeyFrameWithEasingFunction(1.0, 360.0, &compositor.CreateLinearEasingFunction()?)?;
+                    turn.SetDuration(windows::Foundation::TimeSpan { Duration: (bubble::SPIN_TURN_S * 10_000_000.0) as i64 })?;
+                    turn.SetIterationBehavior(windows::UI::Composition::AnimationIterationBehavior::Forever)?;
+                    v.StartAnimation(&angle, &turn)?;
+                }
+                None => {
+                    v.StopAnimation(&angle)?;
+                    v.SetRotationAngleInDegrees(0.0)?;
+                }
+            },
+            (LayerVisual::Classic(v), CompTarget::Classic { dcomp, .. }) => unsafe {
+                match centre {
+                    Some((x, y)) => {
+                        let rotate = dcomp.CreateRotateTransform()?;
+                        rotate.SetCenterX2(x)?;
+                        rotate.SetCenterY2(y)?;
+                        let turn = dcomp.CreateAnimation()?;
+                        turn.AddCubic(0.0, 0.0, 360.0 / bubble::SPIN_TURN_S, 0.0, 0.0)?;
+                        turn.AddRepeat(bubble::SPIN_TURN_S as f64, bubble::SPIN_TURN_S as f64)?;
+                        rotate.SetAngle(&turn)?;
+                        v.SetTransform(&rotate)?;
+                    }
+                    None => v.SetTransform(None::<&IDCompositionTransform>)?,
+                }
+                dcomp.Commit()?;
+            },
+            _ => {}
+        }
+        Ok(())
     }
 
-    fn drop_halo_layer(&mut self) {
-        let Some(layer) = self.halo_layer.take() else { return };
-        match (&layer.visual, &self.comp) {
+    fn drop_top(&mut self, which: Top) {
+        let (comp, slot) = self.top(which);
+        let Some(layer) = slot.take() else { return };
+        match (&layer.visual, comp) {
             (LayerVisual::Glass(v), CompTarget::Glass(g)) => g.drop_layer(v),
             (LayerVisual::Classic(v), CompTarget::Classic { dcomp, visual, .. }) => unsafe {
                 let _ = visual.RemoveVisual(v);
@@ -1395,7 +1452,7 @@ impl Renderer {
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, liquid_lp: None, ink_settled: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(), #[cfg(test)] inline_halos: false,
-                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, halo_shown: Instant::now(), halo_pass: None, halo_box: (0, 0, 0, 0), round })
+                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, halo_shown: Instant::now(), ring: RefCell::new(None), ring_later: std::cell::Cell::new(false), halo_pass: None, halo_box: (0, 0, 0, 0), round })
         }
     }
 
@@ -1448,7 +1505,7 @@ impl Renderer {
                     CompTarget::Classic { dcomp, _target: target, visual }
                 }
             };
-            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable, liquid_layer: None, halo_layer: None });
+            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable, liquid_layer: None, halo_layer: None, ring_layer: None });
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: PIXELS,
@@ -1570,7 +1627,7 @@ impl Renderer {
             }
             None => content,
         };
-        if let Some(halo) = &surface.halo_layer {
+        for halo in [&surface.halo_layer, &surface.ring_layer].into_iter().flatten() {
             let top = self.read_back(&halo.swap)?;
             let full_w = (self.grabbed.len() / 4) / self.h.max(1) as usize;
             let (hw, hh) = (halo.size.0 as usize, halo.size.1 as usize);
@@ -2563,6 +2620,8 @@ impl Renderer {
             };
 
             self.halos.borrow_mut().clear();
+            *self.ring.borrow_mut() = None;
+            self.ring_later.set(!self.moving);
             let later = v.morph.is_none() && page == Some(Page::Weather);
             #[cfg(test)]
             let later = later && !self.inline_halos;
@@ -2745,6 +2804,7 @@ impl Renderer {
                 return Ok(true);
             }
             let halo_layer = self.finish_halos()?;
+            let ring_layer = self.finish_ring()?;
             #[cfg(test)]
             if self.grab {
                 self.grab_frame()?;
@@ -2757,7 +2817,7 @@ impl Renderer {
             if let Some(layer) = &glass_layer {
                 layer.Present(0, DXGI_PRESENT(0)).ok()?;
             }
-            if let Some(layer) = &halo_layer {
+            for layer in [&halo_layer, &ring_layer].into_iter().flatten() {
                 layer.Present(0, DXGI_PRESENT(0)).ok()?;
             }
             let shown = self.surface.as_ref().unwrap().swap.Present(sync, DXGI_PRESENT(0));
@@ -3340,6 +3400,45 @@ mod tests {
             assert!(glass_only != before, "the glass follows the new backdrop");
             r.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
             assert!(r.grabbed == glass_only, "a glass-only frame looks the same as a full frame");
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_bubble_ring_has_its_own_layer_spins_without_frames_and_matches_a_full_frame() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (w, h) = (530i32, 210i32);
+            let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Bubble ring"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
+            let (wx, health, focus) = (weather::State::default(), Health::default(), Focus::default());
+            let view = |kind: BubbleKind| View { mode: Mode::Collapsed, size: target(Mode::Collapsed, false), time: "12:00", date: "30/10",
+                battery: None, banner: None, music: None, live: false, robot: None, phase: 0.0, banner_age: 9.0,
+                lyrics: false, hovered: None, page: Page::Notify, morph: None, todos: &[], notes: &[],
+                weather: &wx, page_age: 9.0, unit: weather::Unit::C, sun_view: false, cal: Default::default(), task: Default::default(),
+                bubble: Some(Bubble { kind, t: 1.0, size: 1.0, age: 3.0 }),
+                list: ListView { counts: (0, 0), remind_before: 15, now: 0, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
+                focus: &focus, health: HealthView { h: &health, now: 0, minute_of_day: 0, settings: None } };
+            for glass in [false, true] {
+                let mut r = Renderer::new().unwrap();
+                r.grab = true;
+                r.glass = glass;
+                let mut busy = true;
+                for _ in 0..3 {
+                    busy = r.present(hwnd, 0, 0, w, h, 1.0, &view(BubbleKind::Task(None, ICON_WALK))).unwrap();
+                }
+                assert!(!busy, "glass {glass}: the spinner needs no frames of ours");
+                let layer = r.surface.as_ref().unwrap().ring_layer.as_ref().expect("the ring has its own layer");
+                assert!(layer.spin.is_some() && layer.size.0 < 60 && layer.size.1 < 60, "glass {glass}: a small layer turned by Windows: {:?}", layer.size);
+                for _ in 0..2 {
+                    r.present(hwnd, 0, 0, w, h, 1.0, &view(BubbleKind::LocalSend(0.6))).unwrap();
+                }
+                assert!(r.surface.as_ref().unwrap().ring_layer.as_ref().is_some_and(|l| l.spin.is_none()), "glass {glass}: a progress ring stands still");
+                assert!(r.ring_frame(0.9).unwrap(), "glass {glass}: the ring moves on by itself");
+                let ring_only = r.grabbed.clone();
+                r.present(hwnd, 0, 0, w, h, 1.0, &view(BubbleKind::LocalSend(0.9))).unwrap();
+                assert!(r.grabbed == ring_only, "glass {glass}: a ring-only frame equals a full frame");
+                drop(r);
+            }
             DestroyWindow(hwnd).unwrap();
         }
     }

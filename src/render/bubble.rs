@@ -36,7 +36,7 @@ const GOO_SPREAD: f32 = 0.5;
 const GOO_HANDLE: f32 = 2.4;
 const RING_INSET: f32 = 5.0;
 const RING_W: f32 = 2.2;
-const SPIN_TURN_S: f32 = 1.0;
+pub(super) const SPIN_TURN_S: f32 = 1.0;
 
 pub(super) fn bubble_shape(pill: bool, right: f32, nh: f32, s: f32, b: &Bubble) -> Option<(f32, f32, f32, f32)> {
     let (radius, gap) = if pill { (PILL_RADIUS, PILL_GAP) } else { (EARS_RADIUS, EARS_GAP) };
@@ -147,7 +147,7 @@ impl Renderer {
             BubbleKind::Focus => {
                 let now = std::time::Instant::now();
                 let hue = if c.v.focus.kind() == focus::Kind::Focus { CORAL } else { GREEN };
-                self.draw_ring_on((x, y), ring_d, RING_W * s, c.v.focus.fill(c.v.focus.seg, now), hue, color(hue.0, hue.1, hue.2, 0.25 * a), a)?;
+                self.bubble_ring((x, y), ring_d, RING_W * s, c.v.focus.fill(c.v.focus.seg, now), hue, color(hue.0, hue.1, hue.2, 0.25 * a), a, None)?;
                 figure(&c.v.focus.remaining(now).as_secs().div_ceil(60).to_string())?;
             }
             BubbleKind::Drink => {
@@ -161,25 +161,124 @@ impl Renderer {
                 (c.text)(ICON_WALK, F_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, color(ORANGE.0, ORANGE.1, ORANGE.2, a))?;
             }
             BubbleKind::Task(Some(p), glyph) => {
-                self.draw_ring_on((x, y), ring_d, RING_W * s, p, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a)?;
+                self.bubble_ring((x, y), ring_d, RING_W * s, p, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a, None)?;
                 (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
             }
             BubbleKind::Task(None, glyph) => {
                 (c.text)(glyph, F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
-                busy = true;
-                let turn = (b.age / SPIN_TURN_S).fract() * 360.0;
-                let base = unsafe { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
-                unsafe { rt.SetTransform(&(translate(-x, -y) * rotation(turn) * translate(x, y) * base)) };
-                self.draw_ring_on((x, y), ring_d, RING_W * s, 0.28, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a)?;
-                unsafe { rt.SetTransform(&base) };
+                busy = self.bubble_ring((x, y), ring_d, RING_W * s, 0.28, BLUE, color(BLUE.0, BLUE.1, BLUE.2, 0.25 * a), a, Some(b.age))?;
             }
             BubbleKind::LocalSend(p) => {
-                self.draw_ring_on((x, y), ring_d, RING_W * s, p, GREEN, color(GREEN.0, GREEN.1, GREEN.2, 0.25 * a), a)?;
+                self.bubble_ring((x, y), ring_d, RING_W * s, p, GREEN, color(GREEN.0, GREEN.1, GREEN.2, 0.25 * a), a, None)?;
                 (c.text)("\u{E72D}", F_SMALL_ICON, rect(x - rad, y - rad, x + rad, y + rad), DWRITE_TEXT_ALIGNMENT_CENTER, grey(1.0, a))?;
             }
         }
         Ok(busy)
     }
+
+    fn bubble_ring(&self, at: (f32, f32), d: f32, width: f32, fraction: f32, accent: (f32, f32, f32), track: D2D1_COLOR_F, a: f32, spin_age: Option<f32>) -> Result<bool> {
+        let rt = &self.rt;
+        let transform = unsafe { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
+        if self.ring_later.get() && a >= 1.0 {
+            *self.ring.borrow_mut() = Some(RingShot { at, d, width, fraction, accent, track, a, spin: spin_age.is_some(), transform, ink: self.ink_now.get() });
+            return Ok(false);
+        }
+        if let Some(age) = spin_age {
+            let turn = (age / SPIN_TURN_S).fract() * 360.0;
+            unsafe { rt.SetTransform(&(translate(-at.0, -at.1) * rotation(turn) * translate(at.0, at.1) * transform)) };
+        }
+        let drawn = self.draw_ring_on(at, d, width, fraction, accent, track, a);
+        unsafe { rt.SetTransform(&transform) };
+        drawn.map(|_| spin_age.is_some())
+    }
+
+    fn paint_ring_layer(&mut self) -> Result<Option<IDXGISwapChain1>> {
+        let Some(shot) = *self.ring.borrow() else { return Ok(None) };
+        let m = shot.transform;
+        let (cx, cy) = (shot.at.0 * m.M11 + shot.at.1 * m.M21 + m.M31, shot.at.0 * m.M12 + shot.at.1 * m.M22 + m.M32);
+        let reach = (shot.d / 2.0 + 2.0) * m.M11.abs();
+        let bx = (((cx - reach).floor() as i32).max(0), ((cy - reach).floor() as i32).max(0), (cx + reach).ceil() as i32, (cy + reach).ceil() as i32);
+        let surface = self.surface.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        let swap = surface.top_swap(Top::Ring, &self.d3d, bx)?;
+        unsafe {
+            let buffer: IDXGISurface = swap.GetBuffer(0)?;
+            let props = D2D1_BITMAP_PROPERTIES1 {
+                pixelFormat: PIXELS,
+                dpiX: 96.0,
+                dpiY: 96.0,
+                bitmapOptions: D2D1_BITMAP_OPTIONS_TARGET | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+                ..Default::default()
+            };
+            let target = self.ctx.CreateBitmapFromDxgiSurface(&buffer, Some(&props))?;
+            let page = self.ctx.GetTarget()?;
+            self.ctx.SetTarget(&target);
+            self.rt.BeginDraw();
+            self.rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
+            let ink = self.ink_now.replace(shot.ink);
+            self.rt.SetTransform(&(m * Matrix3x2::translation(-bx.0 as f32, -bx.1 as f32)));
+            let drawn = self.draw_ring_on(shot.at, shot.d, shot.width, shot.fraction, shot.accent, shot.track, shot.a);
+            self.rt.SetTransform(&Matrix3x2::identity());
+            self.ink_now.set(ink);
+            let ended = self.rt.EndDraw(None, None);
+            self.ctx.SetTarget(&page);
+            drawn?;
+            ended?;
+        }
+        let centre = shot.spin.then(|| (cx - bx.0 as f32, cy - bx.1 as f32));
+        if let Some(surface) = self.surface.as_mut() {
+            surface.spin_top(Top::Ring, centre)?;
+        }
+        Ok(Some(swap))
+    }
+
+    pub(super) fn finish_ring(&mut self) -> Result<Option<IDXGISwapChain1>> {
+        let shown = self.paint_ring_layer()?;
+        if shown.is_none() {
+            if let Some(surface) = self.surface.as_mut() {
+                surface.drop_top(Top::Ring);
+            }
+        }
+        Ok(shown)
+    }
+
+    pub fn ring_live(&self) -> bool {
+        self.ring.borrow().is_some() && self.surface.as_ref().is_some_and(|s| s.ring_layer.is_some())
+    }
+
+    pub fn ring_frame(&mut self, fraction: f32) -> Result<bool> {
+        if !self.ring_live() {
+            return Ok(false);
+        }
+        if let Some(shot) = self.ring.borrow_mut().as_mut() {
+            shot.fraction = fraction;
+        }
+        let Some(swap) = self.paint_ring_layer()? else { return Ok(false) };
+        #[cfg(test)]
+        if self.grab {
+            self.grab_frame()?;
+        }
+        let shown = unsafe { swap.Present(0, DXGI_PRESENT(0)) };
+        if shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET {
+            self.lose_device(&format!("ring Present returned {shown:?}"))?;
+            return Ok(false);
+        }
+        shown.ok()?;
+        Ok(true)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RingShot {
+    at: (f32, f32),
+    d: f32,
+    width: f32,
+    fraction: f32,
+    accent: (f32, f32, f32),
+    track: D2D1_COLOR_F,
+    a: f32,
+    spin: bool,
+    transform: Matrix3x2,
+    ink: f32,
 }
 
 #[cfg(test)]
