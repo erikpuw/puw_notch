@@ -887,6 +887,12 @@ impl LiquidPass {
 
     /// True when a change under the notch may not be on screen yet and the notch has been still long enough that a
     /// redraw is not one of a running animation: the redraw shows a held copy, or brings back a dropped one.
+    pub(super) fn note_shown(&mut self) {
+        let now = Instant::now();
+        self.shown_gap = self.shown_at.map(|t| now.saturating_duration_since(t));
+        self.shown_at = Some(now);
+    }
+
     pub(super) fn settle_due(&self, now: Instant) -> bool {
         let since_last = self.shown_at.map(|t| now.saturating_duration_since(t));
         settle_redraw_due(self.missed || self.unshown, redrawing_steadily(self.shown_gap, since_last), since_last)

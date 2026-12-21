@@ -76,7 +76,7 @@ impl Renderer {
                     let columns = if v.sun_view { 0 } else { hour_lines.len().min(5) };
                     if v.sun_view {
                         match wx.sun {
-                            Some(sun) => self.draw_sun_path(text, wx_icon, moon_line, sun, v.health.minute_of_day, (bl, cr), s, a * fade, if current { v.page_age } else { 9.0 })?,
+                            Some(sun) => self.draw_sun_path(text, moon_line, sun, v.health.minute_of_day, (bl, cr), s, a * fade, if current { v.page_age } else { 9.0 })?,
                             None => text(tr("Đang lấy giờ mặt trời…", "Getting the sun's times…"), F_LABEL, rect(bl, SUN_WAIT_Y * s, cr, (SUN_WAIT_Y + 20.0) * s), center, grey(0.55, a))?,
                         }
                     }
@@ -121,16 +121,14 @@ impl Renderer {
                             sink.Close()?;
                             rt.DrawGeometry(&geo, &ink, 2.0 * s, &self.round);
                         }
-                        if let (Some(column), Some((reach, alpha))) = (now_column, anim::ping(age)) {
-                            let (px, py) = points[column];
-                            let radius = (3.0 + 7.0 * reach) * s;
-                            rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: px, Y: py }, radiusX: radius, radiusY: radius }, &self.brush(solid(BLUE, a * fade * alpha))?);
-                        }
                         for (i, ((h, ic, geoms), (px, py))) in shown.iter().zip(&points).enumerate() {
                             let (pop, pop_alpha) = icons::pop(anim::curve_dot_age(age, i));
-                            if anim::curve_dot_age(age, i) >= 0.0 {
-                                let dot = if now_column == Some(i) { solid(BLUE, a * fade * pop_alpha) } else { grey(1.0, a * fade * pop_alpha) };
-                                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: *px, Y: *py }, radiusX: 3.0 * pop * s, radiusY: 3.0 * pop * s }, &self.brush(dot)?);
+                            if now_column == Some(i) {
+                                let r = if anim::curve_dot_age(age, i) >= 0.0 { 3.0 * pop * s } else { 0.0 };
+                                let cap = HaloCap::Disc { r, c: solid(BLUE, a * fade * pop_alpha) };
+                                self.halo(Halo { at: (*px, *py), c: BLUE, inner: 3.0 * s, outer: 10.0 * s, strength: a * fade, period: anim::CURVE_PING_S, age, cap })?;
+                            } else if anim::curve_dot_age(age, i) >= 0.0 {
+                                rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: *px, Y: *py }, radiusX: 3.0 * pop * s, radiusY: 3.0 * pop * s }, &self.brush(grey(1.0, a * fade * pop_alpha))?);
                             }
                             let x = bl + i as f32 * sw;
                             let rise = anim::curve_label(age, i);

@@ -52,6 +52,8 @@ mod localsend_page;
 mod nav;
 mod pages;
 mod sun_path;
+mod halo;
+use halo::{Halo, HaloCap};
 mod task_page;
 mod usage_page;
 mod settings_page;
@@ -1134,6 +1136,10 @@ pub struct Renderer {
     icon_loader: IconLoader,
     morphs: RefCell<HashMap<&'static str, (&'static str, &'static str, Instant)>>,
     sun_seen: std::cell::Cell<Option<(bool, Option<Instant>)>>,
+    halos: RefCell<Vec<halo::HaloShot>>,
+    halo_later: std::cell::Cell<bool>,
+    halo_lit: bool,
+    still: Option<ID3D11Texture2D>,
     round: ID2D1StrokeStyle,
 }
 
@@ -1271,7 +1277,7 @@ impl Renderer {
             Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(),
-                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), round })
+                fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, still: None, round })
         }
     }
 
@@ -1279,6 +1285,8 @@ impl Renderer {
         crate::system::log(&format!("GPU device lost ({why}), removed reason {:?}; making it again", unsafe { self.d3d.GetDeviceRemovedReason() }));
         (self.d3d, self.ctx, self.rt) = gpu_device(&self.factory)?;
         self.surface = None;
+        self.still = None;
+        self.halos.get_mut().clear();
         self.liquid = None;
         self.liquid_failed = false;
         self.cover = None;
@@ -1298,6 +1306,7 @@ impl Renderer {
         unsafe {
             self.ctx.SetTarget(None);
             self.surface = None;
+            self.still = None;
             self.region = (0, 0, 0, 0);
             self.shift = 0;
             self.placed = (0, 0, 0, 0);
@@ -2322,20 +2331,7 @@ impl Renderer {
                 Ok(())
             };
             let draw_wx_icon = |ic: &icons::Icon, geoms: &[ID2D1PathGeometry], x: f32, y: f32, size: f32, tint: Option<((f32, f32, f32), (f32, f32, f32))>, a: f32, age: f32| -> Result<()> {
-                let base = { let mut m = Matrix3x2::default(); rt.GetTransform(&mut m); m };
-                let view = scaling(size / ic.vb) * translate(x, y);
-                let groups = icons::motion(ic.anim, age);
-                for (i, (part, geo)) in ic.parts.iter().zip(geoms).enumerate() {
-                    let g = groups.get(part.g as usize).copied().unwrap_or(icons::Motion::STILL);
-                    let (ox, oy) = ic.origins.get(part.g as usize).copied().unwrap_or((0.0, 0.0));
-                    let local = translate(-ox, -oy) * rotation(g.rot) * scaling(g.scale) * translate(ox + g.dx, oy + g.dy);
-                    let alpha = a * g.alpha * groups.get(part.a as usize).map_or(1.0, |m| m.alpha);
-                    let c = match tint { Some((first, rest)) => if i == 0 { first } else { rest }, None => (1.0, 1.0, 1.0) };
-                    rt.SetTransform(&(local * view * base));
-                    rt.DrawGeometry(geo, &self.brush(color(c.0, c.1, c.2, alpha))?, ic.sw, &self.round);
-                }
-                rt.SetTransform(&base);
-                Ok(())
+                self.stroke_icon(ic, geoms, x, y, size, tint, a, age)
             };
             let center = DWRITE_TEXT_ALIGNMENT_CENTER;
             let dw = &self.dw;
@@ -2374,6 +2370,8 @@ impl Renderer {
                 Ok(())
             };
 
+            self.halos.borrow_mut().clear();
+            self.halo_later.set(v.morph.is_none() && page == Some(Page::Weather));
             rt.BeginDraw();
             self.ink_now.set(1.0);
             if !liquid_rendered {
@@ -2553,6 +2551,7 @@ impl Renderer {
                 self.lose_device("EndDraw asked to recreate the target")?;
                 return Ok(true);
             }
+            self.finish_halos()?;
             #[cfg(test)]
             if self.grab {
                 self.grab_frame()?;
@@ -2579,9 +2578,8 @@ impl Renderer {
             self.place(hwnd, (x, y, w, h), region);
             let lyrics_run = !lyric_heights.is_empty() && v.music.is_some_and(|t| t.playing);
             self.slow_frames = lyrics_run;
-            let sun_moving = v.sun_view && v.weather.sun.is_some();
-            let pinging = v.weather.hours.first().is_some_and(|h| anim::now_column(h.hour, v.health.minute_of_day / 60, 5).is_some());
-            let curve_moving = v.weather.now.is_some() && !v.sun_view && (pinging || v.page_age < anim::CURVE_ENTRY_S);
+            let sun_moving = v.sun_view && v.weather.sun.is_some() && (v.page_age < sun_path::WALK_S || self.sun_swapping());
+            let curve_moving = v.weather.now.is_some() && !v.sun_view && v.page_age < anim::CURVE_ENTRY_S;
             let wx_busy = v.page == Page::Weather && v.mode == Mode::Expanded && (v.page_age < anim::ICON_MOTION_S || sun_moving || curve_moving);
             Ok(morphing.get() || glow_busy || bars_busy || task_switch_busy || icon_busy || wx_busy || lyric_moving || cover_fading)
         }
@@ -3007,7 +3005,7 @@ mod tests {
     }
 
     #[test]
-    fn the_radar_keeps_frames_coming_only_while_the_weather_page_is_open_and_a_column_is_now() {
+    fn the_radar_runs_on_its_own_only_while_the_weather_page_is_open_and_a_column_is_now() {
         unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -3031,12 +3029,52 @@ mod tests {
                 for _ in 0..8 {
                     last = r.present(hwnd, 0, 0, w, h, 1.0, &view!(mode, size, page, minute)).unwrap();
                 }
-                last
+                (last, r.halos_live())
             };
-            assert!(busy(Mode::Expanded, [480.0, ph, 28.0], Page::Weather, 14 * 60), "the radar runs on the open page");
-            assert!(!busy(Mode::Expanded, [480.0, ph, 28.0], Page::Weather, 20 * 60), "no column is now: nothing to ping");
-            assert!(!busy(Mode::Expanded, [480.0, ph, 28.0], Page::Todo, 14 * 60), "another page: still");
-            assert!(!busy(Mode::Collapsed, [150.0, 30.0, 14.0], Page::Weather, 14 * 60), "in the pill: still");
+            assert_eq!(busy(Mode::Expanded, [480.0, ph, 28.0], Page::Weather, 14 * 60), (false, true), "the open page stands still, only the radar keeps going");
+            assert_eq!(busy(Mode::Expanded, [480.0, ph, 28.0], Page::Weather, 20 * 60), (false, false), "no column is now: nothing to ping");
+            assert_eq!(busy(Mode::Expanded, [480.0, ph, 28.0], Page::Todo, 14 * 60), (false, false), "another page: still");
+            assert_eq!(busy(Mode::Collapsed, [150.0, 30.0, 14.0], Page::Weather, 14 * 60), (false, false), "in the pill: still");
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_radar_frame_repaints_only_the_ping_over_the_kept_page_and_matches_a_full_frame() {
+        unsafe {
+            use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (w, h) = (900i32, 300i32);
+            let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Halo"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
+            let (health, idle_focus) = (Health::default(), Focus::default());
+            let ph = panel_size(Page::Weather)[1];
+            let hours: Vec<weather::Hour> = (0..24).map(|i| weather::Hour { hour: ((12 + i) % 24) as u8, temp: 20.0 + (i % 5) as f32, rain: 0, wind: 5.0, sky: weather::Sky::Clear, day: true }).collect();
+            let wx = weather::State {
+                place: Some(weather::Place { name: "Hà Nội".into(), lat: 21.0, lon: 105.8 }),
+                now: Some(weather::Now { temp: 29.0, feels: 31.0, humidity: 77.0, wind: 6.0, sky: weather::Sky::Clear, day: true }),
+                sun: Some(weather::Sun { rise: 342, set: 1068 }),
+                hours, ..weather::State::default() };
+            macro_rules! view { ($sun:expr, $minute:expr) => { View { mode: Mode::Expanded, size: [480.0, ph, 28.0], time: "14:00", date: "T5, 05/11",
+                battery: None, banner: None, music: None, live: false, robot: None, phase: 0.0, banner_age: 0.0, lyrics: false, hovered: None, page: Page::Weather,
+                morph: None, todos: &[], notes: &[], weather: &wx, page_age: 5.0, unit: weather::Unit::C, sun_view: $sun, cal: Default::default(), task: Default::default(), bubble: None,
+                list: ListView { counts: (0, 0), remind_before: 15, now: 0, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
+                focus: &idle_focus, health: HealthView { h: &health, now: 0, minute_of_day: $minute, settings: None } } }; }
+            for (sun, minute, what) in [(false, 14 * 60, "the curve dot"), (true, 14 * 60, "the sun"), (true, 22 * 60, "the moon")] {
+                let mut r = Renderer::new().unwrap();
+                r.grab = true;
+                r.glass = false;
+                for _ in 0..4 {
+                    r.present(hwnd, 0, 0, w, h, 1.0, &view!(sun, minute)).unwrap();
+                }
+                let full = r.grabbed.clone();
+                let taken = r.halo_taken().expect("the ping is kept for its own frames");
+                assert!(r.halo_frame_at(taken).unwrap(), "{what}: a radar frame is drawn");
+                assert!(r.grabbed == full, "{what}: the kept page with the ping on top is the full frame, pixel for pixel");
+                assert!(r.halo_frame_at(taken + std::time::Duration::from_millis(300)).unwrap());
+                assert!(r.grabbed != full, "{what}: the ping still moves");
+                let changed = r.grabbed.chunks(4).zip(full.chunks(4)).filter(|(a, b)| a != b).count();
+                assert!(changed < 2000, "{what}: only the ping changes, {changed} pixels");
+            }
             DestroyWindow(hwnd).unwrap();
         }
     }

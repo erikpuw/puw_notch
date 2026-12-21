@@ -198,6 +198,7 @@ struct App {
     last_foreground: Option<(isize, RECT)>,
     rested: u32,
     liquid_fast_until: Instant,
+    liquid_polled: Instant,
     logged_open: bool,
     last_gap_log: Option<Instant>,
     motion: MotionProbe,
@@ -356,11 +357,25 @@ impl App {
         }
     }
 
+    fn halo_live(&self) -> bool {
+        !self.hidden && self.notch.mode == Mode::Expanded && self.renderer.halos_live()
+    }
+
+    fn liquid_poll_left_ms(&self, now: Instant) -> u32 {
+        let since = now.saturating_duration_since(self.liquid_polled).as_millis();
+        (liquid_poll_ms(now, self.liquid_fast_until) as u128).saturating_sub(since) as u32
+    }
+
     fn wait_mode(&self) -> WaitMode {
+        let now = Instant::now();
         if self.animating && !(self.hidden && self.notch.is_hidden()) {
             WaitMode::Animate(self.renderer.frame_waitable())
+        } else if self.halo_live() {
+            let halo_ms = self.renderer.halo_wait_ms().unwrap_or(0);
+            let ms = if self.liquid_active() { halo_ms.min(self.liquid_poll_left_ms(now)) } else { halo_ms };
+            if halo_ms == 0 { WaitMode::Animate(self.renderer.frame_waitable()) } else { WaitMode::Timed(ms) }
         } else if self.liquid_active() {
-            WaitMode::Liquid(liquid_poll_ms(Instant::now(), self.liquid_fast_until))
+            WaitMode::Timed(liquid_poll_ms(now, self.liquid_fast_until))
         } else {
             WaitMode::Idle
         }
@@ -369,8 +384,18 @@ impl App {
     fn on_wait_ready(&mut self) {
         if self.animating {
             self.frame();
-        } else if self.liquid_active() && self.renderer.poll_liquid_backdrop() {
-            self.bump_liquid_poll();
+            return;
+        }
+        let now = Instant::now();
+        if self.liquid_active() && self.liquid_poll_left_ms(now) == 0 {
+            self.liquid_polled = now;
+            if self.renderer.poll_liquid_backdrop() {
+                self.bump_liquid_poll();
+                self.redraw();
+                return;
+            }
+        }
+        if self.halo_live() && !self.renderer.halo_frame().unwrap_or(false) {
             self.redraw();
         }
     }
@@ -2949,7 +2974,7 @@ fn power_toast(e: system::PowerEvent, b: system::Battery) -> Toast {
 enum WaitMode {
     Idle,
     Animate(Option<HANDLE>),
-    Liquid(u32),
+    Timed(u32),
 }
 
 struct MotionProbe {
@@ -3182,6 +3207,7 @@ fn run() -> windows::core::Result<()> {
             last_foreground: None,
             rested: 0,
             liquid_fast_until: Instant::now(),
+            liquid_polled: Instant::now(),
             logged_open: false,
             last_gap_log: None,
             motion: MotionProbe::default(),
@@ -3270,7 +3296,7 @@ fn run() -> windows::core::Result<()> {
                     let r = MsgWaitForMultipleObjectsEx(None, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                     r == WAIT_TIMEOUT
                 }
-                WaitMode::Liquid(ms) => {
+                WaitMode::Timed(ms) => {
                     let r = MsgWaitForMultipleObjectsEx(None, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
                     r == WAIT_TIMEOUT
                 }

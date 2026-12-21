@@ -4,7 +4,7 @@ const BASELINE_Y: f32 = 122.0;
 const ARC_H: f32 = 50.0;
 const SUN: (f32, f32, f32) = (1.0, 0.82, 0.3);
 const MOON: (f32, f32, f32) = (0.82, 0.86, 1.0);
-const WALK_S: f32 = 1.4;
+pub(super) const WALK_S: f32 = 1.4;
 const PING_REACH: f32 = 10.0;
 const PING_EVERY_S: f32 = 3.0;
 pub(super) const SWAP_STEP_S: f32 = 0.8;
@@ -34,10 +34,13 @@ impl Renderer {
         at.map(|t| t.elapsed().as_secs_f32()).filter(|secs| *secs < 3.0 * SWAP_STEP_S)
     }
 
+    pub(super) fn sun_swapping(&self) -> bool {
+        self.sun_seen.get().and_then(|(_, at)| at).is_some_and(|t| t.elapsed().as_secs_f32() < 3.0 * SWAP_STEP_S)
+    }
+
     pub(super) fn draw_sun_path(
         &self,
         text: &dyn Fn(&str, usize, D2D_RECT_F, DWRITE_TEXT_ALIGNMENT, D2D1_COLOR_F) -> Result<()>,
-        wx_icon: &dyn Fn(&icons::Icon, &[ID2D1PathGeometry], f32, f32, f32, Option<((f32, f32, f32), (f32, f32, f32))>, f32, f32) -> Result<()>,
         moon: &Option<(&'static icons::Icon, Vec<ID2D1PathGeometry>)>,
         sun: weather::Sun,
         minute_of_day: u32,
@@ -61,11 +64,8 @@ impl Renderer {
             unsafe { rt.FillEllipse(&D2D1_ELLIPSE { point: Vector2 { X: at.0, Y: at.1 }, radiusX: r, radiusY: r }, &self.brush(color(c.0, c.1, c.2, alpha))?) };
             Ok(())
         };
-        let halo = |at: (f32, f32), c: (f32, f32, f32), inner: f32, strength: f32| -> Result<()> {
-            match anim::ping_every(age - WALK_S + anim::CURVE_DRAW_S, PING_EVERY_S) {
-                Some((reach, alpha)) => disc(at, c, (inner + (PING_REACH - inner) * reach) * s, alpha * strength),
-                None => Ok(()),
-            }
+        let halo = |at: (f32, f32), c: (f32, f32, f32), inner: f32, strength: f32, cap: HaloCap| -> Result<()> {
+            self.halo(Halo { at, c, inner: inner * s, outer: PING_REACH * s, strength, period: PING_EVERY_S, age: age - WALK_S + anim::CURVE_DRAW_S, cap })
         };
         unsafe {
             rt.FillRectangle(&rect(x0 - 4.0 * s, yb, x1 + 4.0 * s, yb + 1.0 * s), &self.brush(grey(0.14, a))?);
@@ -89,16 +89,14 @@ impl Renderer {
                 Ok(())
             };
             let draw_sun = |at: (f32, f32), alpha: f32| -> Result<()> {
-                halo(at, SUN, 4.2, alpha * a)?;
-                disc(at, SUN, 4.2 * s, alpha * a)
+                halo(at, SUN, 4.2, alpha * a, HaloCap::Disc { r: 4.2 * s, c: color(SUN.0, SUN.1, SUN.2, alpha * a) })
             };
             let draw_moon = |t: f32, alpha: f32| -> Result<()> {
                 if let Some((ic, geoms)) = moon {
                     let size = 12.0 * s;
                     let at = pt(t);
                     disc(at, (0.0, 0.0, 0.0), 6.5 * s, alpha * a)?;
-                    halo(at, MOON, 6.5, alpha * a * 0.8)?;
-                    wx_icon(ic, geoms, at.0 - size / 2.0, at.1 - size / 2.0, size, Some((MOON, MOON)), alpha * a, 9.0)?;
+                    halo(at, MOON, 6.5, alpha * a * 0.8, HaloCap::Icon { ic, geoms: geoms.clone(), x: at.0 - size / 2.0, y: at.1 - size / 2.0, size, tint: Some((MOON, MOON)), a: alpha * a })?;
                 }
                 Ok(())
             };

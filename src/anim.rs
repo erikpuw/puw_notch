@@ -17,6 +17,7 @@ pub const COVER_FADE_FROM: f32 = 0.96;
 pub const CURVE_DRAW_S: f32 = 0.7;
 pub const CURVE_ENTRY_S: f32 = 0.9;
 pub const CURVE_PING_S: f32 = 1.8;
+const PING_LIT_S: f32 = CURVE_PING_S * 0.7;
 const CURVE_DOT_FROM_S: f32 = 0.06;
 const CURVE_LABEL_FROM_S: f32 = 0.14;
 const CURVE_STEP_S: f32 = 0.115;
@@ -33,17 +34,22 @@ pub fn curve_label(age: f32, i: usize) -> f32 {
     lerp_in(age, CURVE_LABEL_FROM_S + i as f32 * CURVE_STEP_S, 0.22)
 }
 
-pub fn ping(age: f32) -> Option<(f32, f32)> {
-    ping_every(age, CURVE_PING_S)
-}
-
 pub fn ping_every(age: f32, period: f32) -> Option<(f32, f32)> {
     let t = age - CURVE_DRAW_S;
     if t < 0.0 {
         return None;
     }
-    let k = lerp_in(t % period, 0.0, CURVE_PING_S * 0.7);
+    let k = lerp_in(t % period, 0.0, PING_LIT_S);
     Some((ease_out(k), 0.55 * (1.0 - k)))
+}
+
+pub fn ping_rest_left(age: f32, period: f32) -> f32 {
+    let t = age - CURVE_DRAW_S;
+    if t < 0.0 {
+        return -t;
+    }
+    let phase = t % period;
+    if phase < PING_LIT_S { 0.0 } else { period - phase }
 }
 
 pub fn now_column(first_hour: u8, hour_now: u32, columns: usize) -> Option<usize> {
@@ -261,19 +267,34 @@ mod tests {
     }
 
     #[test]
+    fn between_two_pings_nothing_moves_and_the_wait_ends_as_the_next_one_starts() {
+        for period in [CURVE_PING_S, 3.0] {
+            for i in 0..400 {
+                let age = i as f32 * 0.0137;
+                let lit = ping_every(age, period).is_some_and(|(_, a)| a > 0.0);
+                let left = ping_rest_left(age, period);
+                assert_eq!(left == 0.0, lit, "age {age}, period {period}");
+                if !lit {
+                    assert!(ping_every(age + left + 1e-3, period).is_some_and(|(_, a)| a > 0.0), "lit again when the wait ends");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn the_temperature_curve_draws_in_then_pings_again_and_again() {
         assert_eq!((curve_drawn(0.0), curve_drawn(CURVE_DRAW_S), curve_drawn(9.0)), (0.0, 1.0, 1.0));
         assert!(curve_dot_age(0.0, 0) < 0.0 && curve_dot_age(0.2, 0) > 0.0, "a dot starts after the line is under way");
         assert!(curve_dot_age(0.5, 4) < curve_dot_age(0.5, 0), "later dots start later");
         assert_eq!((curve_label(0.0, 0), curve_label(9.0, 4)), (0.0, 1.0));
-        assert_eq!(ping(0.0), None, "no ping while the line is drawing");
-        let (_, early) = ping(CURVE_DRAW_S + 0.3).unwrap();
-        let (_, late) = ping(CURVE_DRAW_S + 0.3 + CURVE_PING_S * 40.0).unwrap();
+        assert_eq!(ping_every(0.0, CURVE_PING_S), None, "no ping while the line is drawing");
+        let (_, early) = ping_every(CURVE_DRAW_S + 0.3, CURVE_PING_S).unwrap();
+        let (_, late) = ping_every(CURVE_DRAW_S + 0.3 + CURVE_PING_S * 40.0, CURVE_PING_S).unwrap();
         assert!((early - late).abs() < 1e-3, "the same ping, however long the page stays open");
-        let (k0, a0) = ping(CURVE_DRAW_S).unwrap();
-        let (k1, a1) = ping(CURVE_DRAW_S + CURVE_PING_S * 0.5).unwrap();
+        let (k0, a0) = ping_every(CURVE_DRAW_S, CURVE_PING_S).unwrap();
+        let (k1, a1) = ping_every(CURVE_DRAW_S + CURVE_PING_S * 0.5, CURVE_PING_S).unwrap();
         assert!(k0 == 0.0 && k1 > k0 && k1 <= 1.0 && a0 > a1, "spreads and fades");
-        assert!(ping(CURVE_DRAW_S + CURVE_PING_S * 0.9).is_some_and(|(k, a)| k == 1.0 && a == 0.0), "gone before the next ping starts");
+        assert!(ping_every(CURVE_DRAW_S + CURVE_PING_S * 0.9, CURVE_PING_S).is_some_and(|(k, a)| k == 1.0 && a == 0.0), "gone before the next ping starts");
         assert!(CURVE_ENTRY_S >= CURVE_DRAW_S);
         let lit = |period: f32| (0..1000).filter(|i| ping_every(CURVE_DRAW_S + *i as f32 * period / 1000.0, period).is_some_and(|(_, a)| a > 0.0)).count();
         assert!(lit(3.0) < lit(CURVE_PING_S), "a longer period rests longer between pings");
