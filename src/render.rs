@@ -1354,9 +1354,24 @@ impl Renderer {
 
     pub fn trim_gpu(&self) {
         self.aurora_rts.borrow_mut().take();
-        if let Ok(dxgi3) = self.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
-            unsafe { dxgi3.Trim(); }
+        unsafe {
+            if let Ok(device) = self.ctx.GetDevice() {
+                device.ClearResources(0);
+            }
+            if let Ok(dxgi3) = self.d3d.cast::<windows::Win32::Graphics::Dxgi::IDXGIDevice3>() {
+                dxgi3.Trim();
+            }
         }
+    }
+
+    pub fn release_unseen(&mut self, seen: Option<Page>) {
+        if seen != Some(Page::Music) {
+            *self.aurora_rts.get_mut() = None;
+            self.cover_shadow = None;
+            self.cover_fade = None;
+            self.lyric_heights = None;
+        }
+        self.app_icons.retain(|key, _| icon_kept(key, seen));
     }
 
     pub fn poll_liquid_backdrop(&mut self) -> bool {
@@ -1707,6 +1722,13 @@ impl Renderer {
 }
 
 const MAX_BANNER_IMAGES: usize = 16;
+
+fn icon_kept(key: &str, seen: Option<Page>) -> bool {
+    if key.starts_with("puw:badge:") {
+        return seen == Some(Page::LocalSend);
+    }
+    key.starts_with("img:") || key.starts_with("now:") || key.starts_with("puw:") || seen == Some(Page::Notify)
+}
 
 fn evict_old_images<V>(cache: &mut HashMap<String, V>, order: &mut VecDeque<String>, key: &str, max: usize) {
     if !key.starts_with("img:") {
@@ -2569,6 +2591,18 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_left_behind_gives_back_its_icons_and_shared_ones_stay() {
+        assert!(!icon_kept("Microsoft.Teams", None), "note icons go when the notch closes");
+        assert!(!icon_kept("Microsoft.Teams", Some(Page::Music)), "and when another page is shown");
+        assert!(icon_kept("Microsoft.Teams", Some(Page::Notify)));
+        assert!(!icon_kept("puw:badge:apple", Some(Page::Notify)), "store badges belong to LocalSend");
+        assert!(icon_kept("puw:badge:apple", Some(Page::LocalSend)));
+        for shared in ["img:C:/a.png", "now:Spotify", "puw:logo"] {
+            assert!(icon_kept(shared, None), "{shared} serves banners and the pill");
+        }
+    }
 
     fn preview_cover() -> Option<Arc<Vec<u8>>> {
         let bytes = std::env::var("PUW_PREVIEW_COVER").ok().and_then(|p| std::fs::read(p).ok()).unwrap_or_else(|| include_bytes!("../assets/sample-cover.jpg").to_vec());

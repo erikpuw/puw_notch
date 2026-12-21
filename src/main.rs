@@ -80,6 +80,11 @@ const CHECK_MS: u32 = 500;
 static ACTIVITY_SHOWN: AtomicBool = AtomicBool::new(true);
 const TRIM_TICKS: u32 = 10;
 const RETRIM_TICKS: u32 = 120;
+const PAGE_TRIM_TICKS: u32 = 4;
+
+fn trim_due(still: u32, after: u32) -> bool {
+    still == after || (still > after && still % RETRIM_TICKS == 0)
+}
 const LIQUID_FAST_MS: u32 = 16;
 const LIQUID_IDLE_MS: u32 = 160;
 const LIQUID_BURST: Duration = Duration::from_millis(800);
@@ -549,6 +554,8 @@ impl App {
         self.redraw();
         if !(moving || morphing || banner_swapping || self.icons_morphing || self.bars_active() || self.renderer.slow_frames || alert_moving) {
             self.animating = false;
+            self.rested = 0;
+            self.renderer.release_unseen(render::visible_page(self.notch.mode, self.hidden, self.page));
             if self.notch.mode != Mode::Alert && self.banner.is_some() {
                 self.banner = None;
                 self.banner_swap_at = None;
@@ -852,12 +859,14 @@ impl App {
         self.refresh_music();
         self.refresh_robot();
         mark(2, &mut lap);
-        changed |= self.notch.mode == Mode::Expanded && self.track.as_ref().is_some_and(|t| t.playing);
+        changed |= self.notch.mode == Mode::Expanded && self.page == Page::Music && self.track.as_ref().is_some_and(|t| t.playing);
         changed |= self.focus.running() && self.audio_ticks % 2 == 0;
 
         let sample = self.notch.is_settled_rest();
-        self.rested = if sample { self.rested.saturating_add(1) } else { 0 };
-        if self.rested == TRIM_TICKS || (self.rested > TRIM_TICKS && self.rested % RETRIM_TICKS == 0) {
+        let page_still = self.notch.mode == Mode::Expanded && !self.animating && self.notch.is_settled();
+        self.rested = if sample || page_still { self.rested.saturating_add(1) } else { 0 };
+        if trim_due(self.rested, if sample { TRIM_TICKS } else { PAGE_TRIM_TICKS }) {
+            self.renderer.release_unseen(render::visible_page(self.notch.mode, self.hidden, self.page));
             self.renderer.trim_gpu();
             unsafe { let _ = windows::Win32::System::Threading::SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
         }
@@ -3284,6 +3293,15 @@ fn run() -> windows::core::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn memory_is_trimmed_once_still_and_again_only_after_a_long_while() {
+        assert!(!super::trim_due(3, super::PAGE_TRIM_TICKS), "a page still for 1.5 s keeps its memory");
+        assert!(super::trim_due(super::PAGE_TRIM_TICKS, super::PAGE_TRIM_TICKS), "a page still for 2 s is trimmed");
+        assert!(!super::trim_due(super::PAGE_TRIM_TICKS + 1, super::PAGE_TRIM_TICKS), "only once");
+        assert!(super::trim_due(super::RETRIM_TICKS, super::PAGE_TRIM_TICKS), "and again after a minute");
+        assert!(super::trim_due(super::TRIM_TICKS, super::TRIM_TICKS));
+    }
+
     #[test]
     fn liquid_poll_is_fast_during_burst_and_slow_when_idle() {
         let now = std::time::Instant::now();

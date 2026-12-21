@@ -55,7 +55,7 @@ dependencies = [
 
 [[package]]
 name = "puw_notch"
-version = "1.0.59"
+version = "1.0.60"
 dependencies = [
  "windows",
  "windows-collections",
@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "puw_notch_setup"
-version = "1.0.59"
+version = "1.0.60"
 dependencies = [
  "flate2",
  "windows",

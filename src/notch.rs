@@ -190,8 +190,12 @@ impl Notch {
         matches!(self.mode, Mode::Collapsed | Mode::Mini)
     }
 
+    pub fn is_settled(&self) -> bool {
+        self.size() == self.goal()
+    }
+
     pub fn is_settled_rest(&self) -> bool {
-        self.is_resting() && self.size() == self.goal()
+        self.is_resting() && self.is_settled()
     }
 
     pub fn set_hidden(&mut self, hidden: bool) {
