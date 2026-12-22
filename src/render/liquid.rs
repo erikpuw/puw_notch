@@ -174,10 +174,9 @@ float4 glass_px(VSOut inp) {
 
     col = saturateColor(col, 1.35);
     // Soft luminous glass body lift so the shape floats cleanly instead of looking flat and muddy.
-    float veil = saturate(tint_alpha * lerp(1.0, 0.5, drop));
-    float glass_lift = 0.035 * (1.0 - veil);
+    float glass_lift = 0.035 * (1.0 - saturate(tint_alpha));
     col = lerp(col, float3(1.0, 1.0, 1.0), glass_lift);
-    col = lerp(col, float3(0.0, 0.0, 0.0), veil);
+    col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
 
     // Continuous soft glass rim + inner specular glow driven by backdrop luminance.
     // Pill gets the full rim; notch fades the top edge out cleanly where it meets the screen top.
@@ -223,7 +222,6 @@ struct ShaderParams {
     bubble: [f32; 4],
 }
 
-pub(super) const DROP_VEIL: f32 = 0.5;
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
 const STEADY_GAP: Duration = Duration::from_millis(50);
 const ECHO_WINDOW: Duration = Duration::from_millis(80);
@@ -1089,11 +1087,6 @@ impl LiquidPass {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_ink_of_the_drop_counts_the_same_veil_as_the_shader() {
-        assert!(HLSL_SRC.contains(&format!("tint_alpha * lerp(1.0, {DROP_VEIL:?}, drop)")));
-    }
-
     #[test]
     fn a_change_under_the_notch_is_never_lost_and_our_own_echo_never_loops() {
         assert_eq!(under_notch_frame(true, true, false, false), UnderNotch::Skip, "while animating: dropped uncopied, as in v1.0.57");
