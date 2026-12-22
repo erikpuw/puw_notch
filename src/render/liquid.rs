@@ -163,7 +163,7 @@ float4 glass_px(VSOut inp) {
     float bend = pow(rim_f, 1.85) * top_mask;
     float2 q = p - nrm * bend * 24.0 * scale;
 
-    float2 prism = nrm * 1.5 * scale * smoothstep(-2.0 * scale, 0.0, sdf);
+    float2 prism = nrm * 3.0 * scale * smoothstep(-6.0 * scale, 0.0, sdf);
     float sharp_mix = pow(rim_f, 0.8);
     float3 col = float3(
         lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
