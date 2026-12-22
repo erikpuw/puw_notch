@@ -157,13 +157,14 @@ float4 glass_px(VSOut inp) {
     float2 nrm = (glen > 1e-4) ? (grad / glen) : float2(0.0, 1.0);
 
     float top_mask = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 16.0 * scale, lp.y), bubbleSide(lp));
-    float meniscus = saturate(max(-sdf, 0.0) / (22.0 * scale));
+    float drop = bubbleSide(lp);
+    float meniscus = saturate(max(-sdf, 0.0) / (lerp(22.0, 9.0, drop) * scale));
     float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
     float rim_f = 1.0 - height;
     float bend = pow(rim_f, 1.85) * top_mask;
-    float2 q = p - nrm * bend * 24.0 * scale;
+    float2 q = p - nrm * bend * lerp(24.0, 7.0, drop) * scale;
 
-    float2 prism = nrm * 3.0 * scale * smoothstep(-6.0 * scale, 0.0, sdf);
+    float2 prism = nrm * lerp(3.0, 1.5, drop) * scale * smoothstep(-lerp(6.0, 2.0, drop) * scale, 0.0, sdf);
     float sharp_mix = pow(rim_f, 0.8);
     float3 col = float3(
         lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
@@ -173,9 +174,10 @@ float4 glass_px(VSOut inp) {
 
     col = saturateColor(col, 1.35);
     // Soft luminous glass body lift so the shape floats cleanly instead of looking flat and muddy.
-    float glass_lift = 0.035 * (1.0 - saturate(tint_alpha));
+    float veil = saturate(tint_alpha * lerp(1.0, 0.5, drop));
+    float glass_lift = 0.035 * (1.0 - veil);
     col = lerp(col, float3(1.0, 1.0, 1.0), glass_lift);
-    col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
+    col = lerp(col, float3(0.0, 0.0, 0.0), veil);
 
     // Continuous soft glass rim + inner specular glow driven by backdrop luminance.
     // Pill gets the full rim; notch fades the top edge out cleanly where it meets the screen top.
@@ -187,7 +189,7 @@ float4 glass_px(VSOut inp) {
     float rim_base = lerp(0.22, lerp(0.78, 1.0, top_bias), smoothstep(0.15, 0.85, abs(nrm.y)));
     float rim_top_fade = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 4.0 * scale, lp.y), bubbleSide(lp));
     float rim_on = rim_base * ((nrm.y < 0.0) ? top_mask : rim_top_fade);
-    float halo = smoothstep(-5.5 * scale, -0.5 * scale, sdf);
+    float halo = smoothstep(-lerp(5.5, 3.0, drop) * scale, -0.5 * scale, sdf);
     col = lerp(col, rim_col, halo * halo * (1.0 - fresnel) * (0.03 + 0.02 * top_bias + 0.16 * rim_lum) * rim_on);
     col = lerp(col, rim_col, fresnel * (0.14 + 0.04 * top_bias + 0.52 * rim_lum) * rim_on);
 
@@ -221,6 +223,7 @@ struct ShaderParams {
     bubble: [f32; 4],
 }
 
+pub(super) const DROP_VEIL: f32 = 0.5;
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
 const STEADY_GAP: Duration = Duration::from_millis(50);
 const ECHO_WINDOW: Duration = Duration::from_millis(80);
@@ -1086,6 +1089,11 @@ impl LiquidPass {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_ink_of_the_drop_counts_the_same_veil_as_the_shader() {
+        assert!(HLSL_SRC.contains(&format!("tint_alpha * lerp(1.0, {DROP_VEIL:?}, drop)")));
+    }
+
     #[test]
     fn a_change_under_the_notch_is_never_lost_and_our_own_echo_never_loops() {
         assert_eq!(under_notch_frame(true, true, false, false), UnderNotch::Skip, "while animating: dropped uncopied, as in v1.0.57");
