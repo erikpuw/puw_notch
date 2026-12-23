@@ -1,163 +1,163 @@
 <p align="center">
-  <img src="assets/puw_1024.png" width="112" alt="Biểu tượng PUW Notch">
+  <img src="assets/puw_1024.png" width="112" alt="PUW Notch icon">
 </p>
 
 <h1 align="center">PUW Notch</h1>
 
-<p align="center"><b>Chiếc notch sống ngay trên Windows của bạn.</b></p>
+<p align="center"><b>A notch that lives on your Windows.</b></p>
 
 <p align="center">
-  Nhạc, việc, thông báo, thời tiết, lịch và một chú robot nhỏ, gói gọn ở mép trên màn hình theo kiểu Dynamic Island.<br>
-  Viết bằng Rust, gọn nhẹ (~1,4 MB), tải về là chạy ngay.
+  Music, tasks, notifications, weather, a calendar and a tiny robot, tucked into the top edge of your screen, Dynamic Island style.<br>
+  Written in Rust, lightweight (~1.4 MB), ready to run out of the box.
 </p>
 
-<p align="center"><b>Tiếng Việt</b> · <a href="README.en.md">English</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=B%E1%BA%A3n%20m%E1%BB%9Bi%20nh%E1%BA%A5t" alt="Bản mới nhất" valign="middle"></a></p>
+<p align="center"><a href="README.vi.md">Tiếng Việt</a> · <b>English</b> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=Latest" alt="Latest release" valign="middle"></a></p>
 
-> **Chỉ tải từ nguồn của tác giả.** PUW Notch chỉ phát hành tại [github.com/erikpuw/puw_notch](https://github.com/erikpuw/puw_notch). Các bản tải từ nơi khác có thể đã bị chỉnh sửa; hãy chỉ dùng file ở mục [Releases](https://github.com/erikpuw/puw_notch/releases) của kho này.
+> **Download only from the author's source.** PUW Notch is published exclusively at [github.com/erikpuw/puw_notch](https://github.com/erikpuw/puw_notch). Copies from anywhere else may have been modified; use only the files in [Releases](https://github.com/erikpuw/puw_notch/releases).
 
-## Tính năng
+## Features
 
-| Tính năng | Làm gì |
+| Feature | What it does |
 |---|---|
-| **Notch** | Giờ, vòng pin và sóng nhạc. Rê chuột để mở bảng. Hai kiểu dáng: tai thỏ hoặc viên thuốc nổi. |
-| **Bong bóng** | Khi đang Tập trung, có tác vụ nền hoặc tới giờ nhắc, một bong bóng tròn tách ra bên phải để mở nhanh trang tương ứng. |
-| **Tự né** | Thu nhỏ khi đè lên chữ bên dưới và tự ẩn khi chơi game hay xem phim toàn màn hình. |
-| **Banner** | Thông báo Windows, âm lượng, độ sáng, mic, Caps/Num Lock, pin, USB, Wi-Fi, Bluetooth, máy bay. Nhiều thông báo đến cùng lúc sẽ hiện lần lượt. |
-| **Banner mạng** | Theo dõi từng bước khi bật Wi-Fi, tắt chế độ máy bay (kết nối mạng, VPN, Bluetooth) và tích xanh khi xong. |
-| **Tác vụ trực tiếp** | Hiện tiến độ sao chép, tải file và build ngay trong bong bóng, xong báo kết quả. Mặc định tắt, [chi tiết](#tác-vụ-nền-trực-tiếp). |
-| **Duyệt trên notch** | Yêu cầu của Claude, Codex và Antigravity hiện thành banner rõ việc cần làm, bấm **Đồng ý** / **Không**. [Cách kết nối](#kết-nối-app-ai-tuỳ-chọn). |
-| **Robot** | Sau 30 giây không đụng máy, mặt robot thay đồng hồ: mừng khi pin đầy, buồn khi pin yếu. Bật/tắt trong Cài đặt. |
-| **Nhẹ** | Khi nghỉ tốn khoảng 7 MB RAM và 0% CPU ([ảnh Task Manager](#nhẹ-và-menu-tray)). |
-| **Tray** | Chuột phải biểu tượng khay hệ thống để mở **Cài đặt…**, **Giới thiệu** hoặc **Thoát**. |
+| **Notch** | Clock, battery ring and music waves. Hover to open the panel. Two looks: ears or a floating pill. |
+| **Bubble** | While Focus runs, a live task is active or a reminder is due, a round bubble splits off to the right for quick access. |
+| **Stays clear** | Shrinks when covering text underneath and hides during fullscreen games and videos. |
+| **Banners** | Windows notifications, volume, brightness, mic, Caps/Num Lock, battery, USB, Wi-Fi, Bluetooth, airplane mode. Queued notifications show one by one. |
+| **Network banners** | Lists each step when Wi-Fi turns on or airplane mode turns off (network, VPN, Bluetooth) with a green tick when done. |
+| **Live tasks** | Shows file copy, download and build progress in the bubble and reports the result. Off by default, [details](#live-tasks). |
+| **Approve on the notch** | Prompts from Claude, Codex and Antigravity appear as clear banners, click **Allow** / **Deny**. [Setup](#connect-ai-apps-optional). |
+| **Robot** | After 30 s idle, a robot face replaces the clock: happy when full, sad when low. Toggle in Settings. |
+| **Light** | Uses around 7 MB of RAM and 0 % CPU at rest ([Task Manager pictures](#light-and-the-tray-menu)). |
+| **Tray** | Right-click the tray icon for **Settings…**, **About** and **Quit**. |
 
-Trang đã ẩn trong Cài đặt thì ngừng hẳn.
+A page hidden in Settings stops completely.
 
-**Khởi động cùng Windows** chỉ cần cấp quyền quản trị một lần khi bật; bỏ chọn là tắt.
+**Start with Windows** asks for administrator permission once when turned on; untick to disable.
 
-**10 trang**, chuyển bằng ‹ › hoặc rê chuột vào chấm trang để chọn nhanh.
+**10 pages**, switched with ‹ › or by hovering over the page dots to pick one directly.
 
-| Trang | Làm gì |
+| Page | What it does |
 |---|---|
-| **Nhạc** | Ảnh bìa, lời bài hát đồng bộ, điều khiển phát và kéo tua (Windows, iTunes, foobar2000). Nền đổi theo màu bìa. |
-| **Ghi chú** | Ghi chú và lịch hẹn trong một danh sách (ví dụ "Họp 20:00", "Khám răng 28/10 14:30"). Quá giờ tô đỏ; bấm ⚙ để chọn nhắc trước. |
-| **Task** | Việc lặp theo tuần, tháng hoặc quý kèm lịch tuần. Tới hạn sẽ hiện thẻ nhắc giữa màn hình để đánh dấu **Đã làm** hoặc **Nhắc lại sau**. |
-| **Tập trung** | Pomodoro 4 vòng 25 phút kèm nghỉ ngắn/dài trên một thanh. Bong bóng hiện số phút còn lại khi đang đếm. |
-| **Thông báo** | Xem ~30 thông báo Windows gần nhất, bấm để mở app. "Xóa hết" chỉ ẩn trong notch. |
-| **Sức khỏe** | Nhắc uống nước và đứng dậy bằng bong bóng, bấm nút tròn để ghi nhận, chỉnh giờ ở ⚙. |
-| **Thời tiết** | Nhập tên thành phố để xem nhiệt độ, dự báo 5 mốc giờ tới, độ ẩm, gió (°C \| °F) và đường đi mặt trời/trăng. |
-| **Lịch** | Lịch tháng (tuần từ thứ Hai), hỗ trợ nút **Dương \| Âm** ở các vùng có dùng âm lịch (như Việt Nam). |
-| **Giới hạn** | Hạn mức 5 giờ và theo tuần của Claude, Codex, Antigravity (chỉ hiện app có trên máy). Cảnh báo khi qua 80% và 95%. |
-| **LocalSend** | Gửi/nhận ảnh, tệp hoặc chữ với điện thoại và máy tính cùng Wi-Fi qua [LocalSend](https://localsend.org). Chỉ mở nhận khi vào trang này để tránh gửi nhầm. |
+| **Music** | Cover, synced lyrics, playback controls and seek bar (Windows, iTunes, foobar2000). Background follows the cover. |
+| **Notes** | Notes and appointments in one list (e.g. "Call 20:00", "Dentist 28/10 14:30"). Overdue shows red; ⚙ picks a reminder. |
+| **Task** | Weekly, monthly or quarterly chores with a week strip. Shows a centred reminder card when due to mark **Done** or **Remind me later**. |
+| **Focus** | Pomodoro cycle (4 rounds of 25 min plus breaks) on one strip. The bubble shows minutes left while counting. |
+| **Notifications** | The ~30 latest Windows notifications, click to open the app. "Clear all" only hides them in the notch. |
+| **Health** | Water and stand-up reminders as a bubble, round button to log, settings under ⚙. |
+| **Weather** | Enter a city once for temperature, 5-hour forecast curve, humidity, wind (°C \| °F) and sun/moon path. |
+| **Calendar** | Monthly grid (weeks from Monday) with a **Solar \| Lunar** toggle in regions that use a lunar calendar. |
+| **Limits** | 5-hour and weekly limits for Claude, Codex and Antigravity (only shows installed apps). Warns at 80 % and 95 %. |
+| **LocalSend** | Send and receive photos, files or text with nearby devices on the same Wi-Fi via [LocalSend](https://localsend.org). Receiving stays off until you open this page. |
 
-Trang Giới hạn chỉ đọc dữ liệu ngay trên máy, không gửi đi đâu.
+The Limits page reads data locally on this PC only and sends nothing.
 
-Ghi công: dữ liệu thời tiết [Open-Meteo](https://open-meteo.com) (CC BY 4.0) và [wttr.in](https://wttr.in), icon thời tiết và pin [Lucide](https://lucide.dev) (ISC), icon banner [Tabler Icons](https://tabler.io/icons) (MIT).
+Credits: weather data [Open-Meteo](https://open-meteo.com) (CC BY 4.0) and [wttr.in](https://wttr.in), weather and battery icons [Lucide](https://lucide.dev) (ISC), banner icons [Tabler Icons](https://tabler.io/icons) (MIT).
 
-## Tác vụ nền trực tiếp
+## Live tasks
 
-Bật ở **Cài đặt → Tính năng → Tác vụ nền trực tiếp** (mặc định tắt). Khi có việc chạy, bong bóng bên cạnh hiện vòng tiến độ và báo kết quả khi xong:
+Turn on in **Settings → Features → Live activities** (off by default). While a job runs, the bubble shows a progress ring and reports when finished:
 
-- **Explorer:** sao chép, di chuyển, xóa và giải nén kèm phần trăm.
-- **Tải file:** theo dõi thư mục Downloads của Windows, Edge, Chrome, Brave; xong bấm vào banner để mở thư mục.
-- **Build:** theo dõi các lệnh build chạy từ terminal và báo thành công hay lỗi khi kết thúc.
+- **Explorer:** copying, moving, deleting and extracting with percentage.
+- **Downloads:** watches Windows Downloads and Edge, Chrome, Brave; click the finished banner to open the folder.
+- **Builds:** tracks terminal builds and shows success or failure when done.
 
-## Ảnh chụp
+## Screenshots
 
-| Ảnh chụp | Ảnh chụp |
+| Screenshot | Screenshot |
 |---|---|
-| ![Nhạc](assets/screenshots/page-music.png)<br>**Nhạc**: ảnh bìa, tên bài, lời, nền và đường aurora theo màu bìa | ![Nhạc khi không phát](assets/screenshots/page-music-empty.png)<br>**Nhạc** khi chưa phát gì |
-| ![Ghi chú](assets/screenshots/page-tasks.png)<br>**Ghi chú**: ghi chú và lịch hẹn trong một danh sách | ![Thông báo](assets/screenshots/page-notifications.png)<br>**Thông báo**: kèm icon của từng app |
-| ![Tập trung](assets/screenshots/page-focus.png)<br>**Tập trung**: cả chu kỳ Pomodoro trên một thanh | ![Pill đang đếm giờ](assets/screenshots/pill-focus.png)<br>**Bong bóng** khi đang đếm: số phút còn lại |
-| ![Sức khỏe](assets/screenshots/page-health.png)<br>**Sức khỏe**: nhắc uống nước, đứng dậy | ![Banner](assets/screenshots/banner.png)<br>**Banner** thông báo |
+| ![Music](assets/screenshots/en/page-music.png)<br>**Music**: cover, title, lyrics, background and aurora line in the cover's colours | ![Music, nothing playing](assets/screenshots/en/page-music-empty.png)<br>**Music** with nothing playing |
+| ![Notes](assets/screenshots/en/page-tasks.png)<br>**Notes**: notes and appointments in one list | ![Notifications](assets/screenshots/en/page-notifications.png)<br>**Notifications**: each with its app's icon |
+| ![Focus](assets/screenshots/en/page-focus.png)<br>**Focus**: the whole Pomodoro cycle on one strip | ![Pill while counting](assets/screenshots/pill-focus.png)<br>**Bubble** while it counts: the minutes left |
+| ![Health](assets/screenshots/en/page-health.png)<br>**Health**: water and stand-up reminders | ![Banner](assets/screenshots/en/banner.png)<br>Notification **banner** |
 
-![Nhạc với lời](assets/screenshots/page-music-lyrics.png)<br>**Nhạc** với lời bài hát: bảng giãn ngang, dòng đang hát sáng ở giữa, đường aurora lượn dọc đáy bảng
+![Music with lyrics](assets/screenshots/en/page-music-lyrics.png)<br>**Music** with lyrics: the panel widens, the line being sung lit in the middle, the aurora line swaying along the bottom
 
-![Chọn trang nhanh](assets/screenshots/page-nav.png)<br>**Chọn trang nhanh**: rê chuột vào chấm trang, chấm mở thành hàng biểu tượng, bấm một biểu tượng để sang thẳng trang đó
+![Quick page picker](assets/screenshots/en/page-nav.png)<br>**Quick page picker**: put the mouse on the page dots and they open into a row of icons, click one to jump straight to that page
 
-| ![Thời tiết](assets/screenshots/page-weather.png)<br>**Thời tiết**: icon lớn, nhiệt độ, đường cong 5 mốc giờ tới kèm khả năng mưa, chấm xanh ở giờ hiện tại, nút °C / °F | ![Đường đi của mặt trời ban ngày](assets/screenshots/page-weather-sun.png)<br>**Ban ngày**: cung xanh từ lúc mọc đến lặn, mặt trời đứng đúng giờ hiện tại | ![Đường đi của mặt trời ban đêm](assets/screenshots/page-weather-night.png)<br>**Ban đêm**: trăng khuyết đi dọc cung từ lúc lặn đến lúc mọc |
+| ![Weather](assets/screenshots/en/page-weather.png)<br>**Weather**: large icon, temperature, a curve over the next 5 slots with the chance of rain, a blue dot at the current hour, °C / °F buttons | ![The sun's path by day](assets/screenshots/en/page-weather-sun.png)<br>**By day**: a blue arc from sunrise to sunset, the sun standing at the time now | ![The sun's path by night](assets/screenshots/en/page-weather-night.png)<br>**By night**: a crescent moon walks the arc from sunset to sunrise |
 |---|---|---|
 
-| ![Lịch](assets/screenshots/page-calendar.png)<br>**Lịch**: ngày lớn, tuần từ thứ Hai, ‹ › đổi tháng | ![Lịch âm](assets/screenshots/page-calendar-lunar.png)<br>**Âm lịch**: nút Dương \| Âm đổi số trên lưới (chỉ ở vùng có âm lịch) |
+| ![Calendar](assets/screenshots/en/page-calendar.png)<br>**Calendar**: the day large, weeks from Monday, ‹ › change the month | ![Lunar calendar](assets/screenshots/en/page-calendar-lunar.png)<br>**Lunar**: the Solar \| Lunar choice swaps the grid's numbers (only where the region has one) |
 |---|---|
 
-| ![Task](assets/screenshots/page-task.png)<br>**Task**: tuần này với chấm màu cho từng ngày, bên phải là các task đã lên lịch | ![LocalSend](assets/screenshots/page-localsend.png)<br>**LocalSend**: thả tệp hoặc dán chữ bên trái, bấm chọn điện thoại hay máy tính bên phải để gửi |
+| ![Task](assets/screenshots/en/page-task.png)<br>**Task**: this week with a coloured dot per day, and the scheduled tasks on the right | ![LocalSend](assets/screenshots/en/page-localsend.png)<br>**LocalSend**: drop files or paste text on the left, click a nearby phone or computer on the right to send |
 |---|---|
 
-| ![Bật Wi-Fi](assets/screenshots/banner-wifi.png)<br>**Bật Wi-Fi**: kết nối mạng, rồi VPN đã chạy trước đó | ![Tắt chế độ máy bay](assets/screenshots/banner-airplane-off.png)<br>**Tắt chế độ máy bay**: các bước hiện sẵn, tích dần khi xong |
+| ![Wi-Fi on](assets/screenshots/en/banner-wifi.png)<br>**Wi-Fi on**: the connection, then the VPN that was up before | ![Airplane mode off](assets/screenshots/en/banner-airplane-off.png)<br>**Airplane mode off**: the steps are listed from the start and tick off as they happen |
 |---|---|
-| ![Bật chế độ máy bay](assets/screenshots/banner-airplane-on.png)<br>**Bật chế độ máy bay**: Wi-Fi, Bluetooth, VPN tắt theo | ![Hai thiết bị Bluetooth](assets/screenshots/banner-bluetooth.png)<br>**Bluetooth**: hai thiết bị trở lên, mỗi thiết bị một dòng kèm pin |
+| ![Airplane mode on](assets/screenshots/en/banner-airplane-on.png)<br>**Airplane mode on**: Wi-Fi, Bluetooth and the VPN go off with it | ![Two Bluetooth devices](assets/screenshots/en/banner-bluetooth.png)<br>**Bluetooth**: two or more devices, a line each with its battery |
 
-**Giới hạn** của Claude, Codex và Antigravity. Tab Codex ghi gói của tài khoản đang dùng, gói free tính theo 30 ngày:
+**Limits** of Claude, Codex and Antigravity. The Codex tab names the plan of the account in use; a free plan counts 30 days:
 
-| Claude | Codex (gói free, 30 ngày) | Antigravity |
+| Claude | Codex (free plan, 30 days) | Antigravity |
 |---|---|---|
-| ![](assets/screenshots/page-usage-claude.png) | ![](assets/screenshots/page-usage-codex.png) | ![](assets/screenshots/page-usage-antigravity.png) |
+| ![](assets/screenshots/en/page-usage-claude.png) | ![](assets/screenshots/en/page-usage-codex.png) | ![](assets/screenshots/en/page-usage-antigravity.png) |
 
-**Nhắc uống nước và đứng dậy**: tới giờ thì bong bóng giọt nước hoặc người đi bộ tách ra cạnh notch và ở đó tới khi ghi nhận ở trang Sức khỏe (có sẵn "Để sau 10 phút") hoặc bấm vào bong bóng. Đạt mục tiêu nước trong ngày thì banner báo:
+**Water and stand-up reminders**: when one is due, a water drop or a walking figure splits off beside the notch and stays until you log it on the Health page ("Later, 10 min" is there too) or click the bubble. Reaching the day's water goal shows a banner:
 
-| Đến giờ uống | Ngồi lâu | Đạt mục tiêu |
+| Time to drink | Sitting too long | Goal reached |
 |---|---|---|
-| ![](assets/screenshots/bubble-water.png) | ![](assets/screenshots/bubble-standup.png) | ![](assets/screenshots/banner-water-goal.png) |
+| ![](assets/screenshots/bubble-water.png) | ![](assets/screenshots/bubble-standup.png) | ![](assets/screenshots/en/banner-water-goal.png) |
 
-**Duyệt ngay trên notch**: bấm là trả lời.
+**Approve on the notch**: a click answers.
 
-| Claude (câu hỏi chọn) | Antigravity (xin quyền dùng công cụ) |
+| Claude (a multiple-choice question) | Antigravity (permission to use a tool) |
 |---|---|
-| ![](assets/screenshots/banner-approve-claude.png) | ![](assets/screenshots/banner-approve-antigravity.png) |
+| ![](assets/screenshots/en/banner-approve-claude.png) | ![](assets/screenshots/en/banner-approve-antigravity.png) |
 
-**Kính mờ cho trang** (Cài đặt → Giao diện): chọn giữa **Kính nổi** (có viền sáng), **Kính phẳng** (chỉ làm mờ nền) và **Liquid Glass**, cùng 3 tông màu (**Theo Windows**, **Sáng** hoặc **Tối**).
+**Frosted glass pages** (Settings → Look): choose between **Raised** (with a light rim), **Flat** (blurred backdrop only) and **Liquid Glass**, plus three tones (**Windows**, **Light** or **Dark**).
 
-| Tai thỏ | Viên thuốc |
+| Ears | Pill |
 |---|---|
 | ![](assets/screenshots/glass-ears.png) | ![](assets/screenshots/glass-pill.png) |
 
-**Liquid Glass**: mép kính bẻ cong hình nền phía sau như thủy tinh thật, chữ và icon tự đổi sáng/tối theo màu nền để luôn dễ đọc (một số phần mềm quay màn hình có thể không thu được hiệu ứng kính này).
+**Liquid Glass**: the edge bends whatever sits behind it like real glass, and text and icons adapt to light or dark backgrounds so everything stays readable (some screen recorders may not capture this glass effect).
 
-| Tai thỏ | Viên thuốc |
+| Ears | Pill |
 |---|---|
-| ![](assets/screenshots/liquid-ears.png) | ![](assets/screenshots/liquid-pill.png) |
+| ![](assets/screenshots/en/liquid-ears.png) | ![](assets/screenshots/en/liquid-pill.png) |
 
-**Kiểu viên thuốc** (Cài đặt, Giao diện, Kiểu notch): nổi cách mép trên màn hình, bo tròn đủ bốn góc. Mặc định vẫn là tai thỏ.
+**Pill style** (Settings, Look, Notch style): floats below the top edge of the screen with all four corners round. The ears remain the default.
 
-| Thu gọn | Đang phát nhạc | Trang mở rộng |
+| Resting | Playing music | Open page |
 |---|---|---|
-| ![](assets/screenshots/style-pill-idle.png) | ![](assets/screenshots/style-pill-music.png) | ![](assets/screenshots/style-pill-page.png) |
+| ![](assets/screenshots/style-pill-idle.png) | ![](assets/screenshots/style-pill-music.png) | ![](assets/screenshots/en/style-pill-page.png) |
 
-Viên thuốc thu gọn:
+The collapsed pill:
 
-| Đang phát nhạc | Bình thường | Robot khi để yên | Robot vui |
+| Music playing | Normal | Idle robot | Happy robot |
 |---|---|---|---|
 | ![](assets/screenshots/pill-music.png) | ![](assets/screenshots/pill-idle.png) | ![](assets/screenshots/robot.png) | ![](assets/screenshots/robot-happy.png) |
 
-Có thời tiết:
+With the weather on:
 
-| Bình thường | Đang phát nhạc |
+| Normal | Music playing |
 |---|---|
 | ![](assets/screenshots/weather-pill.png) | ![](assets/screenshots/weather-pill-music.png) |
 
-## Nhẹ và menu tray
+## Light and the tray menu
 
-Task Manager ở ba trạng thái (đo trên một máy, số thay đổi theo máy):
+Task Manager in three states (measured on one PC, the figures vary by PC):
 
-| Notch đang nghỉ | Phát nhạc, dạng pill | Mở trang Nhạc, có aurora |
+| The notch at rest | Music playing, as the pill | The Music page open, with the aurora |
 |---|---|---|
-| ![](assets/screenshots/task-manager.png)<br>0% CPU, 7,3 MB RAM | ![](assets/screenshots/task-manager-music-pill.png)<br>0,4% CPU, 14,5 MB RAM | ![](assets/screenshots/task-manager-music-page.png)<br>0,5% CPU, 21,6 MB RAM |
+| ![](assets/screenshots/task-manager.png)<br>0 % CPU, 7.3 MB of RAM | ![](assets/screenshots/task-manager-music-pill.png)<br>0.4 % CPU, 14.5 MB of RAM | ![](assets/screenshots/task-manager-music-page.png)<br>0.5 % CPU, 21.6 MB of RAM |
 
-Chuột phải vào biểu tượng ở khay hệ thống có ba mục: **Cài đặt…**, **Giới thiệu** và **Thoát**. Mọi tùy chọn nằm trong cửa sổ cài đặt, chia sáu mục: Tổng quan (thẻ tóm tắt và ba công tắc hay dùng), Giao diện, Trang hiển thị, Tính năng, Hệ thống và Giới thiệu. Thay đổi có hiệu lực ngay và tự lưu. Mục Giới thiệu tóm tắt tính năng và có nút ủng hộ PayPal.
+Right-click the tray icon for three items: **Settings…**, **About** and **Quit**. Every option lives in the settings window, split into six sections: Overview (summary cards and three quick switches), Look, Pages, Features, System and About. Changes apply right away and are saved. The About section sums up the features and has a PayPal donate button.
 
-![](assets/screenshots/tray-vi.png)
+![](assets/screenshots/tray-en.png)
 
-![](assets/screenshots/settings.png)
+![](assets/screenshots/en/settings.png)
 
-## Tải về và chạy
+## Download and run
 
-Tải bộ cài `puw-notch-setup-*-x64.exe` (~1,2 MB) ở [Releases (bản mới nhất)](https://github.com/erikpuw/puw_notch/releases/latest) rồi chạy để cài. Nếu PUW Notch đang mở, hãy tắt trước (chuột phải biểu tượng ở khay hệ thống → **Thoát**).
+Get the installer `puw-notch-setup-*-x64.exe` (~1.2 MB) from [Latest Release](https://github.com/erikpuw/puw_notch/releases/latest) and run it to install. If PUW Notch is already running, close it first (right-click the tray icon → **Quit**).
 
-Vì app chưa có chữ ký số, Windows có thể hỏi xác nhận khi mở lần đầu:
+Because the app is not code-signed, Windows may ask for confirmation on first run:
 
-- **SmartScreen** ("Windows protected your PC"): bấm **More info** → **Run anyway**.
-- **File tải từ mạng**: chuột phải vào file → **Properties** → tick **Unblock** → OK.
-- **Smart App Control** (Windows 11 báo "App blocked"): tắt ở Settings → Privacy & security → Windows Security → App & browser control → Smart App Control settings → **Off** (hoặc tự build từ mã nguồn).
+- **SmartScreen** ("Windows protected your PC"): click **More info** → **Run anyway**.
+- **File marked as downloaded**: right-click the file → **Properties** → tick **Unblock** → OK.
+- **Smart App Control** (Windows 11 shows "App blocked"): turn it off in Settings → Privacy & security → Windows Security → App & browser control → Smart App Control settings → **Off** (or build from source).
 
 ## Build
 
@@ -165,43 +165,43 @@ Vì app chưa có chữ ký số, Windows có thể hỏi xác nhận khi mở l
 cargo build --release
 target/release/puw_notch.exe
 
-# Tạo bản cài đặt vào thư mục dist/
+# Build the installer into dist/
 powershell -ExecutionPolicy Bypass -File tools/build-dist.ps1
 # -> dist/puw-notch-setup-v<ver>-x64.exe
 ```
 
-Test: `cargo test`. Cài đặt lưu ở `%APPDATA%\PuwNotch\`, nhật ký ở `notch.log` cùng thư mục.
+Tests: `cargo test`. Settings live in `%APPDATA%\PuwNotch\`, with a log in `notch.log` beside them.
 
-Thông báo đọc từ trung tâm thông báo Windows, nên phải bật thông báo Windows. Muốn không hiện banner ở góc phải màn hình, bật **Không làm phiền** (Cài đặt → Hệ thống → Thông báo): notch vẫn hiện như thường.
+Notifications are read from the Windows notification centre, so Windows notifications must be on. To hide the banner in the screen corner, turn on **Do not disturb** (Settings → System → Notifications): the notch still shows them.
 
-## Kết nối app AI (tuỳ chọn)
+## Connect AI apps (optional)
 
-Mở **Cài đặt → Tính năng → Kết nối với app AI** rồi bật công tắc cho **Claude Code / Desktop**, **Codex** hoặc **Antigravity**.
+Open **Settings → Features → Connect AI apps** and turn on the switch for **Claude Code / Desktop**, **Codex** or **Antigravity**.
 
-- Notch tự sao lưu cấu hình cũ và tự thêm kết nối, tắt công tắc là gỡ sạch phần đã thêm.
-- Với **Codex**, sau khi bật công tắc hãy mở Codex và gõ `/hooks` một lần để xác nhận tin cậy.
-- Hạn mức sử dụng của cả 3 app được notch tự đọc, không cần bật thêm gì.
-- Khi app xin quyền chạy lệnh, sửa/đọc tệp hay dùng công cụ, banner sẽ tóm tắt rõ việc cần duyệt. Nếu bạn không bấm kịp hoặc notch đang đóng, app vẫn hỏi lại trong cửa sổ như bình thường.
+- The notch backs up your existing config and adds the connection cleanly; turning the switch off removes only what it added.
+- For **Codex**, open Codex after turning the switch on and type `/hooks` once to trust it.
+- Usage limits for all three apps are read automatically, with no extra setup.
+- Approval banners show a plain summary of what the app wants to do (run a command, edit or read files, open the web, or call a tool). If you do not click in time or the notch is closed, the app asks in its own window as usual.
 
 <details>
-<summary>Thiết lập thủ công (dành cho người dùng nâng cao)</summary>
+<summary>Manual setup (advanced)</summary>
 
-Chép `puw-notch-approve.ps1` (và `puw-notch-statusline.ps1` nếu dùng Claude Code ở terminal) từ `tools/` vào `~/.claude/`, rồi thêm vào file cấu hình tương ứng (thay `<tên>` bằng tên người dùng Windows):
+Copy `puw-notch-approve.ps1` (and `puw-notch-statusline.ps1` for Claude Code in a terminal) from `tools/` into `~/.claude/`, then add to the matching config file (replace `<name>` with your Windows user name):
 
 - **Claude (`~/.claude/settings.json`):**
 ```json
-"statusLine": { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<tên>/.claude/puw-notch-statusline.ps1" },
+"statusLine": { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<name>/.claude/puw-notch-statusline.ps1" },
 "hooks": {
   "PermissionRequest": [
-    { "matcher": "*", "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<tên>/.claude/puw-notch-approve.ps1", "timeout": 60 } ] }
+    { "matcher": "*", "hooks": [ { "type": "command", "command": "powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/<name>/.claude/puw-notch-approve.ps1", "timeout": 60 } ] }
   ]
 }
 ```
-- **Codex (`~/.codex/hooks.json`):** dùng `-App Codex`.
-- **Antigravity (`~/.gemini/config/hooks.json`):** gắn `PreToolUse` với `matcher: "run_command"` và `-App Antigravity`.
+- **Codex (`~/.codex/hooks.json`):** pass `-App Codex`.
+- **Antigravity (`~/.gemini/config/hooks.json`):** add `PreToolUse` with `matcher: "run_command"` and `-App Antigravity`.
 
 </details>
 
-## Ủng hộ
+## Support
 
-Nếu PUW Notch có ích, mời tôi một ly cà phê ☕ [paypal.me/erikpuw](https://paypal.me/erikpuw)
+If PUW Notch helps you, buy me a coffee ☕ [paypal.me/erikpuw](https://paypal.me/erikpuw)
