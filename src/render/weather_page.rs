@@ -76,7 +76,7 @@ impl Renderer {
                     let columns = if v.sun_view { 0 } else { hour_lines.len().min(5) };
                     if v.sun_view {
                         match wx.sun {
-                            Some(sun) => self.draw_sun_path(text, moon_line, sun, v.health.minute_of_day, (bl, cr), s, a * fade, if current { v.page_age } else { 9.0 })?,
+                            Some(sun) => self.draw_sun_path(text, moon_line, sun, v.health.minute_of_day, (bl, cr), s, a * fade, if current { v.chart_age } else { 9.0 })?,
                             None => text(tr("Đang lấy giờ mặt trời…", "Getting the sun's times…"), F_LABEL, rect(bl, SUN_WAIT_Y * s, cr, (SUN_WAIT_Y + 20.0) * s), center, grey(0.55, a))?,
                         }
                     }
@@ -89,7 +89,7 @@ impl Renderer {
                         let points: Vec<(f32, f32)> = shown.iter().enumerate()
                             .map(|(i, (h, _, _))| (bl + (i as f32 + 0.5) * sw, (mid - (h.temp - (lo + hi) / 2.0) * per_degree) * s))
                             .collect();
-                        let age = if current { v.page_age } else { 9.0 };
+                        let age = if current { v.chart_age } else { 9.0 };
                         let now_column = anim::now_column(shown[0].0.hour, v.health.minute_of_day / 60, columns);
                         let ink = self.brush(grey(1.0, a * fade))?;
                         let drawn = anim::curve_drawn(age) * (points.len() - 1) as f32;

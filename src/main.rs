@@ -242,6 +242,7 @@ struct App {
     city_draft: String,
     awaiting_city: bool,
     page_since: Instant,
+    chart_since: Instant,
     unit: weather::Unit,
     sun_view: bool,
     cal_year: i32,
@@ -346,6 +347,7 @@ impl App {
             focus: &self.focus, health: HealthView { h: &self.health, now: todo::minutes(now), minute_of_day: minute_of_day(now), settings: self.settings_open },
             weather: &self.wx,
             page_age: self.page_since.elapsed().as_secs_f32(),
+            chart_age: self.page_since.max(self.chart_since).elapsed().as_secs_f32(),
             unit: self.unit, sun_view: self.sun_view, cal,
             task: render::TaskView { tasks: Some(&self.tasks), now, sel: self.task_sel, pick: (self.settings_open == Some(Card::TaskDate)).then_some(self.task_pick) },
             bubble: self.bubble_kind.filter(|_| !self.notch.bubble_gone()).map(|kind| Bubble { kind, t: self.notch.bubble(), size: self.notch.bubble_size(), age: self.bubble_since.elapsed().as_secs_f32() }),
@@ -518,6 +520,7 @@ impl App {
         let running = self.page_morph();
         self.page_anim = Some((anim::PageMorph::start(running.as_ref(), self.page, to, dir), Instant::now()));
         self.page = to;
+        self.chart_since = Instant::now();
     }
 
     fn frame(&mut self) {
@@ -3272,6 +3275,7 @@ fn run() -> windows::core::Result<()> {
             city_draft: String::new(),
             awaiting_city: false,
             page_since: Instant::now(),
+            chart_since: Instant::now(),
             unit: settings.unit.unwrap_or_else(weather::Unit::automatic),
             unit_chosen: settings.unit.is_some(),
             sun_view: settings.sun_view,
