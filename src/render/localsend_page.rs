@@ -1,8 +1,8 @@
 use super::*;
 use crate::localsend::{format_bytes, Snapshot};
 
-const LEFT_W: f32 = 150.0;
-const RIGHT_X: f32 = 158.0;
+const LEFT_W: f32 = 180.0;
+const RIGHT_X: f32 = 188.0;
 const INSET: f32 = 8.0;
 const BADGE_Y: f32 = TOP_Y + 84.5;
 const TOP_Y: f32 = 36.0;
@@ -27,12 +27,13 @@ pub(super) fn buttons(
     let mut out = Vec::new();
 
     if has_transfer {
-        out.push((Button::LsCancel, r(cl + 36.0, BOT_Y - 26.0, 80.0, 20.0)));
+        out.push((Button::LsCancel, r(cl + (LEFT_W - 80.0) / 2.0, BOT_Y - 26.0, 80.0, 20.0)));
     } else if has_queued {
         out.push((Button::LsClear, r(cl + LEFT_W - 44.0, TOP_Y + 6.0, 38.0, 18.0)));
     } else {
-        out.push((Button::LsPick, r(cl + 9.0, TOP_Y + 86.0, 64.0, 22.0)));
-        out.push((Button::LsPaste, r(cl + 77.0, TOP_Y + 86.0, 64.0, 22.0)));
+        let bw = (LEFT_W - 22.0) / 2.0;
+        out.push((Button::LsPick, r(cl + 9.0, TOP_Y + 86.0, bw, 22.0)));
+        out.push((Button::LsPaste, r(cl + 13.0 + bw, TOP_Y + 86.0, bw, 22.0)));
     }
 
     let rx = cl + RIGHT_X;
@@ -214,7 +215,7 @@ impl Renderer {
                     let size_left = row_r.right - 8.0 * s - width(&sz, F_LABEL);
                     text(
                         &item.name,
-                        F_SMALL,
+                        F_BODY,
                         rect(row_r.left + 7.0 * s, y, size_left - 4.0 * s, y + 24.0 * s),
                         lead,
                         grey(1.0, a * 0.92),
