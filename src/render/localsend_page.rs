@@ -63,10 +63,20 @@ pub(super) fn buttons(
     out
 }
 
+fn queued_label(count: usize, english: bool) -> String {
+    let noun = match (english, count) {
+        (false, _) => "tệp",
+        (true, 1) => "item",
+        (true, _) => "items",
+    };
+    format!("{count} {noun}")
+}
+
 impl Renderer {
     pub(super) fn draw_localsend(
         &self,
         text: &dyn Fn(&str, usize, D2D_RECT_F, DWRITE_TEXT_ALIGNMENT, D2D1_COLOR_F) -> Result<()>,
+        width: &dyn Fn(&str, usize) -> f32,
         btns: &[(Button, D2D_RECT_F)],
         snap: &Snapshot,
         badges: &[Option<ID2D1Bitmap>; 2],
@@ -184,7 +194,7 @@ impl Renderer {
                     }
                 }
             } else {
-                let title = format!("{} {}", snap.queued.len(), tr("tệp", "items"));
+                let title = queued_label(snap.queued.len(), crate::i18n::english());
                 text(
                     &title,
                     F_LABEL,
@@ -200,18 +210,19 @@ impl Renderer {
                     let y = (TOP_Y + 28.0 + i as f32 * 28.0) * s;
                     let row_r = rect(cl + 8.0 * s, y, cl + (LEFT_W - 8.0) * s, y + 24.0 * s);
                     rt.FillRoundedRectangle(&rounded(row_r, 8.0 * s), &self.brush(grey(1.0, a * 0.09))?);
+                    let sz = if item.text.is_some() { "Text".into() } else { format_bytes(item.size) };
+                    let size_left = row_r.right - 8.0 * s - width(&sz, F_LABEL);
                     text(
                         &item.name,
                         F_SMALL,
-                        rect(row_r.left + 7.0 * s, y, row_r.right - 44.0 * s, y + 24.0 * s),
+                        rect(row_r.left + 7.0 * s, y, size_left - 4.0 * s, y + 24.0 * s),
                         lead,
                         grey(1.0, a * 0.92),
                     )?;
-                    let sz = if item.text.is_some() { "Text".into() } else { format_bytes(item.size) };
                     text(
                         &sz,
                         F_LABEL,
-                        rect(row_r.right - 42.0 * s, y, row_r.right - 6.0 * s, y + 24.0 * s),
+                        rect(size_left, y, row_r.right - 6.0 * s, y + 24.0 * s),
                         trail,
                         grey(1.0, a * 0.55),
                     )?;
@@ -371,10 +382,13 @@ impl Renderer {
                                 center,
                                 grey(1.0, a * 0.9),
                             )?;
+                            let ready = tr("Sẵn sàng", "Ready");
+                            let ready_left = dr.right - 10.0 * s - width(ready, F_LABEL);
+                            let name_right = if snap.queued.is_empty() { ready_left - 6.0 * s } else { dr.right - 56.0 * s };
                             text(
                                 &dev.alias,
                                 F_BODY,
-                                rect(dr.left + 33.0 * s, dr.top + 1.0 * s, dr.right - 56.0 * s, dr.top + 16.0 * s),
+                                rect(dr.left + 33.0 * s, dr.top + 1.0 * s, name_right, dr.top + 16.0 * s),
                                 lead,
                                 grey(1.0, a),
                             )?;
@@ -382,7 +396,7 @@ impl Renderer {
                             text(
                                 sub,
                                 F_LABEL,
-                                rect(dr.left + 33.0 * s, dr.top + 14.0 * s, dr.right - 56.0 * s, dr.bottom),
+                                rect(dr.left + 33.0 * s, dr.top + 14.0 * s, name_right, dr.bottom),
                                 lead,
                                 grey(1.0, a * 0.5),
                             )?;
@@ -395,9 +409,9 @@ impl Renderer {
                                 text(tr("Gửi", "Send"), F_LABEL, chip, center, solid(GREEN, a))?;
                             } else {
                                 text(
-                                    tr("Sẵn sàng", "Ready"),
+                                    ready,
                                     F_LABEL,
-                                    rect(dr.right - 54.0 * s, dr.top, dr.right - 8.0 * s, dr.bottom),
+                                    rect(ready_left, dr.top, dr.right - 8.0 * s, dr.bottom),
                                     trail,
                                     grey(1.0, a * 0.42),
                                 )?;
@@ -408,5 +422,16 @@ impl Renderer {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_queued_file_is_an_item_and_more_are_items() {
+        assert_eq!([1, 2].map(|n| queued_label(n, true)), ["1 item", "2 items"]);
+        assert_eq!([1, 2].map(|n| queued_label(n, false)), ["1 tệp", "2 tệp"]);
     }
 }

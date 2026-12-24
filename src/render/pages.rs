@@ -138,7 +138,7 @@ impl Renderer {
                     Page::Focus => self.draw_focus(&text, &micon, &wx_icon, &focus_icons, &btns, v.focus, v.health.minute_of_day, (cl, cr), s, a, hovered)?,
                     Page::Task => self.draw_task(&text, &width, &hover_disc, &scrollbar, &btns, &fonts, &draw_input, &v.task, scroll, settings, (cl, cr), s, a, hovered)?,
                     Page::Health => self.draw_health(&text, &micon, &hover_disc, &btns, &width, &v.health, settings, (cl, cr), s, a, hovered)?,
-                    Page::LocalSend => self.draw_localsend(&text, &btns, &self.localsend, store_badges, (cl, cr), s, a, hovered)?,
+                    Page::LocalSend => self.draw_localsend(&text, &width, &btns, &self.localsend, store_badges, (cl, cr), s, a, hovered)?,
                 }
                 rt.SetTransform(&Matrix3x2::translation(0.0, gy));
                 Ok(())
