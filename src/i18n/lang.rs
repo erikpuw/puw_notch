@@ -11,6 +11,7 @@ pub enum Lang {
 
 impl Lang {
     pub const ALL: [Lang; 6] = [Lang::Vi, Lang::En, Lang::Zh, Lang::Ja, Lang::Ko, Lang::Th];
+    pub const MENU: [Lang; 6] = [Lang::Vi, Lang::En, Lang::Zh, Lang::Ko, Lang::Ja, Lang::Th];
 
     pub fn tag(self) -> &'static str {
         match self {

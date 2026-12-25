@@ -56,7 +56,6 @@ const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_AUTO_RUN: u32 = WM_APP + 1;
 const WM_WORK_DONE: u32 = WM_APP + 2;
 const WIN_W: f32 = 540.0;
-const LANG_MENU: [Lang; 6] = [Lang::Vi, Lang::En, Lang::Zh, Lang::Ko, Lang::Ja, Lang::Th];
 const LANG_BTN: RectF = rect(WIN_W - 22.0 - 136.0, 20.0, WIN_W - 22.0, 50.0);
 const LANG_ROW_H: f32 = 30.0;
 const LANG_PAD: f32 = 4.0;
@@ -66,7 +65,7 @@ const ICON_CHECK: &str = "\u{E73E}";
 
 const fn lang_menu_rect() -> RectF {
     let top = LANG_BTN.bottom + 4.0;
-    rect(LANG_BTN.left, top, LANG_BTN.right, top + LANG_PAD * 2.0 + LANG_ROW_H * LANG_MENU.len() as f32)
+    rect(LANG_BTN.left, top, LANG_BTN.right, top + LANG_PAD * 2.0 + LANG_ROW_H * Lang::MENU.len() as f32)
 }
 
 fn lang_row_rect(row: usize) -> RectF {
@@ -610,7 +609,7 @@ impl App {
         }
         let mut out = vec![(Hit::LangButton, LANG_BTN)];
         if self.lang_open {
-            out.extend(LANG_MENU.into_iter().enumerate().map(|(row, l)| (Hit::LangPick(l), lang_row_rect(row))));
+            out.extend(Lang::MENU.into_iter().enumerate().map(|(row, l)| (Hit::LangPick(l), lang_row_rect(row))));
             return out;
         }
         if self.mode == Mode::Install {
@@ -881,7 +880,7 @@ impl App {
             let menu = lang_menu_rect();
             g.fill_rrect(menu, 8.0, card);
             g.stroke_rrect(menu, 8.0, border, 1.0);
-            for (row, l) in LANG_MENU.into_iter().enumerate() {
+            for (row, l) in Lang::MENU.into_iter().enumerate() {
                 let r = lang_row_rect(row);
                 if self.hovered == Some(Hit::LangPick(l)) {
                     g.fill_rrect(r, 5.0, btn_hov);
@@ -1557,7 +1556,7 @@ mod tests {
             enable_startup_task: true,
             launch_after: true,
         };
-        for lang in LANG_MENU {
+        for lang in Lang::MENU {
             let args: Vec<String> = build_elevate_args(Mode::Install, lang, &opts).split(' ').map(String::from).collect();
             assert!(CliArgs::parse_from(false, &args).lang == lang, "{}", lang.tag());
         }
@@ -1566,7 +1565,7 @@ mod tests {
     #[test]
     fn every_text_fits_the_line_it_is_drawn_on() {
         let dwrite: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.unwrap();
-        for lang in LANG_MENU {
+        for lang in Lang::MENU {
             let (f, t) = (Formats::new(&dwrite, lang), words(lang));
             let width = |s: &str, fmt: &IDWriteTextFormat| unsafe {
                 let units: Vec<u16> = s.encode_utf16().collect();

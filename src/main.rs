@@ -1826,7 +1826,7 @@ impl App {
             Action::Quit => unsafe {
                 let _ = DestroyWindow(self.hwnd);
             },
-            Action::Go(_) | Action::Close => {}
+            Action::Go(_) | Action::Close | Action::LangMenu => {}
         }
     }
 
@@ -1878,6 +1878,11 @@ impl App {
                     win.go(section);
                 }
             }
+            settings_win::Action::LangMenu => {
+                if let Some(win) = &mut self.settings_win {
+                    win.menu_open = !win.menu_open;
+                }
+            }
             other => {
                 self.hook_error = None;
                 self.apply_setting(other);
@@ -1890,6 +1895,7 @@ impl App {
         }
         let model = self.settings_model();
         if let Some(win) = &mut self.settings_win {
+            win.menu_open &= action == settings_win::Action::LangMenu;
             win.model = model;
             win.draw();
         }
@@ -2005,12 +2011,19 @@ impl App {
                     if !matches!(action, settings_win::Action::GlassTint(_) | settings_win::Action::GlassBlur(_)) {
                         self.settings_action(action);
                     }
+                } else if win.menu_open {
+                    win.menu_open = false;
+                    win.draw();
                 }
             }
             WM_CAPTURECHANGED => {
                 if win.dragging_slider.take().is_some() {
                     system::save_settings(self.settings());
                 }
+            }
+            WM_KEYDOWN if wp.0 == 0x1B && win.menu_open => {
+                win.menu_open = false;
+                win.draw();
             }
             WM_KEYDOWN if wp.0 == 0x1B => self.settings_win = None,
             WM_CLOSE => self.settings_win = None,

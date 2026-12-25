@@ -1,10 +1,12 @@
 use std::mem::ManuallyDrop;
 
 use super::*;
-use crate::settings_win::{about_lines, nav_rects, Action, Item, Placed, Rect, Section, Thumb, ABOUT_BUTTONS_TOP, ABOUT_LINES_TOP, ABOUT_LINE_H, CLOSE, CW, CX, DRAG_H, HEIGHT, NAV_W};
+use crate::settings_win::{about_lines, nav_rects, Action, Item, LangMenu, Placed, Rect, Section, Thumb, ABOUT_BUTTONS_TOP, ABOUT_LINES_TOP, ABOUT_LINE_H, CLOSE, CW, CX, DRAG_H, HEIGHT, NAV_W};
 
 const ICON_CLOSE: &str = "\u{E711}";
 const ICON_CHECK_MARK: &str = "\u{E73E}";
+const ICON_GLOBE: &str = "\u{E774}";
+const ICON_CHEVRON_DOWN: &str = "\u{E70D}";
 const WIN_RADIUS: f32 = 16.0;
 const GROUP_RADIUS: f32 = 12.0;
 const SLIDE: f32 = 8.0;
@@ -20,6 +22,7 @@ pub struct SettingsView<'a> {
     pub version: &'a str,
     pub pane: f32,
     pub flips: &'a [(Action, f32)],
+    pub menu: Option<&'a LangMenu>,
 }
 
 fn scaled(q: Rect, s: f32) -> D2D_RECT_F {
@@ -287,21 +290,13 @@ impl Renderer {
                         disc(track.left + (12.0 + 16.0 * t) * s, (track.top + track.bottom) / 2.0, 10.0 * s, grey(1.0, 1.0))?;
                         first_row = false;
                     }
-                    Item::Choice { label, note, options } => {
+                    Item::Choice { label, options } => {
                         if !first_row {
                             line(q.left + 14.0 * s, q.right, q.top, grey(1.0, 0.08))?;
                         }
                         let (first, last) = (scaled(p.targets[0].0, s), scaled(p.targets[p.targets.len() - 1].0, s));
                         let holder = rect(first.left - 2.0 * s, first.top - 2.0 * s, last.right + 2.0 * s, last.bottom + 2.0 * s);
-                        let below = holder.top > q.top + 46.0 * s;
-                        let words_right = if below { q.right - 14.0 * s } else { holder.left - 12.0 * s };
-                        match note {
-                            Some(n) => {
-                                text(label, F_BODY, rect(q.left + 14.0 * s, q.top + 7.0 * s, words_right, q.top + 27.0 * s), lead, grey(1.0, 1.0))?;
-                                text(n, F_LABEL, rect(q.left + 14.0 * s, q.top + 27.0 * s, words_right, q.top + 46.0 * s), lead, grey(0.6, 1.0))?;
-                            }
-                            None => text(label, F_BODY, rect(q.left + 14.0 * s, q.top, words_right, q.bottom), lead, grey(1.0, 1.0))?,
-                        }
+                        text(label, F_BODY, rect(q.left + 14.0 * s, q.top, holder.left - 12.0 * s, q.bottom), lead, grey(1.0, 1.0))?;
                         fill(holder, 9.0 * s, grey(1.0, 0.08))?;
                         for (b, (name, active, action)) in p.targets.iter().zip(options) {
                             let seg = scaled(b.0, s);
@@ -311,6 +306,19 @@ impl Renderer {
                             let ink = if *active { grey(1.0, 1.0) } else if hot(*action) { grey(1.0, 0.9) } else { grey(0.6, 1.0) };
                             text(name, F_LABEL, seg, center, ink)?;
                         }
+                        first_row = false;
+                    }
+                    Item::Menu { label, note, value } => {
+                        if !first_row {
+                            line(q.left + 14.0 * s, q.right, q.top, grey(1.0, 0.08))?;
+                        }
+                        let b = scaled(p.targets[0].0, s);
+                        text(label, F_BODY, rect(q.left + 14.0 * s, q.top + 7.0 * s, b.left - 12.0 * s, q.top + 27.0 * s), lead, grey(1.0, 1.0))?;
+                        text(note, F_LABEL, rect(q.left + 14.0 * s, q.top + 27.0 * s, b.left - 12.0 * s, q.top + 46.0 * s), lead, grey(0.6, 1.0))?;
+                        fill(b, 9.0 * s, grey(1.0, if v.menu.is_some() || hot(Action::LangMenu) { 0.14 } else { 0.08 }))?;
+                        text(ICON_GLOBE, F_SMALL_ICON, rect(b.left + 8.0 * s, b.top, b.left + 30.0 * s, b.bottom), center, grey(1.0, 0.9))?;
+                        text(value, F_BODY, rect(b.left + 36.0 * s, b.top, b.right - 30.0 * s, b.bottom), lead, grey(1.0, 1.0))?;
+                        text(ICON_CHEVRON_DOWN, F_TINY_ICON, rect(b.right - 28.0 * s, b.top, b.right - 8.0 * s, b.bottom), center, grey(1.0, 0.7))?;
                         first_row = false;
                     }
                     Item::Slider { kind, label, value } => {
@@ -370,6 +378,24 @@ impl Renderer {
             rt.SetTransform(&Matrix3x2::identity());
             rt.PopLayer();
             drop(ManuallyDrop::into_inner(layer.geometricMask));
+            if let Some(menu) = v.menu {
+                rt.SetTransform(&Matrix3x2::translation(0.0, -v.scroll * s));
+                let frame = scaled(menu.frame, s);
+                fill(frame, 10.0 * s, color(0.125, 0.125, 0.14, 1.0))?;
+                outline(frame, 10.0 * s, 1.0, grey(1.0, 0.14))?;
+                for (row, l) in &menu.rows {
+                    let b = scaled(*row, s);
+                    let (on, over) = (*l == crate::i18n::lang(), hot(Action::Lang(*l)));
+                    if on || over {
+                        fill(b, 7.0 * s, grey(1.0, if over { 0.14 } else { 0.09 }))?;
+                    }
+                    text(l.name(), F_BODY, rect(b.left + 10.0 * s, b.top, b.right - 30.0 * s, b.bottom), lead, grey(1.0, 1.0))?;
+                    if on {
+                        text(ICON_CHECK_MARK, F_TINY_ICON, rect(b.right - 28.0 * s, b.top, b.right - 8.0 * s, b.bottom), center, grey(1.0, 1.0))?;
+                    }
+                }
+                rt.SetTransform(&Matrix3x2::identity());
+            }
             if v.max_scroll > 0.0 {
                 let view_h = (HEIGHT - DRAG_H - 8.0) * s;
                 let thumb_h = (view_h * view_h / ((HEIGHT - DRAG_H) * s + v.max_scroll * s)).max(30.0 * s);
@@ -420,7 +446,7 @@ mod tests {
     use super::*;
     use crate::notch::Style;
     use crate::render::Page;
-    use crate::settings_win::{view_parts, Model, HEIGHT, SECTIONS, WIDTH};
+    use crate::settings_win::{lang_menu, view_parts, Model, HEIGHT, SECTIONS, WIDTH};
 
     #[test]
     #[ignore = "writes target/settings-<n>.bmp: every section of the settings window, the Look page also scrolled"]
@@ -437,11 +463,14 @@ mod tests {
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();
             shots.push((Section::Look, f32::MAX));
             shots.push((Section::Features, f32::MAX));
+            shots.push((Section::System, 0.0));
+            let last = shots.len() - 1;
             for (i, (section, scroll)) in shots.into_iter().enumerate() {
                 let (placed, max) = view_parts(section, &model);
                 let hovered = placed.iter().flat_map(|p| p.targets.iter()).nth(1).map(|(_, a)| *a);
                 let hint = section.hint();
-                let view = SettingsView { section, placed: &placed, scroll: scroll.min(max), max_scroll: max, hovered: if i == 1 { hovered } else { None }, title: section.title(), hint: &hint, version: env!("CARGO_PKG_VERSION"), pane: 1.0, flips: &[] };
+                let menu = lang_menu(&placed).filter(|_| i == last);
+                let view = SettingsView { section, placed: &placed, scroll: scroll.min(max), max_scroll: max, hovered: if i == 1 { hovered } else { menu.as_ref().map(|m| Action::Lang(m.rows[4].1)) }, title: section.title(), hint: &hint, version: env!("CARGO_PKG_VERSION"), pane: 1.0, flips: &[], menu: menu.as_ref() };
                 renderer.present_settings(hwnd, w, h, 1.0, &view).unwrap();
                 let pixels = &renderer.grabbed[..];
                 let mut bytes = Vec::new();

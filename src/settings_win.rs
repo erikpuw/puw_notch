@@ -34,7 +34,9 @@ pub const ROW_H: f32 = 46.0;
 pub const ROW_NOTE_H: f32 = 54.0;
 pub const SEG_W: f32 = 96.0;
 pub const SEG_H: f32 = 30.0;
-const SEG_INLINE_MAX: usize = 3;
+const MENU_BUTTON_W: f32 = 156.0;
+const MENU_ROW_H: f32 = 32.0;
+const MENU_PAD: f32 = 4.0;
 pub const BUTTON_H: f32 = 34.0;
 pub const PRIMARY_W: f32 = 130.0;
 pub const SECONDARY_W: f32 = 150.0;
@@ -136,6 +138,7 @@ pub enum Action {
     VolumeKeys,
     Activity,
     Autostart,
+    LangMenu,
     Lang(Lang),
     OpenRepo,
     Donate,
@@ -184,7 +187,8 @@ pub enum Item {
     Hero { title: &'static str, value: String, note: String, go: Section },
     Stat { title: &'static str, value: String, go: Section },
     Switch { label: &'static str, note: Option<&'static str>, glyph: Option<&'static str>, on: bool, action: Action },
-    Choice { label: &'static str, note: Option<&'static str>, options: Vec<(&'static str, bool, Action)> },
+    Choice { label: &'static str, options: Vec<(&'static str, bool, Action)> },
+    Menu { label: &'static str, note: &'static str, value: &'static str },
     Slider { kind: SliderKind, label: &'static str, value: u8 },
     Notice { text: String, error: bool },
     About { version: String },
@@ -192,7 +196,7 @@ pub enum Item {
 
 impl Item {
     pub fn is_row(&self) -> bool {
-        matches!(self, Item::Switch { .. } | Item::Choice { .. } | Item::Slider { .. })
+        matches!(self, Item::Switch { .. } | Item::Choice { .. } | Item::Menu { .. } | Item::Slider { .. })
     }
 }
 
@@ -307,7 +311,6 @@ fn look(m: &Model) -> Vec<Item> {
         Item::Heading { text: tr("Màu kính", "Glass tone"), aside: None },
         Item::Choice {
             label: tr("Chế độ màu", "Color mode"),
-            note: None,
             options: vec![
                 (tr("Theo Windows", "Windows"), m.theme == Theme::System, Action::Theme(Theme::System)),
                 (tr("Sáng", "Light"), m.theme == Theme::Light, Action::Theme(Theme::Light)),
@@ -356,11 +359,7 @@ fn connect(m: &Model, hook: Hook, label: &'static str, note: &'static str) -> It
 fn system(m: &Model) -> Vec<Item> {
     vec![
         Item::Switch { label: tr("Khởi động cùng Windows", "Start with Windows"), note: Some(tr("Tự mở khi đăng nhập", "Opens when you sign in")), glyph: None, on: m.autostart, action: Action::Autostart },
-        Item::Choice {
-            label: tr("Ngôn ngữ", "Language"),
-            note: Some(tr("Áp dụng ngay cho toàn bộ giao diện", "Applies to the whole interface right away")),
-            options: Lang::ALL.map(|l| (l.name(), m.lang == l, Action::Lang(l))).to_vec(),
-        },
+        Item::Menu { label: tr("Ngôn ngữ", "Language"), note: tr("Áp dụng ngay cho toàn bộ giao diện", "Applies to the whole interface right away"), value: m.lang.name() },
     ]
 }
 
@@ -394,8 +393,7 @@ fn height(item: &Item) -> f32 {
         Item::Tile { .. } => TILE_H,
         Item::Hero { .. } => HERO_H,
         Item::Stat { .. } => STAT_H,
-        Item::Choice { options, .. } if options.len() > SEG_INLINE_MAX => ROW_NOTE_H + SEG_H + GAP,
-        Item::Switch { note: Some(_), .. } | Item::Choice { note: Some(_), .. } => ROW_NOTE_H,
+        Item::Switch { note: Some(_), .. } | Item::Menu { .. } => ROW_NOTE_H,
         Item::Switch { .. } | Item::Choice { .. } | Item::Slider { .. } => ROW_H,
         Item::Notice { error: true, .. } => NOTICE_H,
         Item::Notice { .. } => HINT_H,
@@ -447,17 +445,13 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
             Item::Hero { go, .. } | Item::Stat { go, .. } => vec![(rect, Action::Go(*go))],
             Item::Option { action, .. } | Item::Tile { action, .. } | Item::Switch { action, .. } => vec![(rect, *action)],
             Item::Heading { .. } | Item::Stage { .. } | Item::Notice { .. } => Vec::new(),
-            Item::Choice { options, .. } if options.len() > SEG_INLINE_MAX => {
-                let w = (rect.w - 28.0 - 4.0) / options.len() as f32;
-                let top = rect.y + ROW_NOTE_H - 2.0;
-                options.iter().enumerate().map(|(i, (_, _, a))| (Rect { x: rect.x + 16.0 + i as f32 * w, y: top, w, h: SEG_H - 4.0 }, *a)).collect()
-            }
             Item::Choice { options, .. } => {
                 let total = options.len() as f32 * SEG_W + 4.0;
                 let left = rect.x + rect.w - 14.0 - total + 2.0;
                 let top = rect.y + (rect.h - SEG_H) / 2.0 + 2.0;
                 options.iter().enumerate().map(|(i, (_, _, a))| (Rect { x: left + i as f32 * SEG_W, y: top, w: SEG_W, h: SEG_H - 4.0 }, *a)).collect()
             }
+            Item::Menu { .. } => vec![(Rect { x: rect.x + rect.w - 14.0 - MENU_BUTTON_W, y: rect.y + (rect.h - BUTTON_H) / 2.0, w: MENU_BUTTON_W, h: BUTTON_H }, Action::LangMenu)],
             Item::Slider { kind, value, .. } => {
                 let action = match kind {
                     SliderKind::Tint => Action::GlassTint(*value),
@@ -481,6 +475,23 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
     out
 }
 
+pub struct LangMenu {
+    button: Rect,
+    pub frame: Rect,
+    pub rows: [(Rect, Lang); 6],
+}
+
+pub fn lang_menu(placed: &[Placed]) -> Option<LangMenu> {
+    let button = placed.iter().flat_map(|p| &p.targets).find(|(_, a)| *a == Action::LangMenu)?.0;
+    let frame = Rect { x: button.x, y: button.y + button.h + 4.0, w: button.w, h: Lang::MENU.len() as f32 * MENU_ROW_H + 2.0 * MENU_PAD };
+    let mut y = frame.y + MENU_PAD - MENU_ROW_H;
+    let rows = Lang::MENU.map(|l| {
+        y += MENU_ROW_H;
+        (Rect { x: frame.x + MENU_PAD, y, w: frame.w - 2.0 * MENU_PAD, h: MENU_ROW_H }, l)
+    });
+    Some(LangMenu { button, frame, rows })
+}
+
 pub fn max_scroll(placed: &[Placed]) -> f32 {
     let bottom = placed.iter().map(|p| p.rect.y + p.rect.h).fold(ITEMS_TOP, f32::max);
     (bottom + BOTTOM_PAD - HEIGHT).max(0.0)
@@ -492,7 +503,7 @@ pub fn view_parts(section: Section, m: &Model) -> (Vec<Placed>, f32) {
     (placed, max)
 }
 
-pub fn hit_at(section: Section, m: &Model, x: f32, y: f32, scroll: f32) -> Option<Action> {
+pub fn hit_at(section: Section, m: &Model, x: f32, y: f32, scroll: f32, menu_open: bool) -> Option<Action> {
     if CLOSE.contains(x, y) {
         return Some(Action::Close);
     }
@@ -502,7 +513,12 @@ pub fn hit_at(section: Section, m: &Model, x: f32, y: f32, scroll: f32) -> Optio
     if x < NAV_W || y < DRAG_H {
         return None;
     }
-    place(section_items(section, m)).into_iter().flat_map(|p| p.targets).find(|(r, _)| r.contains(x, y + scroll)).map(|(_, a)| a)
+    let placed = place(section_items(section, m));
+    if let Some(menu) = lang_menu(&placed).filter(|_| menu_open) {
+        let row = menu.rows.into_iter().find(|(r, _)| r.contains(x, y + scroll)).map(|(_, l)| Action::Lang(l));
+        return row.or(menu.button.contains(x, y + scroll).then_some(Action::LangMenu));
+    }
+    placed.into_iter().flat_map(|p| p.targets).find(|(r, _)| r.contains(x, y + scroll)).map(|(_, a)| a)
 }
 
 pub fn caption_at(x: f32, y: f32) -> bool {
@@ -523,6 +539,7 @@ pub struct SettingsWin {
     pub model: Model,
     pub scroll: f32,
     pub dragging_slider: Option<SliderKind>,
+    pub menu_open: bool,
     pane_since: Instant,
     flips: Vec<(Action, Instant)>,
     tracking: bool,
@@ -570,7 +587,7 @@ impl SettingsWin {
             let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
-            let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, dragging_slider: None, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
+            let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, dragging_slider: None, menu_open: false, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
             win.draw();
             Some(win)
         }
@@ -579,6 +596,7 @@ impl SettingsWin {
     pub fn go(&mut self, section: Section) {
         self.section = section;
         self.hovered = None;
+        self.menu_open = false;
         self.scroll = 0.0;
         self.pane_since = Instant::now();
     }
@@ -601,8 +619,9 @@ impl SettingsWin {
         let pane_raw = self.pane_since.elapsed().as_secs_f32() / PANE.as_secs_f32();
         let animating = !flips.is_empty() || pane_raw < 1.0;
         let version = env!("CARGO_PKG_VERSION");
+        let menu = lang_menu(&placed).filter(|_| self.menu_open);
         let (title, hint) = (self.section.title(), self.section.hint());
-        let view = SettingsView { section: self.section, placed: &placed, scroll: self.scroll, max_scroll: max, hovered: self.hovered, title, hint: &hint, version, pane: ease_out(pane_raw), flips: &flips };
+        let view = SettingsView { section: self.section, placed: &placed, scroll: self.scroll, max_scroll: max, hovered: self.hovered, title, hint: &hint, version, pane: ease_out(pane_raw), flips: &flips, menu: menu.as_ref() };
         if let Err(e) = self.renderer.present_settings(self.hwnd, self.size.0, self.size.1, self.scale, &view) {
             crate::system::log(&format!("settings: present_settings failed: {e}"));
         }
@@ -627,7 +646,7 @@ impl SettingsWin {
     }
 
     pub fn hit(&self, px: f32, py: f32) -> Option<Action> {
-        hit_at(self.section, &self.model, px / self.scale, py / self.scale, self.scroll)
+        hit_at(self.section, &self.model, px / self.scale, py / self.scale, self.scroll, self.menu_open)
     }
 
     pub fn slider_hit(&self, px: f32, py: f32) -> Option<(SliderKind, u8)> {
@@ -656,7 +675,7 @@ impl SettingsWin {
     }
 
     pub fn caption(&self, px: f32, py: f32) -> bool {
-        caption_at(px / self.scale, py / self.scale)
+        !self.menu_open && caption_at(px / self.scale, py / self.scale)
     }
 
     pub fn track_leave(&mut self) {
@@ -711,43 +730,47 @@ mod tests {
         let m = model();
         let placed = place(section_items(Section::Look, &m));
         let row = placed.iter().find(|p| matches!(&p.item, Item::Switch { action: Action::Glass, .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0, 0.0), Some(Action::Glass));
+        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0, 0.0, false), Some(Action::Glass));
         let scroll = 60.0;
-        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0 - scroll, scroll), Some(Action::Glass), "the click is measured after the scroll offset");
+        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0 - scroll, scroll, false), Some(Action::Glass), "the click is measured after the scroll offset");
         let card = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassStyle(GlassStyle::Flat), .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, card.rect.x + 8.0, card.rect.y + 8.0, 0.0), Some(Action::GlassStyle(GlassStyle::Flat)));
+        assert_eq!(hit_at(Section::Look, &m, card.rect.x + 8.0, card.rect.y + 8.0, 0.0, false), Some(Action::GlassStyle(GlassStyle::Flat)));
         let liquid = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassStyle(GlassStyle::Liquid), .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0), Some(Action::GlassStyle(GlassStyle::Liquid)));
-        let language = place(section_items(Section::System, &m));
-        let seg = language.iter().find_map(|p| matches!(&p.item, Item::Choice { .. }).then(|| p.targets[1])).unwrap();
-        assert_eq!(seg.1, Action::Lang(Lang::En));
-        assert_eq!(hit_at(Section::System, &m, seg.0.x + 5.0, seg.0.y + 5.0, 0.0), Some(Action::Lang(Lang::En)));
+        assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0, false), Some(Action::GlassStyle(GlassStyle::Liquid)));
         let slider = placed.iter().find(|p| matches!(&p.item, Item::Slider { .. })).expect("Look has dark veil slider");
         let track = slider_track(slider.rect);
         assert_eq!(slider_value_at(track, track.x - 10.0), 0);
         assert_eq!(slider_value_at(track, track.x + track.w / 2.0), 50);
         assert_eq!(slider_value_at(track, track.x + track.w + 10.0), 100);
-        assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0), None, "empty corner");
+        assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0, false), None, "empty corner");
     }
 
     #[test]
-    fn all_six_languages_sit_in_one_row_under_the_label() {
+    fn the_language_menu_opens_under_its_button_and_takes_the_clicks() {
         let m = model();
         let placed = place(section_items(Section::System, &m));
-        let row = placed.iter().find(|p| matches!(p.item, Item::Choice { .. })).unwrap();
-        assert_eq!(row.targets.iter().map(|t| t.1).collect::<Vec<_>>(), Lang::ALL.map(Action::Lang));
-        assert!(row.targets.iter().all(|(r, _)| r.x >= row.rect.x && r.x + r.w <= row.rect.x + row.rect.w && r.y >= row.rect.y + 46.0 && r.y + r.h <= row.rect.y + row.rect.h));
+        let button = placed.iter().flat_map(|p| &p.targets).find(|t| t.1 == Action::LangMenu).unwrap().0;
+        let menu = lang_menu(&placed).unwrap();
+        let hit = |r: Rect, open: bool| hit_at(Section::System, &m, r.x + 5.0, r.y + 5.0, 0.0, open);
+        assert_eq!((hit(button, false), hit(button, true)), (Some(Action::LangMenu), Some(Action::LangMenu)));
+        for (r, l) in menu.rows {
+            assert_eq!((hit(r, false), hit(r, true)), (None, Some(Action::Lang(l))), "{}", l.tag());
+        }
+        assert!(menu.frame.y >= button.y + button.h && menu.frame.y + menu.frame.h <= HEIGHT - BOTTOM_PAD);
+        assert_eq!(hit(placed[0].rect, true), None, "the row behind an open menu does not react");
+        assert_eq!(hit(CLOSE, true), Some(Action::Close));
+        assert!(lang_menu(&place(section_items(Section::Look, &m))).is_none());
     }
 
     #[test]
     fn the_sidebar_the_close_button_and_the_drag_strip() {
         let m = model();
         for (s, r) in nav_rects() {
-            assert_eq!(hit_at(Section::Home, &m, r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0), Some(Action::Go(s)));
+            assert_eq!(hit_at(Section::Home, &m, r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0, false), Some(Action::Go(s)));
         }
-        assert_eq!(hit_at(Section::Pages, &m, CLOSE.x + 4.0, CLOSE.y + 4.0, 0.0), Some(Action::Close));
+        assert_eq!(hit_at(Section::Pages, &m, CLOSE.x + 4.0, CLOSE.y + 4.0, 0.0, false), Some(Action::Close));
         assert!(caption_at(400.0, 20.0) && !caption_at(CLOSE.x + 4.0, CLOSE.y + 4.0) && !caption_at(400.0, 200.0), "only the top strip drags the window");
-        assert_eq!(hit_at(Section::Look, &m, CX + 20.0, DRAG_H - 4.0, 80.0), None, "content scrolled under the drag strip is not clickable");
+        assert_eq!(hit_at(Section::Look, &m, CX + 20.0, DRAG_H - 4.0, 80.0, false), None, "content scrolled under the drag strip is not clickable");
     }
 
     #[test]
