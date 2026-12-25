@@ -29,16 +29,16 @@ impl Renderer {
             let tl = cl + (COVER + COVER_GAP) * s;
             match v.music {
                 Some(t) => {
-                    let title = if t.title.is_empty() { tr("Đang phát", "Playing") } else { &t.title };
+                    let title = if t.title.is_empty() { tr("Đang phát", "Playing", "正在播放") } else { &t.title };
                     text(title, F_SONG, rect(tl, top - 2.0 * s, cr, top + 28.0 * s), lead, grey(1.0, a))?;
                     text(&t.artist, F_BODY, rect(tl, top + 25.0 * s, cr, top + 42.0 * s), lead, soft_text(tint, level, 0.65, a))?;
                     let lyric = t.lyric_now().filter(|_| !v.lyrics).unwrap_or_else(|| hovered.map_or(
-                        if t.duration_ms == 0 { tr("Trình phát chưa cung cấp thời gian", "The player gives no timeline") }
+                        if t.duration_ms == 0 { tr("Trình phát chưa cung cấp thời gian", "The player gives no timeline", "播放器未提供播放进度") }
                         else if t.lyrics.is_empty() || v.lyrics { "" } else { "♪" }, Button::label));
                     text(t.command_error.unwrap_or(lyric), F_BODY, rect(tl, top + 42.0 * s, cr, top + 60.0 * s), lead,
                         if t.command_error.is_some() { color(1.0, 0.5, 0.4, a) } else { grey(0.95, a) })?;
                 }
-                None => text(tr("Không có bài", "Nothing playing"), F_TITLE, rect(tl, top, cr, top + 40.0 * s), lead, grey(1.0, a))?,
+                None => text(tr("Không có bài", "Nothing playing", "没有正在播放的内容"), F_TITLE, rect(tl, top, cr, top + 40.0 * s), lead, grey(1.0, a))?,
             }
             let pos = v.music.map_or(0, |t| t.position_ms());
             let dur = v.music.map_or(0, |t| t.duration_ms);
@@ -133,7 +133,7 @@ impl Renderer {
                             }
                         }
                     }
-                    _ => text(tr("Không có lời cho bài này", "No lyrics for this song"), F_BODY, rect(x0, y0, x1, y1), center, grey(0.6, a * appear))?,
+                    _ => text(tr("Không có lời cho bài này", "No lyrics for this song", "这首歌没有歌词"), F_BODY, rect(x0, y0, x1, y1), center, grey(0.6, a * appear))?,
                 }
             }
         }

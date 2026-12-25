@@ -481,7 +481,7 @@ impl App {
     }
 
     fn settings(&self) -> system::Settings {
-        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, english: i18n::english(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.cleared(), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
+        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, lang: i18n::lang(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.cleared(), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
     }
 
     fn refresh_robot(&mut self) {
@@ -671,7 +671,7 @@ impl App {
         if self.mic_muted.replace(muted) == Some(muted) {
             return;
         }
-        let (title, icon) = if muted { (tr("Đã tắt mic", "Mic off"), render::ICON_MIC_OFF) } else { (tr("Đã bật mic", "Mic on"), render::ICON_MIC) };
+        let (title, icon) = if muted { (tr("Đã tắt mic", "Mic off", "麦克风关"), render::ICON_MIC_OFF) } else { (tr("Đã bật mic", "Mic on", "麦克风开"), render::ICON_MIC) };
         self.show_banner(status_toast("Mic", title.to_string(), "", None, icon), STATUS_MS);
     }
 
@@ -683,8 +683,8 @@ impl App {
         }
         self.usb_last = Some((id, change, now));
         let (state, icon) = match change {
-            usb::Change::Arrived => (tr("Đã kết nối", "Connected"), render::ICON_USB),
-            usb::Change::Removed => (tr("Đã ngắt kết nối", "Disconnected"), render::ICON_USB_OUT),
+            usb::Change::Arrived => (tr("Đã kết nối", "Connected", "已连接"), render::ICON_USB),
+            usb::Change::Removed => (tr("Đã ngắt kết nối", "Disconnected", "已断开"), render::ICON_USB_OUT),
         };
         self.show_banner(status_toast("USB", usb::device_name(path), state, None, icon), ALERT_MS);
     }
@@ -1127,7 +1127,7 @@ impl App {
                 p.answer(approve::Answer::Ask);
                 continue;
             }
-            let choices = if p.options.is_empty() { vec![tr("Đồng ý", "Allow").to_string(), tr("Không", "Deny").to_string()] } else { p.options.clone() };
+            let choices = if p.options.is_empty() { vec![tr("Đồng ý", "Allow", "允许").to_string(), tr("Không", "Deny", "拒绝").to_string()] } else { p.options.clone() };
             let (title, body) = approve::format_banner(&p.title, &p.detail, !p.options.is_empty());
             let toast = Toast { app: p.app.clone(), title, body, level: None, icon: Some(render::ICON_WARN), image: None, open: None, badge: None, choices, app_id: None, rows: Vec::new() };
             if self.show_banner(toast, approve::BANNER.as_millis() as u32) {
@@ -1154,7 +1154,7 @@ impl App {
         let Some(alert) = self.usage_alerts.first() else { return };
         let now = usage::now_secs();
         let (title, body) = alert.text(now);
-        let toast = status_toast(tr("Giới hạn", "Limits"), title, &body, Some(alert.bar.used / 100.0), render::ICON_WARN);
+        let toast = status_toast(tr("Giới hạn", "Limits", "用量限额"), title, &body, Some(alert.bar.used / 100.0), render::ICON_WARN);
         if self.show_banner(toast, ALERT_MS) {
             self.usage_alerts.remove(0);
         }
@@ -1182,10 +1182,10 @@ impl App {
             let Some(item) = self.todo.items.get(i) else { continue };
             let at = item.at.unwrap_or(now);
             let when = match ring {
-                todo::Ring::Soon => format!("{} {} {} · {}", tr("Còn", "In"), todo::minutes(at) - todo::minutes(now), tr("phút", "min"), hhmm(at)),
-                todo::Ring::Now => format!("{} · {}", tr("Đến giờ", "It's time"), hhmm(at)),
+                todo::Ring::Soon => format!("{} {} {} · {}", tr("Còn", "In", "还有"), todo::minutes(at) - todo::minutes(now), tr("phút", "min", "分钟"), hhmm(at)),
+                todo::Ring::Now => format!("{} · {}", tr("Đến giờ", "It's time", "时间到"), hhmm(at)),
             };
-            let toast = status_toast(tr("Nhắc ghi chú", "Note reminder"), item.text.clone(), &when, None, render::ICON_REMINDER);
+            let toast = status_toast(tr("Nhắc ghi chú", "Note reminder", "笔记提醒"), item.text.clone(), &when, None, render::ICON_REMINDER);
             if !self.show_banner(toast, ALERT_MS) {
                 return;
             }
@@ -1209,7 +1209,7 @@ impl App {
                 health::Ring::Drink => self.reminder = Some(BubbleKind::Drink),
                 health::Ring::StandUp => self.reminder = Some(BubbleKind::Stand),
                 health::Ring::GoalReached => {
-                    let toast = status_toast(tr("Uống nước", "Water"), if i18n::english() { format!("Goal of {:.1} L reached today", goal as f32 / 1000.0) } else { format!("Đạt mục tiêu {:.1} L hôm nay", goal as f32 / 1000.0) }, "", Some(1.0), render::ICON_DROP);
+                    let toast = status_toast(tr("Uống nước", "Water", "喝水"), match i18n::lang() { crate::i18n::Lang::Vi => format!("Đạt mục tiêu {:.1} L hôm nay", goal as f32 / 1000.0), crate::i18n::Lang::En => format!("Goal of {:.1} L reached today", goal as f32 / 1000.0), crate::i18n::Lang::Zh => format!("今日饮水已达 {:.1} L", goal as f32 / 1000.0) }, "", Some(1.0), render::ICON_DROP);
                     if self.show_banner(toast, ALERT_MS) && render::page_shown(Page::Health) {
                         self.page = Page::Health;
                     }
@@ -1676,10 +1676,10 @@ impl App {
         unsafe {
             let Ok(menu) = CreatePopupMenu() else { return };
             let text = |s: &str| windows::core::HSTRING::from(s);
-            let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, &text(tr("Cài đặt…", "Settings…")));
-            let _ = AppendMenuW(menu, MF_STRING, MENU_ABOUT, &text(tr("Giới thiệu PUW Notch", "About PUW Notch")));
+            let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS, &text(tr("Cài đặt…", "Settings…", "设置…")));
+            let _ = AppendMenuW(menu, MF_STRING, MENU_ABOUT, &text(tr("Giới thiệu PUW Notch", "About PUW Notch", "关于 PUW Notch")));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, &text(tr("Thoát", "Quit")));
+            let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT, &text(tr("Thoát", "Quit", "退出")));
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
             let _ = SetForegroundWindow(self.hwnd);
@@ -1688,8 +1688,8 @@ impl App {
             match cmd {
                 MENU_SETTINGS => self.open_settings(),
                 MENU_ABOUT => {
-                    let body = windows::core::HSTRING::from(format!("{}\n\n{}", about_text(env!("CARGO_PKG_VERSION")), tr("Mở trang GitHub?", "Open the GitHub page?")));
-                    let title = windows::core::HSTRING::from(tr("Giới thiệu PUW Notch", "About PUW Notch"));
+                    let body = windows::core::HSTRING::from(format!("{}\n\n{}", about_text(env!("CARGO_PKG_VERSION")), tr("Mở trang GitHub?", "Open the GitHub page?", "打开 GitHub 页面？")));
+                    let title = windows::core::HSTRING::from(tr("Giới thiệu PUW Notch", "About PUW Notch", "关于 PUW Notch"));
                     if MessageBoxW(Some(self.hwnd), &body, &title, MB_YESNO | MB_ICONINFORMATION) == IDYES {
                         self.apply_setting(settings_win::Action::OpenRepo);
                     }
@@ -1764,7 +1764,7 @@ impl App {
             Action::Connect(hook) => {
                 self.hook_error = match hooks::Env::real() {
                     Some(env) => hooks::set(&env, hook, !hooks::is_on(&env, hook)).err(),
-                    None => Some(tr("Không tìm thấy thư mục người dùng", "The user folder was not found").to_string()),
+                    None => Some(tr("Không tìm thấy thư mục người dùng", "The user folder was not found", "未找到用户文件夹").to_string()),
                 }
                 .map(|e| format!("{}: {e}", hooks::app_name(hook)));
                 self.kick();
@@ -1809,8 +1809,8 @@ impl App {
                 status::take_volume_keys(!status::taking_volume_keys());
                 system::save_settings(self.settings());
             }
-            Action::English(on) => {
-                i18n::set_english(on);
+            Action::Lang(lang) => {
+                i18n::set(lang);
                 system::save_settings(self.settings());
                 (self.time, self.date) = system::clock();
                 self.redraw();
@@ -1846,7 +1846,7 @@ impl App {
             volume_keys: status::taking_volume_keys(),
             activity: self.activity.enabled,
             autostart: system::autostart_enabled(),
-            english: i18n::english(),
+            lang: i18n::lang(),
             hooks: hooks::Env::real().map_or([false; 3], |env| hooks::ALL.map(|h| hooks::is_on(&env, h))),
             hook_error: self.hook_error.clone(),
         }
@@ -2223,7 +2223,7 @@ impl App {
             }
             WM_LOCKKEY => {
                 let (name, on) = status::lock_state(wp.0);
-                self.show_banner(status_toast(tr("Bàn phím", "Keyboard"), name.to_string(), on_off(on), None, render::ICON_KEYBOARD), STATUS_MS);
+                self.show_banner(status_toast(tr("Bàn phím", "Keyboard", "键盘"), name.to_string(), on_off(on), None, render::ICON_KEYBOARD), STATUS_MS);
             }
             WM_VOLUMEKEY => {
                 if let Some(a) = &self.audio {
@@ -2232,9 +2232,9 @@ impl App {
             }
             WM_VOLUME => {
                 let (pct, muted) = (wp.0 as u8, lp.0 != 0);
-                let title = if muted { tr("Đã tắt tiếng", "Muted").to_string() } else { format!("{} {pct}%", tr("Âm lượng", "Volume")) };
+                let title = if muted { tr("Đã tắt tiếng", "Muted", "已静音").to_string() } else { format!("{} {pct}%", tr("Âm lượng", "Volume", "音量")) };
                 let level = if muted { 0.0 } else { pct as f32 / 100.0 };
-                self.show_banner(status_toast(tr("Loa", "Speaker"), title, "", Some(level), if muted { render::ICON_MUTE } else { render::ICON_VOLUME }), STATUS_MS);
+                self.show_banner(status_toast(tr("Loa", "Speaker", "扬声器"), title, "", Some(level), if muted { render::ICON_MUTE } else { render::ICON_VOLUME }), STATUS_MS);
                 if !self.animating {
                     self.redraw();
                 }
@@ -2249,7 +2249,7 @@ impl App {
                 });
                 if let Some(p) = level {
                     if self.last_brightness.is_some_and(|before| before != p) {
-                        self.show_banner(status_toast(tr("Màn hình", "Display"), format!("{} {p}%", tr("Độ sáng", "Brightness")), "", Some(p as f32 / 100.0), render::ICON_BRIGHTNESS), STATUS_MS);
+                        self.show_banner(status_toast(tr("Màn hình", "Display", "显示器"), format!("{} {p}%", tr("Độ sáng", "Brightness", "亮度")), "", Some(p as f32 / 100.0), render::ICON_BRIGHTNESS), STATUS_MS);
                     }
                     self.last_brightness = Some(p);
                 }
@@ -2473,6 +2473,7 @@ fn about_text(version: &str) -> String {
     let what = tr(
         "Notch kiểu Dynamic Island cho Windows: giờ, pin, nhạc, việc cần làm, thông báo, sức khỏe và banner trạng thái. Viết bằng Rust và Direct2D, không dùng WebView.",
         "A Dynamic Island-style notch for Windows: clock, battery, music, tasks, notifications, health and status banners. Written in Rust and Direct2D, no WebView.",
+        "Windows 动态岛风格刘海：时钟、电量、音乐、任务、通知、健康和状态横幅。使用 Rust 和 Direct2D 编写，不依赖 WebView。",
     );
     format!("PUW Notch {version}\n\n{what}\n\n{REPO_URL}")
 }
@@ -2508,7 +2509,7 @@ fn status_toast(source: &str, title: String, body: &str, level: Option<f32>, ico
 }
 
 fn is_activity_app(app: &str) -> bool {
-    [tr("Tệp", "Files"), tr("Tải xuống", "Download"), tr("Build", "Build")].contains(&app)
+    [tr("Tệp", "Files", "文件"), tr("Tải xuống", "Download", "下载"), tr("Build", "Build", "构建")].contains(&app)
 }
 
 fn activity_icon(kind: activity::ActivityKind) -> &'static str {
@@ -2526,46 +2527,47 @@ fn activity_toast(a: &activity::LiveActivity) -> Toast {
     use activity::ActivityKind::*;
     let icon = activity_icon(a.kind);
     let app = match a.kind {
-        FileOp | Move | Delete => tr("Tệp", "Files"),
-        Download => tr("Tải xuống", "Download"),
-        Build => tr("Build", "Build"),
+        FileOp | Move | Delete => tr("Tệp", "Files", "文件"),
+        Download => tr("Tải xuống", "Download", "下载"),
+        Build => tr("Build", "Build", "构建"),
     };
     match (a.kind, a.result) {
         (Download, Some(true)) => {
             let open = a.file.as_ref().map(|f| format!("select:{}", f.display()));
-            return Toast { open, ..status_toast(app, tr("Tải xuống hoàn tất", "Download complete").to_string(), &format!("{} · {}", a.title, a.detail), None, render::ICON_DONE) };
+            return Toast { open, ..status_toast(app, tr("Tải xuống hoàn tất", "Download complete", "下载完成").to_string(), &format!("{} · {}", a.title, a.detail), None, render::ICON_DONE) };
         }
         (Build, Some(ok)) => {
-            let (what, icon) = if ok { (tr("hoàn tất", "finished"), render::ICON_DONE) } else { (tr("thất bại", "failed"), render::ICON_FAILED) };
+            let (what, icon) = if ok { (tr("hoàn tất", "finished", "完成"), render::ICON_DONE) } else { (tr("thất bại", "failed", "失败"), render::ICON_FAILED) };
             return status_toast(app, format!("{} {what}", a.title), &a.detail, None, icon);
         }
         _ => {}
     }
     let title = match a.kind {
-        Download if a.title.is_empty() => tr("Đã dừng tải xuống", "Download stopped").to_string(),
-        Download => format!("{}: {}", tr("Đã dừng tải xuống", "Download stopped"), a.title),
-        _ => format!("{} {}", tr("Đã kết thúc:", "Ended:"), a.title),
+        Download if a.title.is_empty() => tr("Đã dừng tải xuống", "Download stopped", "已停止下载").to_string(),
+        Download => format!("{}: {}", tr("Đã dừng tải xuống", "Download stopped", "已停止下载"), a.title),
+        _ => format!("{} {}", tr("Đã kết thúc:", "Ended:", "已结束："), a.title),
     };
     status_toast(app, title, &a.detail, None, icon)
 }
 
 fn focus_toast(done: focus::Done) -> Toast {
     let min = |k: focus::Kind| k.minutes();
-    let (title, body) = match (done.ended, done.next) {
-        (focus::Kind::Long, _) if i18n::english() => ("4 rounds done".to_string(), "Press start for a new cycle".to_string()),
-        (focus::Kind::Long, _) => ("Xong 4 vòng".to_string(), "Bấm bắt đầu để làm chu kỳ mới".to_string()),
-        (focus::Kind::Focus, next) if i18n::english() => (format!("{} min of focus done", min(focus::Kind::Focus)),
-            format!("Take a {} min {}", min(next), if next == focus::Kind::Long { "long break" } else { "break" })),
-        (focus::Kind::Focus, next) => (format!("Hết {} phút tập trung", min(focus::Kind::Focus)),
-            format!("{} {} phút", if next == focus::Kind::Long { "Nghỉ dài" } else { "Nghỉ" }, min(next))),
-        (_, next) if i18n::english() => ("Break is over".to_string(), format!("Ready for {} min of focus", min(next))),
-        (_, next) => ("Hết giờ nghỉ".to_string(), format!("Sẵn sàng tập trung {} phút", min(next))),
+    let (title, body) = match (done.ended, done.next, i18n::lang()) {
+        (focus::Kind::Long, _, crate::i18n::Lang::Vi) => ("Xong 4 vòng".to_string(), "Bấm bắt đầu để làm chu kỳ mới".to_string()),
+        (focus::Kind::Long, _, crate::i18n::Lang::En) => ("4 rounds done".to_string(), "Press start for a new cycle".to_string()),
+        (focus::Kind::Long, _, crate::i18n::Lang::Zh) => ("4 轮已完成".to_string(), "按开始进入下一轮".to_string()),
+        (focus::Kind::Focus, next, crate::i18n::Lang::Vi) => (format!("Hết {} phút tập trung", min(focus::Kind::Focus)), format!("{} {} phút", if next == focus::Kind::Long { "Nghỉ dài" } else { "Nghỉ" }, min(next))),
+        (focus::Kind::Focus, next, crate::i18n::Lang::En) => (format!("{} min of focus done", min(focus::Kind::Focus)), format!("Take a {} min {}", min(next), if next == focus::Kind::Long { "long break" } else { "break" })),
+        (focus::Kind::Focus, next, crate::i18n::Lang::Zh) => (format!("专注 {} 分钟完成", min(focus::Kind::Focus)), format!("休息 {} 分钟", min(next))),
+        (_, next, crate::i18n::Lang::Vi) => ("Hết giờ nghỉ".to_string(), format!("Sẵn sàng tập trung {} phút", min(next))),
+        (_, next, crate::i18n::Lang::En) => ("Break is over".to_string(), format!("Ready for {} min of focus", min(next))),
+        (_, next, crate::i18n::Lang::Zh) => ("休息结束".to_string(), format!("准备好专注 {} 分钟", min(next))),
     };
-    status_toast(tr("Tập trung", "Focus"), title, &body, None, render::ICON_REMINDER)
+    status_toast(tr("Tập trung", "Focus", "专注"), title, &body, None, render::ICON_REMINDER)
 }
 
 fn on_off(on: bool) -> &'static str {
-    if on { tr("Bật", "On") } else { tr("Tắt", "Off") }
+    if on { tr("Bật", "On", "开") } else { tr("Tắt", "Off", "关") }
 }
 
 fn open_target(target: &str) {
@@ -2686,7 +2688,7 @@ impl ConnList {
 
     fn start_waiting(&mut self, vpn_expected: bool, now: Instant) {
         if self.net.is_none() {
-            self.net = Some(Row::step(tr("Kết nối mạng", "Network connection").to_string(), RowState::Wait, now));
+            self.net = Some(Row::step(tr("Kết nối mạng", "Network connection", "网络连接").to_string(), RowState::Wait, now));
         }
         if self.vpn.is_none() && vpn_expected {
             let state = if self.net.as_ref().is_some_and(|n| n.state == RowState::Done) { RowState::Wait } else { RowState::Todo };
@@ -2722,7 +2724,7 @@ impl ConnList {
             return false;
         }
         if self.net.as_ref().is_some_and(|n| n.state == RowState::Wait) {
-            self.net = Some(Row::step(tr("Không kết nối được", "Could not connect").to_string(), RowState::Failed, now));
+            self.net = Some(Row::step(tr("Không kết nối được", "Could not connect", "无法连接").to_string(), RowState::Failed, now));
         }
         if self.vpn.as_ref().is_some_and(|v| v.state != RowState::Done) {
             self.vpn = None;
@@ -2785,7 +2787,7 @@ struct Expect<'a> {
 }
 
 fn devices_title(n: usize) -> String {
-    format!("{n} {}", tr("thiết bị Bluetooth", "Bluetooth devices"))
+    format!("{n} {}", tr("thiết bị Bluetooth", "Bluetooth devices", "个蓝牙设备"))
 }
 
 fn low_battery(value: Option<&str>) -> bool {
@@ -2847,7 +2849,7 @@ fn device_battery(l: &mut ConnList, name: &str, percent: u8, now: Instant) -> bo
     if l.single && l.head.title == name {
         l.head.badge = Some(value);
         if percent <= connectivity::LOW_BATTERY {
-            l.head.body = tr("Pin yếu, nên sạc", "Low battery, charge soon").to_string();
+            l.head.body = tr("Pin yếu, nên sạc", "Low battery, charge soon", "电量低，请充电").to_string();
         }
     } else if let Some(row) = l.rows.iter_mut().find(|r| r.icon.is_some() && r.text == name) {
         row.low = percent <= connectivity::LOW_BATTERY;
@@ -2860,16 +2862,16 @@ fn device_battery(l: &mut ConnList, name: &str, percent: u8, now: Instant) -> bo
 }
 
 fn row_text(e: &Event) -> String {
-    let radio = |name: &str, on: bool| format!("{name} {}", if on { tr("bật", "on") } else { tr("tắt", "off") });
+    let radio = |name: &str, on: bool| format!("{name} {}", if on { tr("bật", "on", "开") } else { tr("tắt", "off", "关") });
     match e {
         Event::Radio(RadioType::Wifi, on) => radio("Wi-Fi", *on),
         Event::Radio(RadioType::Bluetooth, on) => radio("Bluetooth", *on),
-        Event::Radio(RadioType::Mobile, on) => radio(tr("Mạng di động", "Mobile data"), *on),
-        Event::Airplane(on) => format!("{} {}", tr("Chế độ máy bay", "Airplane mode"), on_off(*on)),
-        Event::Net(Net::Online { name, .. }) => format!("{} {name}", tr("Đã kết nối", "Connected to")),
-        Event::Net(Net::Limited { .. }) => tr("Không có internet", "No internet").to_string(),
-        Event::Net(Net::Offline) => tr("Mất kết nối mạng", "Disconnected").to_string(),
-        Event::Vpn(up) => tr(if *up { "VPN kết nối" } else { "VPN tắt" }, if *up { "VPN connected" } else { "VPN off" }).to_string(),
+        Event::Radio(RadioType::Mobile, on) => radio(tr("Mạng di động", "Mobile data", "移动数据"), *on),
+        Event::Airplane(on) => format!("{} {}", tr("Chế độ máy bay", "Airplane mode", "飞行模式"), on_off(*on)),
+        Event::Net(Net::Online { name, .. }) => format!("{} {name}", tr("Đã kết nối", "Connected to", "已连接")),
+        Event::Net(Net::Limited { .. }) => tr("Không có internet", "No internet", "无网络").to_string(),
+        Event::Net(Net::Offline) => tr("Mất kết nối mạng", "Disconnected", "已断开").to_string(),
+        Event::Vpn(up) => tr(if *up { "VPN kết nối" } else { "VPN tắt" }, if *up { "VPN connected" } else { "VPN off" }, if *up { "VPN 已连接" } else { "VPN 已关闭" }).to_string(),
         Event::Device { name, .. } | Event::DeviceBattery { name, .. } => name.clone(),
     }
 }
@@ -2959,23 +2961,23 @@ fn list_toast(l: &ConnList) -> Toast {
 
 fn connection_toast(e: Event) -> Toast {
     match e {
-        Event::Radio(RadioType::Wifi, on) => status_toast("Wi-Fi", format!("{} Wi-Fi", if on { tr("Đã bật", "Turned on") } else { tr("Đã tắt", "Turned off") }), "", None, if on { render::ICON_WIFI } else { render::ICON_WIFI_OFF }),
-        Event::Radio(RadioType::Bluetooth, on) => status_toast("Bluetooth", format!("{} Bluetooth", if on { tr("Đã bật", "Turned on") } else { tr("Đã tắt", "Turned off") }), "", None, render::ICON_BT),
-        Event::Radio(RadioType::Mobile, on) => status_toast(tr("Mạng di động", "Mobile data"), format!("{} {}", tr("Mạng di động", "Mobile data"), on_off(on)), "", None, render::ICON_MOBILE),
-        Event::Airplane(on) => status_toast(tr("Chế độ máy bay", "Airplane mode"), format!("{} {}", tr("Chế độ máy bay", "Airplane mode"), on_off(on)), "", None, render::ICON_AIRPLANE),
-        Event::Vpn(up) => status_toast("VPN", tr(if up { "VPN đã kết nối" } else { "VPN đã tắt" }, if up { "VPN connected" } else { "VPN off" }).to_string(), "", None, render::ICON_VPN),
+        Event::Radio(RadioType::Wifi, on) => status_toast("Wi-Fi", format!("{} Wi-Fi", if on { tr("Đã bật", "Turned on", "已开启") } else { tr("Đã tắt", "Turned off", "已关闭") }), "", None, if on { render::ICON_WIFI } else { render::ICON_WIFI_OFF }),
+        Event::Radio(RadioType::Bluetooth, on) => status_toast("Bluetooth", format!("{} Bluetooth", if on { tr("Đã bật", "Turned on", "已开启") } else { tr("Đã tắt", "Turned off", "已关闭") }), "", None, render::ICON_BT),
+        Event::Radio(RadioType::Mobile, on) => status_toast(tr("Mạng di động", "Mobile data", "移动数据"), format!("{} {}", tr("Mạng di động", "Mobile data", "移动数据"), on_off(on)), "", None, render::ICON_MOBILE),
+        Event::Airplane(on) => status_toast(tr("Chế độ máy bay", "Airplane mode", "飞行模式"), format!("{} {}", tr("Chế độ máy bay", "Airplane mode", "飞行模式"), on_off(on)), "", None, render::ICON_AIRPLANE),
+        Event::Vpn(up) => status_toast("VPN", tr(if up { "VPN đã kết nối" } else { "VPN đã tắt" }, if up { "VPN connected" } else { "VPN off" }, if up { "VPN 已连接" } else { "VPN 已关闭" }).to_string(), "", None, render::ICON_VPN),
         Event::Net(Net::Online { name, wifi }) => {
-            let (source, icon) = if wifi { ("Wi-Fi", render::ICON_WIFI) } else { (tr("Mạng", "Network"), render::ICON_ETHERNET) };
-            status_toast(source, format!("{} {name}", tr("Đã kết nối", "Connected to")), "", None, icon)
+            let (source, icon) = if wifi { ("Wi-Fi", render::ICON_WIFI) } else { (tr("Mạng", "Network", "网络"), render::ICON_ETHERNET) };
+            status_toast(source, format!("{} {name}", tr("Đã kết nối", "Connected to", "已连接")), "", None, icon)
         }
-        Event::Net(Net::Limited { name, .. }) => status_toast(tr("Mạng", "Network"), tr("Không có internet", "No internet").to_string(), &name, None, render::ICON_NO_INTERNET),
-        Event::Net(Net::Offline) => status_toast(tr("Mạng", "Network"), tr("Mất kết nối mạng", "Disconnected").to_string(), "", None, render::ICON_NO_INTERNET),
+        Event::Net(Net::Limited { name, .. }) => status_toast(tr("Mạng", "Network", "网络"), tr("Không có internet", "No internet", "无网络").to_string(), &name, None, render::ICON_NO_INTERNET),
+        Event::Net(Net::Offline) => status_toast(tr("Mạng", "Network", "网络"), tr("Mất kết nối mạng", "Disconnected", "已断开").to_string(), "", None, render::ICON_NO_INTERNET),
         Event::Device { name, kind, up, battery } => {
-            let state = if up { tr("Đã kết nối", "Connected") } else { tr("Đã ngắt kết nối", "Disconnected") };
+            let state = if up { tr("Đã kết nối", "Connected", "已连接") } else { tr("Đã ngắt kết nối", "Disconnected", "已断开") };
             Toast { badge: battery.map(|p| format!("{p}%")), ..status_toast("Bluetooth", name, state, None, render::device_icon(kind)) }
         }
         Event::DeviceBattery { name, kind, percent } => {
-            let state = if percent <= connectivity::LOW_BATTERY { tr("Pin yếu, nên sạc", "Low battery, charge soon") } else { tr("Pin", "Battery") };
+            let state = if percent <= connectivity::LOW_BATTERY { tr("Pin yếu, nên sạc", "Low battery, charge soon", "电量低，请充电") } else { tr("Pin", "Battery", "电池") };
             Toast { badge: Some(format!("{percent}%")), ..status_toast("Bluetooth", name, state, None, render::device_icon(kind)) }
         }
     }
@@ -2983,15 +2985,15 @@ fn connection_toast(e: Event) -> Toast {
 
 fn power_toast(e: system::PowerEvent, b: system::Battery) -> Toast {
     use system::PowerEvent::*;
-    let battery = |title: &str, body: &str, icon| Toast { badge: Some(format!("{}%", b.percent)), ..status_toast(tr("Pin", "Battery"), title.to_string(), body, None, icon) };
+    let battery = |title: &str, body: &str, icon| Toast { badge: Some(format!("{}%", b.percent)), ..status_toast(tr("Pin", "Battery", "电池"), title.to_string(), body, None, icon) };
     match e {
-        Plugged => battery(tr("Đang sạc", "Charging"), tr("Đã cắm sạc", "Charger connected"), render::ICON_PLUG),
-        Unplugged => battery(tr("Đã rút sạc", "Unplugged"), tr("Đang dùng pin", "On battery"), render::ICON_UNPLUG),
-        SaverOn => status_toast(tr("Tiết kiệm pin", "Battery saver"), format!("{} {}", tr("Tiết kiệm pin", "Battery saver"), on_off(true)), "", None, render::ICON_SAVER),
-        SaverOff => status_toast(tr("Tiết kiệm pin", "Battery saver"), format!("{} {}", tr("Tiết kiệm pin", "Battery saver"), on_off(false)), "", None, render::ICON_SAVER),
-        Low => battery(tr("Pin yếu", "Low battery"), tr("Nên cắm sạc", "Plug in soon"), render::ICON_BATTERY_LOW),
-        Critical => battery(tr("Pin rất yếu", "Battery critical"), tr("Cắm sạc ngay", "Plug in now"), render::ICON_BATTERY_LOW),
-        Full => battery(tr("Đã sạc đầy", "Fully charged"), tr("Có thể rút sạc", "You can unplug"), render::ICON_BATTERY),
+        Plugged => battery(tr("Đang sạc", "Charging", "正在充电"), tr("Đã cắm sạc", "Charger connected", "已接入电源"), render::ICON_PLUG),
+        Unplugged => battery(tr("Đã rút sạc", "Unplugged", "已拔下电源"), tr("Đang dùng pin", "On battery", "使用电池"), render::ICON_UNPLUG),
+        SaverOn => status_toast(tr("Tiết kiệm pin", "Battery saver", "省电模式"), format!("{} {}", tr("Tiết kiệm pin", "Battery saver", "省电模式"), on_off(true)), "", None, render::ICON_SAVER),
+        SaverOff => status_toast(tr("Tiết kiệm pin", "Battery saver", "省电模式"), format!("{} {}", tr("Tiết kiệm pin", "Battery saver", "省电模式"), on_off(false)), "", None, render::ICON_SAVER),
+        Low => battery(tr("Pin yếu", "Low battery", "电量低"), tr("Nên cắm sạc", "Plug in soon", "请尽快充电"), render::ICON_BATTERY_LOW),
+        Critical => battery(tr("Pin rất yếu", "Battery critical", "电量极低"), tr("Cắm sạc ngay", "Plug in now", "立即充电"), render::ICON_BATTERY_LOW),
+        Full => battery(tr("Đã sạc đầy", "Fully charged", "已充满"), tr("Có thể rút sạc", "You can unplug", "可以拔掉电源"), render::ICON_BATTERY),
     }
 }
 
@@ -3168,7 +3170,7 @@ fn run() -> windows::core::Result<()> {
 
         let settings = system::load_settings();
         render::set_pages_on(settings.pages);
-        i18n::set_english(settings.english);
+        i18n::set(settings.lang);
         let (time, date) = system::clock();
         let mut app = App {
             hwnd,
@@ -3391,7 +3393,7 @@ mod tests {
         assert_eq!(activity_toast(&a).icon, Some(render::ICON_DONE));
         a.result = Some(false);
         let failed = activity_toast(&a);
-        assert_eq!((failed.icon, failed.title.as_str()), (Some(render::ICON_FAILED), format!("Cargo {}", tr("thất bại", "failed")).as_str()));
+        assert_eq!((failed.icon, failed.title.as_str()), (Some(render::ICON_FAILED), format!("Cargo {}", tr("thất bại", "failed", "失败")).as_str()));
         a.result = None;
         assert_eq!(activity_toast(&a).icon, Some(render::ICON_BUILD), "exit code unknown: only 'ended'");
         (a.result, a.more) = (None, 2);
@@ -3407,17 +3409,17 @@ mod tests {
         let l = conn_list_add(None, &wifi_off, t0, Expect::default());
         assert_eq!((l.head.icon, l.rows.len()), (Some(render::ICON_WIFI_OFF), 0), "alone it is the banner it always was");
         let l = conn_list_add(Some(l), &Event::Vpn(false), later(600), Expect::default());
-        assert_eq!((l.head.title.as_str(), texts(&l)), (format!("{} Wi-Fi", tr("Đã tắt", "Turned off")).as_str(), vec![tr("VPN tắt", "VPN off").to_string()]));
+        assert_eq!((l.head.title.as_str(), texts(&l)), (format!("{} Wi-Fi", tr("Đã tắt", "Turned off", "已关闭")).as_str(), vec![tr("VPN tắt", "VPN off", "VPN 已关闭").to_string()]));
         let mut l = conn_list_add(None, &Event::Airplane(true), t0, Expect::default());
         for (ms, e) in [(100, wifi_off.clone()), (200, Event::Radio(RadioType::Bluetooth, false)), (300, Event::Vpn(false)), (400, wifi_off.clone())] {
             l = conn_list_add(Some(l), &e, later(ms), Expect::default());
         }
         assert_eq!(l.head.icon, Some(render::ICON_AIRPLANE));
-        assert_eq!(texts(&l), [tr("Wi-Fi tắt", "Wi-Fi off"), tr("Bluetooth tắt", "Bluetooth off"), tr("VPN tắt", "VPN off")]);
+        assert_eq!(texts(&l), [tr("Wi-Fi tắt", "Wi-Fi off", "Wi-Fi 关"), tr("Bluetooth tắt", "Bluetooth off", "蓝牙关"), tr("VPN tắt", "VPN off", "VPN 已关闭")]);
         let l = conn_list_add(Some(conn_list_add(None, &wifi_off, t0, Expect::default())), &Event::Airplane(true), later(300), Expect::default());
-        assert_eq!((l.head.icon, texts(&l)), (Some(render::ICON_AIRPLANE), vec![tr("Wi-Fi tắt", "Wi-Fi off").to_string()]));
+        assert_eq!((l.head.icon, texts(&l)), (Some(render::ICON_AIRPLANE), vec![tr("Wi-Fi tắt", "Wi-Fi off", "Wi-Fi 关").to_string()]));
         let l = conn_list_add(Some(l), &Event::Vpn(true), later(300 + ALERT_MS as u64 + 1), Expect::default());
-        assert_eq!((l.head.title.as_str(), l.rows.len()), (tr("VPN đã kết nối", "VPN connected"), 0));
+        assert_eq!((l.head.title.as_str(), l.rows.len()), (tr("VPN đã kết nối", "VPN connected", "VPN 已连接"), 0));
     }
 
     #[test]
@@ -3427,8 +3429,8 @@ mod tests {
         let at = |ms: u64| t0 + Duration::from_millis(ms);
         let online = Event::Net(Net::Online { name: "JihoonKim".into(), wifi: true });
         let shown = |l: &ConnList| l.rows_shown().into_iter().map(|r| (r.text, r.state)).collect::<Vec<_>>();
-        let (net, connected) = (tr("Kết nối mạng", "Network connection").to_string(), format!("{} JihoonKim", tr("Đã kết nối", "Connected to")));
-        let (wifi_on, bt_on, vpn_on) = (tr("Wi-Fi bật", "Wi-Fi on").to_string(), tr("Bluetooth bật", "Bluetooth on").to_string(), tr("VPN kết nối", "VPN connected").to_string());
+        let (net, connected) = (tr("Kết nối mạng", "Network connection", "网络连接").to_string(), format!("{} JihoonKim", tr("Đã kết nối", "Connected to", "已连接")));
+        let (wifi_on, bt_on, vpn_on) = (tr("Wi-Fi bật", "Wi-Fi on", "Wi-Fi 开").to_string(), tr("Bluetooth bật", "Bluetooth on", "蓝牙开").to_string(), tr("VPN kết nối", "VPN connected", "VPN 已连接").to_string());
         let mut l = conn_list_add(None, &Event::Airplane(false), t0, Expect { vpn: true, ..Expect::default() });
         assert!(shown(&l).is_empty() && !l.pending(), "airplane off settles alone first: no network or VPN step yet");
         l = conn_list_add(Some(l), &Event::Radio(RadioType::Wifi, true), at(100), Expect { vpn: true, ..Expect::default() });
@@ -3461,13 +3463,13 @@ mod tests {
         let mut l = conn_list_add(None, &Event::Radio(RadioType::Wifi, true), t0, Expect { vpn: true, ..Expect::default() });
         assert!(!l.expire(at(WAIT_MAX_MS as u64 - 1)));
         assert!(l.expire(at(WAIT_MAX_MS as u64)));
-        assert_eq!(shown(&l), [(tr("Không kết nối được", "Could not connect").to_string(), Failed)], "the VPN cannot come without it");
+        assert_eq!(shown(&l), [(tr("Không kết nối được", "Could not connect", "无法连接").to_string(), Failed)], "the VPN cannot come without it");
         assert!(!l.pending() && l.fresh(at(WAIT_MAX_MS as u64 + ALERT_MS as u64 - 1)) && !l.fresh(at(WAIT_MAX_MS as u64 + ALERT_MS as u64 + 1)));
         let mut l = conn_list_add(None, &Event::Radio(RadioType::Wifi, true), t0, Expect { vpn: true, ..Expect::default() });
         l = conn_list_add(Some(l), &Event::Net(Net::Limited { name: "Cafe".into(), wifi: true }), at(9000), Expect { vpn: true, ..Expect::default() });
-        assert_eq!(shown(&l), [(tr("Không có internet", "No internet").to_string(), Failed)]);
+        assert_eq!(shown(&l), [(tr("Không có internet", "No internet", "无网络").to_string(), Failed)]);
         l = conn_list_add(Some(l), &Event::Net(Net::Online { name: "Cafe".into(), wifi: true }), at(12_000), Expect { vpn: true, ..Expect::default() });
-        assert_eq!(shown(&l), [(format!("{} Cafe", tr("Đã kết nối", "Connected to")), Done)]);
+        assert_eq!(shown(&l), [(format!("{} Cafe", tr("Đã kết nối", "Connected to", "已连接")), Done)]);
         let mut l = conn_list_add(None, &Event::Radio(RadioType::Wifi, true), t0, Expect { vpn: true, ..Expect::default() });
         l = conn_list_add(Some(l), &Event::Radio(RadioType::Wifi, false), at(500), Expect { vpn: true, ..Expect::default() });
         assert!(!l.pending());
@@ -3514,7 +3516,7 @@ mod tests {
         let known = vec![("WH-1000XM5".to_string(), Headphones), ("MX Master 3".to_string(), Mouse)];
         let air = Expect { vpn: true, devices: &known };
         let states = |l: &ConnList| l.rows_shown().into_iter().map(|r| (r.text, r.state)).collect::<Vec<_>>();
-        let (wifi_on, bt_on, net) = (tr("Wi-Fi bật", "Wi-Fi on").to_string(), tr("Bluetooth bật", "Bluetooth on").to_string(), tr("Kết nối mạng", "Network connection").to_string());
+        let (wifi_on, bt_on, net) = (tr("Wi-Fi bật", "Wi-Fi on", "Wi-Fi 开").to_string(), tr("Bluetooth bật", "Bluetooth on", "蓝牙开").to_string(), tr("Kết nối mạng", "Network connection", "网络连接").to_string());
         let mut l = conn_list_add(None, &Event::Airplane(false), t0, air);
         assert!(states(&l).is_empty(), "airplane off alone first: no line waits for the radios or the remembered devices");
         l = conn_list_add(Some(l), &Event::Radio(RadioType::Wifi, true), at(100), air);
@@ -3593,10 +3595,10 @@ mod tests {
             assert_eq!(l.head.icon, Some(render::ICON_AIRPLANE), "order {n}");
             let texts: Vec<String> = rows.iter().map(|r| r.text.clone()).collect();
             let expected = [
-                tr("Wi-Fi bật", "Wi-Fi on").to_string(),
-                tr("Bluetooth bật", "Bluetooth on").to_string(),
-                format!("{} W", tr("Đã kết nối", "Connected to")),
-                tr("VPN kết nối", "VPN connected").to_string(),
+                tr("Wi-Fi bật", "Wi-Fi on", "Wi-Fi 开").to_string(),
+                tr("Bluetooth bật", "Bluetooth on", "蓝牙开").to_string(),
+                format!("{} W", tr("Đã kết nối", "Connected to", "已连接")),
+                tr("VPN kết nối", "VPN connected", "VPN 已连接").to_string(),
             ];
             assert_eq!(texts, expected, "order {n}");
             assert!(rows.iter().all(|r| r.state == RowState::Done && r.icon.is_none()) && !l.pending(), "order {n}: {rows:?}");
@@ -3660,13 +3662,13 @@ mod tests {
         let shown = |l: &ConnList| l.rows_shown().into_iter().map(|r| (r.text, r.state)).collect::<Vec<_>>();
         let mut l = conn_list_add(None, &Event::Radio(RadioType::Bluetooth, false), t0, Expect::default());
         l = conn_list_add(Some(l), &Event::Radio(RadioType::Bluetooth, true), at(300), Expect::default());
-        assert_eq!(l.head.title, format!("{} Bluetooth", tr("Đã bật", "Turned on")));
+        assert_eq!(l.head.title, format!("{} Bluetooth", tr("Đã bật", "Turned on", "已开启")));
         assert!(l.rows_shown().is_empty());
         let mut l = conn_list_add(None, &Event::Radio(RadioType::Wifi, false), t0, vpn);
         l = conn_list_add(Some(l), &Event::Vpn(false), at(100), vpn);
         l = conn_list_add(Some(l), &Event::Radio(RadioType::Wifi, true), at(400), vpn);
-        assert_eq!(l.head.title, format!("{} Wi-Fi", tr("Đã bật", "Turned on")));
-        assert_eq!(shown(&l), [(tr("Kết nối mạng", "Network connection").to_string(), Wait), ("VPN".to_string(), Todo)]);
+        assert_eq!(l.head.title, format!("{} Wi-Fi", tr("Đã bật", "Turned on", "已开启")));
+        assert_eq!(shown(&l), [(tr("Kết nối mạng", "Network connection", "网络连接").to_string(), Wait), ("VPN".to_string(), Todo)]);
         l = conn_list_add(Some(l), &Event::Net(Net::Online { name: "W".into(), wifi: true }), at(2000), vpn);
         l = conn_list_add(Some(l), &Event::Vpn(true), at(3000), vpn);
         assert!(!l.pending() && shown(&l).iter().all(|(_, s)| *s == Done));
@@ -3674,12 +3676,12 @@ mod tests {
         for (ms, e) in [(100, Event::Vpn(false)), (200, Event::Radio(RadioType::Wifi, false)), (300, Event::Radio(RadioType::Wifi, true))] {
             l = conn_list_add(Some(l), &e, at(ms), vpn);
         }
-        assert_eq!(l.head.title, format!("{} Wi-Fi", tr("Đã bật", "Turned on")));
-        assert_eq!(shown(&l), [(tr("Kết nối mạng", "Network connection").to_string(), Wait), ("VPN".to_string(), Todo)]);
+        assert_eq!(l.head.title, format!("{} Wi-Fi", tr("Đã bật", "Turned on", "已开启")));
+        assert_eq!(shown(&l), [(tr("Kết nối mạng", "Network connection", "网络连接").to_string(), Wait), ("VPN".to_string(), Todo)]);
         let mut l = conn_list_add(None, &Event::Radio(RadioType::Wifi, true), t0, vpn);
         l = conn_list_add(Some(l), &Event::Net(Net::Online { name: "W".into(), wifi: true }), at(1000), vpn);
         l = conn_list_add(Some(l), &Event::Radio(RadioType::Wifi, false), at(2000), vpn);
-        assert_eq!(l.head.title, format!("{} Wi-Fi", tr("Đã tắt", "Turned off")));
+        assert_eq!(l.head.title, format!("{} Wi-Fi", tr("Đã tắt", "Turned off", "已关闭")));
         assert!(l.rows_shown().is_empty());
     }
 
@@ -3694,7 +3696,7 @@ mod tests {
         }
         assert!(!l.pending() && l.domain == Domain::Air);
         let w = conn_list_add(Some(l), &Event::Radio(RadioType::Wifi, false), at(2000), vpn);
-        assert_eq!((w.domain, w.head.title.clone()), (Domain::Net, format!("{} Wi-Fi", tr("Đã tắt", "Turned off"))));
+        assert_eq!((w.domain, w.head.title.clone()), (Domain::Net, format!("{} Wi-Fi", tr("Đã tắt", "Turned off", "已关闭"))));
         let b = conn_list_add(Some(w), &Event::Radio(RadioType::Bluetooth, false), at(2200), vpn);
         assert_eq!(b.domain, Domain::Bt);
         let l = conn_list_add(None, &Event::Airplane(false), t0, vpn);
@@ -3732,7 +3734,7 @@ mod tests {
             for (ms, e) in [(500, &online), (900, &Event::Vpn(true)), (1000, &online), (1100, &Event::Vpn(true)), (1200, &Event::Radio(RadioType::Wifi, true)), (1300, &online)] {
                 l = conn_list_add(Some(l), e, at(ms), vpn);
             }
-            let texts: Vec<String> = l.rows_shown().into_iter().map(|r| r.text).filter(|t| t.starts_with(tr("Đã kết nối", "Connected to")) || t.contains("VPN")).collect();
+            let texts: Vec<String> = l.rows_shown().into_iter().map(|r| r.text).filter(|t| t.starts_with(tr("Đã kết nối", "Connected to", "已连接")) || t.contains("VPN")).collect();
             assert_eq!(texts.len(), 2, "{texts:?}");
         }
     }
@@ -3804,13 +3806,13 @@ mod tests {
     #[test]
     fn a_download_banner_names_the_file_and_ends_with_a_tick() {
         let mut a = activity::LiveActivity { kind: activity::ActivityKind::Download, title: String::new(), detail: "196.6 MB".into(), progress: None, result: None, file: None, more: 0 };
-        assert_eq!(activity_toast(&a).title, tr("Đã dừng tải xuống", "Download stopped"));
+        assert_eq!(activity_toast(&a).title, tr("Đã dừng tải xuống", "Download stopped", "已停止下载"));
         a.title = "model.gguf".into();
-        assert_eq!(activity_toast(&a).title, format!("{}: model.gguf", tr("Đã dừng tải xuống", "Download stopped")));
+        assert_eq!(activity_toast(&a).title, format!("{}: model.gguf", tr("Đã dừng tải xuống", "Download stopped", "已停止下载")));
         assert_eq!(activity_toast(&a).icon, Some(render::ICON_DOWNLOAD), "vanished without a file: no tick");
         a.result = Some(true);
         let done = activity_toast(&a);
-        assert_eq!((done.title.as_str(), done.icon), (tr("Tải xuống hoàn tất", "Download complete"), Some(render::ICON_DONE)));
+        assert_eq!((done.title.as_str(), done.icon), (tr("Tải xuống hoàn tất", "Download complete", "下载完成"), Some(render::ICON_DONE)));
         assert_eq!(done.body, "model.gguf · 196.6 MB");
     }
 

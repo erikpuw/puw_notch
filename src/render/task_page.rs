@@ -41,10 +41,10 @@ const SLOTS: [(u8, f32); 1] = [(task::SLOT_BOOT, 54.0)];
 
 fn repeat_label(r: task::Repeat) -> &'static str {
     match r {
-        task::Repeat::Once => tr("1 lần", "Once"),
-        task::Repeat::Weekly => tr("Tuần", "Week"),
-        task::Repeat::Monthly => tr("Tháng", "Month"),
-        task::Repeat::Quarterly => tr("Quý", "Qtr"),
+        task::Repeat::Once => tr("1 lần", "Once", "单次"),
+        task::Repeat::Weekly => tr("Tuần", "Week", "周"),
+        task::Repeat::Monthly => tr("Tháng", "Month", "月"),
+        task::Repeat::Quarterly => tr("Quý", "Qtr", "季度"),
     }
 }
 
@@ -107,14 +107,14 @@ pub(super) fn status_color(st: Status) -> (f32, f32, f32) {
 pub(super) fn due_label(tasks: &Tasks, i: usize, now: u64) -> String {
     let due = tasks.items[i].due;
     match tasks.status(i, now) {
-        Status::Done => tr("đã làm", "done").to_string(),
-        Status::Late(0) => format!("{} {:02}:{:02}", tr("trễ", "late"), due / 100 % 100, due % 100),
-        Status::Late(d) => if crate::i18n::english() { format!("{d} day{} late", if d == 1 { "" } else { "s" }) } else { format!("trễ {d} ngày") },
+        Status::Done => tr("đã làm", "done", "完成").to_string(),
+        Status::Late(0) => format!("{} {:02}:{:02}", tr("trễ", "late", "逾期"), due / 100 % 100, due % 100),
+        Status::Late(d) => match crate::i18n::lang() { crate::i18n::Lang::Vi => format!("trễ {d} ngày"), crate::i18n::Lang::En => format!("{d} day{} late", if d == 1 { "" } else { "s" }), crate::i18n::Lang::Zh => format!("逾期 {d} 天") },
         Status::Today => format!("{:02}:{:02}", due / 100 % 100, due % 100),
         Status::Waiting => {
             let date = task::date_of(due);
             let (y, m, d) = ((date / 10_000) as i32, date / 100 % 100, date % 100);
-            format!("{} {d}/{m}", crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::english()))
+            format!("{} {d}/{m}", crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::lang()))
         }
     }
 }
@@ -145,17 +145,17 @@ impl Renderer {
         let (center, lead, trail) = (DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING);
         let solid = |c: (f32, f32, f32), a: f32| color(c.0, c.1, c.2, a);
         let rect_of = |b: Button| btns.iter().find(|(x, _)| *x == b).map(|(_, r)| *r);
-        let english = crate::i18n::english();
+        let lang = crate::i18n::lang();
         let now = tv.now;
         let today = task::date_of(now);
         unsafe {
-            text(tr("TUẦN NÀY", "THIS WEEK"), F_LABEL, rect(cl, HEAD_Y * s, cl + WEEK_W * s, (HEAD_Y + 16.0) * s), lead, grey(0.45, a))?;
+            text(tr("TUẦN NÀY", "THIS WEEK", "本周"), F_LABEL, rect(cl, HEAD_Y * s, cl + WEEK_W * s, (HEAD_Y + 16.0) * s), lead, grey(0.45, a))?;
             let monday = task::week_start(today);
             let dots = tasks.week(monday, now);
             let col = WEEK_W / 7.0;
             for k in 0..7u32 {
                 let x = cl + k as f32 * col * s;
-                text(crate::calendar::weekday_short(k, english), F_LABEL, rect(x, 52.0 * s, x + col * s, 67.0 * s), center, grey(0.55, a))?;
+                text(crate::calendar::weekday_short(k, lang), F_LABEL, rect(x, 52.0 * s, x + col * s, 67.0 * s), center, grey(0.55, a))?;
                 let date = task::days_after(monday, k);
                 let mx = (x + col * s / 2.0).round();
                 let my = (DAYS_Y * s).round();
@@ -172,11 +172,13 @@ impl Renderer {
                 }
             }
             let due_today = (0..tasks.items.len()).filter(|&i| matches!(tasks.status(i, now), Status::Today | Status::Late(0))).count();
-            let summary = match (due_today, english) {
-                (0, false) => "Hôm nay trống".to_string(),
-                (0, true) => "Nothing today".to_string(),
-                (n, false) => format!("{n} task hôm nay"),
-                (n, true) => format!("{n} task{} today", if n == 1 { "" } else { "s" }),
+            let summary = match (due_today, lang) {
+                (0, crate::i18n::Lang::Vi) => "Hôm nay trống".to_string(),
+                (0, crate::i18n::Lang::En) => "Nothing today".to_string(),
+                (0, crate::i18n::Lang::Zh) => "今天没有任务".to_string(),
+                (n, crate::i18n::Lang::Vi) => format!("{n} task hôm nay"),
+                (n, crate::i18n::Lang::En) => format!("{n} task{} today", if n == 1 { "" } else { "s" }),
+                (n, crate::i18n::Lang::Zh) => format!("今天 {n} 个任务"),
             };
             let sy = 104.0;
             let dot_c = if due_today > 0 { YELLOW } else { GREEN };
@@ -186,10 +188,10 @@ impl Renderer {
             let line = |y: f32| rect(cl + 14.0 * s, (sy + y) * s, cl + WEEK_W * s, (sy + y + 16.0) * s);
             match next {
                 Some(i) => {
-                    text(&format!("{} {}", tr("Kế tiếp:", "Next:"), due_label(tasks, i, now)), F_LABEL, line(20.0), lead, grey(0.55, a))?;
+                    text(&format!("{} {}", tr("Kế tiếp:", "Next:", "接下来："), due_label(tasks, i, now)), F_LABEL, line(20.0), lead, grey(0.55, a))?;
                     text(&tasks.items[i].title, F_LABEL, line(36.0), lead, grey(0.85, a))?;
                 }
-                None => text(tr("Không có task sắp tới", "Nothing coming up"), F_LABEL, line(20.0), lead, grey(0.55, a))?,
+                None => text(tr("Không có task sắp tới", "Nothing coming up", "没有即将到期的事项"), F_LABEL, line(20.0), lead, grey(0.55, a))?,
             }
 
             let dx = cl + DIVIDER_X * s;
@@ -197,7 +199,7 @@ impl Renderer {
 
             let x0 = cl + LIST_X * s;
             let n = tasks.items.len();
-            text(&format!("{} · {n}", tr("Đã lên lịch", "Scheduled")), F_LABEL, rect(x0, HEAD_Y * s, cr - 70.0 * s, (HEAD_Y + 20.0) * s), lead, grey(0.6, a))?;
+            text(&format!("{} · {n}", tr("Đã lên lịch", "Scheduled", "已计划")), F_LABEL, rect(x0, HEAD_Y * s, cr - 70.0 * s, (HEAD_Y + 20.0) * s), lead, grey(0.6, a))?;
             if let Some(sb) = rect_of(Button::TaskSwitch) {
                 let rad = (sb.bottom - sb.top) / 2.0;
                 let t = self.task_switch.unwrap_or(if tasks.enabled { 1.0 } else { 0.0 });
@@ -216,8 +218,8 @@ impl Renderer {
                 text(ICON_EDIT, F_SMALL_ICON, eb, center, grey(if hovered == Some(Button::TaskEdit) { 1.0 } else { 0.6 }, a))?;
             }
             if n == 0 {
-                text(tr("Chưa có task nào", "No tasks yet"), F_BODY, rect(x0, (TASK_ROW_Y + 22.0) * s, cr, (TASK_ROW_Y + 40.0) * s), center, grey(0.7, a))?;
-                text(tr("Bấm nút sửa để thêm", "Tap edit to add one"), F_LABEL, rect(x0, (TASK_ROW_Y + 40.0) * s, cr, (TASK_ROW_Y + 56.0) * s), center, grey(0.5, a))?;
+                text(tr("Chưa có task nào", "No tasks yet", "还没有任务"), F_BODY, rect(x0, (TASK_ROW_Y + 22.0) * s, cr, (TASK_ROW_Y + 40.0) * s), center, grey(0.7, a))?;
+                text(tr("Bấm nút sửa để thêm", "Tap edit to add one", "点编辑按钮添加"), F_LABEL, rect(x0, (TASK_ROW_Y + 40.0) * s, cr, (TASK_ROW_Y + 56.0) * s), center, grey(0.5, a))?;
                 return Ok(());
             }
             let order = tasks.order(now);
@@ -276,7 +278,7 @@ impl Renderer {
         let n = tasks.items.len();
         let sel = picked(tv.sel, n);
         unsafe {
-            draw_input(tr("Thêm task…", "Add a task…"))?;
+            draw_input(tr("Thêm task…", "Add a task…", "添加任务…"))?;
             for (row, i) in (scroll..n.min(scroll + TASK_ROWS)).enumerate() {
                 let top = (EDIT_ROW_Y + row as f32 * EDIT_ROW_H) * s;
                 let row_r = rect(cl, top, cl + EDIT_LIST_W * s, top + EDIT_ROW_H * s);
@@ -301,12 +303,12 @@ impl Renderer {
             if let Some(bb) = rect_of(Button::TaskBack) {
                 let hot = hovered == Some(Button::TaskBack);
                 rt.FillRoundedRectangle(&rounded(bb, (bb.bottom - bb.top) / 2.0), &self.brush(if hot { solid(GREEN, a) } else { color(GREEN.0, GREEN.1, GREEN.2, a * 0.85) })?);
-                text(tr("Xong", "Done"), F_LABEL, rect(bb.left, bb.top - 1.0 * s, bb.right, bb.bottom - 1.0 * s), center, color(0.02, 0.13, 0.04, a))?;
+                text(tr("Xong", "Done", "完成"), F_LABEL, rect(bb.left, bb.top - 1.0 * s, bb.right, bb.bottom - 1.0 * s), center, color(0.02, 0.13, 0.04, a))?;
             }
             let px = cl + PANE_X * s;
             let Some(i) = sel else {
-                text(tr("Gõ tên task vào ô bên trái", "Type a task on the left"), F_BODY, rect(px, 70.0 * s, cr, 90.0 * s), center, grey(0.7, a))?;
-                text(tr("rồi nhấn Enter", "and press Enter"), F_LABEL, rect(px, 90.0 * s, cr, 106.0 * s), center, grey(0.5, a))?;
+                text(tr("Gõ tên task vào ô bên trái", "Type a task on the left", "在左侧输入任务"), F_BODY, rect(px, 70.0 * s, cr, 90.0 * s), center, grey(0.7, a))?;
+                text(tr("rồi nhấn Enter", "and press Enter", "后按 Enter"), F_LABEL, rect(px, 90.0 * s, cr, 106.0 * s), center, grey(0.5, a))?;
                 return Ok(());
             };
             let t = &tasks.items[i];
@@ -333,10 +335,10 @@ impl Renderer {
             };
             let label = |y: f32, l: &str| text(l, F_LABEL, rect(px, (y - 1.0) * s, px + PANE_LABEL_W * s, (y + STEP - 1.0) * s), lead, grey(0.6, a));
             if let Some((vy, vm)) = tv.pick {
-                let english = crate::i18n::english();
+                let lang = crate::i18n::lang();
                 let today = task::date_of(tv.now);
                 let head = rect(px + STEP * s, PICK_HEAD_Y * s, cr - STEP * s, (PICK_HEAD_Y + STEP) * s);
-                text(&crate::calendar::month_title(vy, vm, english), F_TITLE, head, center, grey(1.0, a))?;
+                text(&crate::calendar::month_title(vy, vm, lang), F_TITLE, head, center, grey(1.0, a))?;
                 let can_back = vy * 12 + vm as i32 > (today / 10_000) as i32 * 12 + (today / 100 % 100) as i32;
                 for (b, glyph, on) in [(Button::TaskPickMonth(-1), ICON_LEFT, can_back), (Button::TaskPickMonth(1), ICON_RIGHT, true)] {
                     if let Some(r) = rect_of(b) {
@@ -347,7 +349,7 @@ impl Renderer {
                 let col = (cr - px) / 7.0;
                 for k in 0..7u32 {
                     let x = px + k as f32 * col;
-                    text(crate::calendar::weekday_short(k, english), F_LABEL, rect(x, PICK_WEEK_Y * s, x + col, (PICK_WEEK_Y + 14.0) * s), center, grey(0.46, a))?;
+                    text(crate::calendar::weekday_short(k, lang), F_LABEL, rect(x, PICK_WEEK_Y * s, x + col, (PICK_WEEK_Y + 14.0) * s), center, grey(0.46, a))?;
                 }
                 let chosen = task::date_of(t.due);
                 for c in 0..42usize {
@@ -377,16 +379,16 @@ impl Renderer {
                 rt.FillRoundedRectangle(&rounded(nb, 6.0 * s), &self.brush(grey(if hot { 0.14 } else { 0.1 }, a))?);
                 text(&t.title, F_TITLE, rect(nb.left + 8.0 * s, nb.top - 1.0 * s, nb.right - 6.0 * s, nb.bottom - 1.0 * s), lead, grey(1.0, a))?;
             }
-            label(REPEAT_Y, tr("Lặp", "Repeat"))?;
+            label(REPEAT_Y, tr("Lặp", "Repeat", "重复"))?;
             for (rep, _) in REPEATS {
                 chip(Button::TaskRepeat(rep), repeat_label(rep), t.repeat == rep)?;
             }
-            label(DUE_Y, tr("Hạn", "Due"))?;
+            label(DUE_Y, tr("Hạn", "Due", "到期"))?;
             stepper(Button::TaskHour(-1), ICON_MINUS)?;
             stepper(Button::TaskHour(1), ICON_PLUS)?;
             let date = task::date_of(t.due);
             let (y, m, d) = ((date / 10_000) as i32, date / 100 % 100, date % 100);
-            let day = format!("{} {d}/{m}", crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::english()));
+            let day = format!("{} {d}/{m}", crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::lang()));
             if let Some(db) = rect_of(Button::TaskDueOpen) {
                 let hot = hovered == Some(Button::TaskDueOpen);
                 rt.FillRoundedRectangle(&rounded(db, (db.bottom - db.top) / 2.0), &self.brush(grey(if hot { 0.2 } else { 0.12 }, a))?);
@@ -395,18 +397,18 @@ impl Renderer {
             }
             let hx = px + (PANE_LABEL_W + 3.0 * STEP + DATE_W + 6.0) * s;
             text(&format!("{:02}:{:02}", t.due / 100 % 100, t.due % 100), F_LABEL, rect(hx, (DUE_Y - 1.0) * s, hx + TIME_W * s, (DUE_Y + STEP - 1.0) * s), center, grey(1.0, a))?;
-            label(SLOT_Y, tr("Nhắc", "Remind"))?;
+            label(SLOT_Y, tr("Nhắc", "Remind", "提醒"))?;
             for (slot, _) in SLOTS {
-                chip(Button::TaskSlot(slot), tr("Mở máy", "Startup"), t.slots & slot != 0)?;
+                chip(Button::TaskSlot(slot), tr("Mở máy", "Startup", "开机"), t.slots & slot != 0)?;
             }
-            label(SNOOZE_Y, tr("Chưa làm", "Not yet"))?;
+            label(SNOOZE_Y, tr("Chưa làm", "Not yet", "未完成"))?;
             stepper(Button::TaskSnooze(-1), ICON_MINUS)?;
             stepper(Button::TaskSnooze(1), ICON_PLUS)?;
             let x = px + (PANE_LABEL_W + STEP) * s;
-            text(&format!("{} {}", t.snooze, tr("phút", "min")), F_LABEL, rect(x, (SNOOZE_Y - 1.0) * s, x + SNOOZE_W * s, (SNOOZE_Y + STEP - 1.0) * s), center, grey(1.0, a))?;
+            text(&format!("{} {}", t.snooze, tr("phút", "min", "分钟")), F_LABEL, rect(x, (SNOOZE_Y - 1.0) * s, x + SNOOZE_W * s, (SNOOZE_Y + STEP - 1.0) * s), center, grey(1.0, a))?;
             if let Some(db) = rect_of(Button::TaskDelete) {
                 let hot = hovered == Some(Button::TaskDelete);
-                text(tr("Xoá", "Delete"), F_LABEL, rect(db.left, db.top - 1.0 * s, db.right, db.bottom - 1.0 * s), DWRITE_TEXT_ALIGNMENT_TRAILING, solid(RED, if hot { a } else { a * 0.8 }))?;
+                text(tr("Xoá", "Delete", "删除"), F_LABEL, rect(db.left, db.top - 1.0 * s, db.right, db.bottom - 1.0 * s), DWRITE_TEXT_ALIGNMENT_TRAILING, solid(RED, if hot { a } else { a * 0.8 }))?;
             }
         }
         Ok(())

@@ -65,7 +65,7 @@ impl Renderer {
             let Some(_) = ends else {
                 let r = rect(cl, CARDS_TOP * s, cr, (CARDS_TOP + CARDS_H) * s);
                 rt.FillRoundedRectangle(&rounded(r, 14.0 * s), &self.brush(grey(0.11, a))?);
-                text(crate::i18n::tr("Chưa thấy Claude, Codex hay Antigravity trên máy này", "No Claude, Codex or Antigravity found on this PC"), F_LABEL, r, center, grey(0.6, a))?;
+                text(crate::i18n::tr("Chưa thấy Claude, Codex hay Antigravity trên máy này", "No Claude, Codex or Antigravity found on this PC", "这台电脑上未找到 Claude、Codex 或 Antigravity"), F_LABEL, r, center, grey(0.6, a))?;
                 return Ok(());
             };
             for (i, app) in APPS.iter().enumerate() {
@@ -122,7 +122,7 @@ impl Renderer {
                     let name_w = width(window, F_BIG);
                     text(&format!("{}%", shown(bar.used).round()), F_LABEL, rect(x0 + name_w + 8.0 * s, y + 8.0 * s, cr, y + 28.0 * s), lead, solid(tone, a))?;
                     if bar.resets_at > 0 {
-                        let left = format!("{} {}", crate::i18n::tr("còn", "in"), usage::in_words(bar.resets_at, now));
+                        let left = format!("{} {}", crate::i18n::tr("còn", "in", "还有"), usage::in_words(bar.resets_at, now));
                         text(&left, F_LABEL, rect(x0, y + 8.0 * s, cr, y + 28.0 * s), trail, grey(0.5, a))?;
                     }
                     let track = rect(x0, y + 34.0 * s, cr, y + 38.0 * s);
@@ -131,7 +131,7 @@ impl Renderer {
                     rt.FillRoundedRectangle(&rounded(rect(track.left, track.top, to, track.bottom), 2.0 * s), &self.brush(solid(tone, a))?);
                 }
                 if let Some(at) = stale {
-                    let ago = format!("{} {}", crate::i18n::tr("Số cũ", "Old"), usage::in_words(now, at));
+                    let ago = format!("{} {}", crate::i18n::tr("Số cũ", "Old", "旧"), usage::in_words(now, at));
                     text(&ago, F_LABEL, rect(x0, 152.0 * s, cr, 168.0 * s), lead, grey(0.42, a))?;
                 }
                 return Ok(());

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::i18n::{english, tr};
+use crate::i18n::{tr, Lang};
 use crate::task::{self, Status, Tasks};
 
 pub const LOCK: Duration = Duration::from_secs(1);
@@ -71,17 +71,17 @@ pub fn alert_rows(tasks: &Tasks, shown: &[usize], now: u64) -> Vec<AlertRow> {
             let status = tasks.status(i, now);
             let date = task::date_of(t.due);
             let (y, m, d) = ((date / 10_000) as i32, date / 100 % 100, date % 100);
-            let wd = crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), english());
+            let wd = crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::lang());
             let when = format!("{wd} {d}/{m}, {:02}:{:02}", t.due / 100 % 100, t.due % 100);
-            let due = format!("{} {when}", tr("Hạn:", "Due"));
+            let due = format!("{} {when}", tr("Hạn:", "Due", "到期"));
             let again = task::later(now, t.snooze);
             let next = format!("{:02}:{:02}", again / 100 % 100, again % 100);
             let left = task::days_left(t.due, now);
             let (kind, big) = match status {
-                Status::Late(0) => (tr("trễ hạn", "late"), tr("Đã quá giờ hạn", "Past due time").to_string()),
-                Status::Late(n) => (tr("trễ hạn", "late"), if english() { format!("{n} day{} late", if n == 1 { "" } else { "s" }) } else { format!("Trễ {n} ngày") }),
-                Status::Today => (tr("đến hạn", "due"), tr("Đến hạn hôm nay", "Due today").to_string()),
-                _ => (tr("sắp đến hạn", "coming up"), if english() { format!("{left} day{} left", if left == 1 { "" } else { "s" }) } else { format!("Còn {left} ngày") }),
+                Status::Late(0) => (tr("trễ hạn", "late", "逾期"), tr("Đã quá giờ hạn", "Past due time", "已过截止时间").to_string()),
+                Status::Late(n) => (tr("trễ hạn", "late", "逾期"), match crate::i18n::lang() { Lang::Vi => format!("Trễ {n} ngày"), Lang::En => format!("{n} day{} late", if n == 1 { "" } else { "s" }), Lang::Zh => format!("逾期{n}天") }),
+                Status::Today => (tr("đến hạn", "due", "到期"), tr("Đến hạn hôm nay", "Due today", "今天到期").to_string()),
+                _ => (tr("sắp đến hạn", "coming up", "即将到期"), match crate::i18n::lang() { Lang::Vi => format!("Còn {left} ngày"), Lang::En => format!("{left} day{} left", if left == 1 { "" } else { "s" }), Lang::Zh => format!("剩余{left}天") }),
             };
             AlertRow { task: i, title: t.title.clone(), kind, due, when, next, big, status, told: t.told, snooze: t.snooze }
         })

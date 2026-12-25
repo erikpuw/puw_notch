@@ -66,7 +66,7 @@ impl Renderer {
                     }
                     let tag_w = if edit_row.is_some() { 58.0 * s } else { 0.0 };
                     if edit_row.is_some() {
-                        text(tr("Đang sửa", "Editing"), F_LABEL, rect(ib.right - tag_w - 8.0 * s, ib.top, ib.right - 10.0 * s, ib.bottom), trail, solid(YELLOW, a))?;
+                        text(tr("Đang sửa", "Editing", "正在编辑"), F_LABEL, rect(ib.right - tag_w - 8.0 * s, ib.top, ib.right - 10.0 * s, ib.bottom), trail, solid(YELLOW, a))?;
                     }
                     let icon_box = rect(ib.left + 8.0 * s, ib.top, ib.left + 26.0 * s, ib.bottom);
                     text(ICON_ADD, F_SMALL_ICON, icon_box, center, grey(0.6, a))?;

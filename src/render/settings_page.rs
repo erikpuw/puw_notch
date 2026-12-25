@@ -112,7 +112,7 @@ impl Renderer {
                 rt.DrawBitmap(logo, Some(&rect(18.0 * s, 20.0 * s, 48.0 * s, 50.0 * s)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             }
             text("PUW Notch", F_TITLE, rect(58.0 * s, 20.0 * s, (NAV_W - 10.0) * s, 37.0 * s), lead, grey(1.0, 1.0))?;
-            text(&format!("{} {}", crate::i18n::tr("Phiên bản", "Version"), v.version), F_LABEL, rect(58.0 * s, 36.0 * s, (NAV_W - 10.0) * s, 52.0 * s), lead, grey(0.45, 1.0))?;
+            text(&format!("{} {}", crate::i18n::tr("Phiên bản", "Version", "版本"), v.version), F_LABEL, rect(58.0 * s, 36.0 * s, (NAV_W - 10.0) * s, 52.0 * s), lead, grey(0.45, 1.0))?;
             for (section, q) in nav_rects() {
                 let b = scaled(q, s);
                 let active = section == v.section;
@@ -221,7 +221,7 @@ impl Renderer {
                             rt.SetTransform(&Matrix3x2::translation(0.0, (-v.scroll + (1.0 - v.pane) * SLIDE) * s));
                             text("21:24", F_TITLE, rect(nl + 18.0 * s, top, nl + 120.0 * s, top + nh), lead, grey(1.0, 1.0))?;
                             rt.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: nr - 26.0 * s, Y: top + nh / 2.0 }, radiusX: 7.0 * s, radiusY: 7.0 * s }, &self.brush(green(1.0))?, 2.5 * s, None);
-                            text(crate::i18n::tr("Xem trước trực tiếp", "Live preview"), F_LABEL, rect(q.left + 14.0 * s, q.bottom - 26.0 * s, q.right, q.bottom - 6.0 * s), lead, grey(1.0, 0.7))
+                            text(crate::i18n::tr("Xem trước trực tiếp", "Live preview", "实时预览"), F_LABEL, rect(q.left + 14.0 * s, q.bottom - 26.0 * s, q.right, q.bottom - 6.0 * s), lead, grey(1.0, 0.7))
                         })?;
                         outline(q, 14.0 * s, 1.0, grey(1.0, 0.08))?;
                     }
@@ -340,26 +340,26 @@ impl Renderer {
                             rt.DrawBitmap(logo, Some(&rect(cx - 34.0 * s, q.top + 14.0 * s, cx + 34.0 * s, q.top + 82.0 * s)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                         }
                         text("PUW Notch", F_BIG, rect(q.left, q.top + 92.0 * s, q.right, q.top + 126.0 * s), center, grey(1.0, 1.0))?;
-                        text(&format!("{} {version}", crate::i18n::tr("Phiên bản", "Version")), F_BODY, rect(q.left, q.top + 126.0 * s, q.right, q.top + 148.0 * s), center, grey(0.6, 1.0))?;
+                        text(&format!("{} {version}", crate::i18n::tr("Phiên bản", "Version", "版本")), F_BODY, rect(q.left, q.top + 126.0 * s, q.right, q.top + 148.0 * s), center, grey(0.6, 1.0))?;
                         for (i, line) in about_lines().iter().enumerate() {
                             let y = q.top + (ABOUT_LINES_TOP + i as f32 * ABOUT_LINE_H) * s;
                             disc(q.left + 56.0 * s, y + 10.0 * s, 2.5 * s, green(1.0))?;
                             text(line, F_BODY, rect(q.left + 68.0 * s, y, q.right - 20.0 * s, y + ABOUT_LINE_H * s), lead, grey(0.78, 1.0))?;
                         }
-                        text(crate::i18n::tr("Thấy PUW Notch có ích thì mời tác giả một ly cà phê.", "If PUW Notch helps, buy the author a coffee."), F_LABEL, rect(q.left, q.top + (ABOUT_BUTTONS_TOP - 30.0) * s, q.right, q.top + (ABOUT_BUTTONS_TOP - 10.0) * s), center, grey(0.6, 1.0))?;
+                        text(crate::i18n::tr("Thấy PUW Notch có ích thì mời tác giả một ly cà phê.", "If PUW Notch helps, buy the author a coffee.", "如果 PUW Notch 对你有用，请作者喝杯咖啡。"), F_LABEL, rect(q.left, q.top + (ABOUT_BUTTONS_TOP - 30.0) * s, q.right, q.top + (ABOUT_BUTTONS_TOP - 10.0) * s), center, grey(0.6, 1.0))?;
                         for (i, (b, action)) in p.targets.iter().enumerate() {
                             let r = scaled(*b, s);
                             let radius = (r.bottom - r.top) / 2.0;
                             let over = hot(*action);
                             if i == 0 {
                                 fill(r, radius, if over { color(0.29, 0.88, 0.38, 1.0) } else { green(1.0) })?;
-                                text(crate::i18n::tr("Mở GitHub", "Open GitHub"), F_TITLE, r, center, color(0.02, 0.18, 0.05, 1.0))?;
+                                text(crate::i18n::tr("Mở GitHub", "Open GitHub", "打开 GitHub"), F_TITLE, r, center, color(0.02, 0.18, 0.05, 1.0))?;
                             } else {
                                 if over {
                                     fill(r, radius, grey(1.0, 0.10))?;
                                 }
                                 outline(r, radius, 1.0, grey(1.0, 0.22))?;
-                                text(if *action == Action::Donate { crate::i18n::tr("Ủng hộ PayPal", "Donate (PayPal)") } else { crate::i18n::tr("Thoát PUW Notch", "Quit PUW Notch") }, F_BODY, r, center, grey(1.0, 1.0))?;
+                                text(if *action == Action::Donate { crate::i18n::tr("Ủng hộ PayPal", "Donate (PayPal)", "捐赠（PayPal）") } else { crate::i18n::tr("Thoát PUW Notch", "Quit PUW Notch", "退出 PUW Notch") }, F_BODY, r, center, grey(1.0, 1.0))?;
                             }
                         }
                     }
@@ -428,7 +428,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (WIDTH as i32, HEIGHT as i32);
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Settings preview"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
-            let model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
+            let model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang: crate::i18n::Lang::Vi, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();

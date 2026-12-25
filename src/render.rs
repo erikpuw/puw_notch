@@ -164,14 +164,14 @@ impl Page {
 
     pub fn name(self) -> &'static str {
         match self {
-            Page::Music => tr("Nhạc", "Music"),
-            Page::Todo => tr("Ghi chú", "Notes"),
-            Page::Focus => tr("Tập trung", "Focus"),
-            Page::Notify => tr("Thông báo", "Notifications"),
-            Page::Health => tr("Sức khỏe", "Health"),
-            Page::Weather => tr("Thời tiết", "Weather"),
-            Page::Usage => tr("Giới hạn", "Limits"),
-            Page::Calendar => tr("Lịch", "Calendar"),
+            Page::Music => tr("Nhạc", "Music", "音乐"),
+            Page::Todo => tr("Ghi chú", "Notes", "笔记"),
+            Page::Focus => tr("Tập trung", "Focus", "专注"),
+            Page::Notify => tr("Thông báo", "Notifications", "通知"),
+            Page::Health => tr("Sức khỏe", "Health", "健康"),
+            Page::Weather => tr("Thời tiết", "Weather", "天气"),
+            Page::Usage => tr("Giới hạn", "Limits", "用量限额"),
+            Page::Calendar => tr("Lịch", "Calendar", "日历"),
             Page::Task => "Task",
             Page::LocalSend => "LocalSend",
         }
@@ -276,13 +276,13 @@ pub enum Button {
 impl Button {
     fn label(self) -> &'static str {
         match self {
-            Self::Previous => tr("Bài trước", "Previous"), Self::PlayPause => tr("Phát / Tạm dừng", "Play / Pause"),
-            Self::Next => tr("Bài tiếp theo", "Next"), Self::Seek => tr("Bấm để tua", "Click to seek"),
-            Self::Lyrics => tr("Lời bài hát", "Lyrics"),
-            Self::Shuffle => tr("Trộn bài", "Shuffle"), Self::Repeat => tr("Lặp lại", "Repeat"),
-            Self::FocusPlay => tr("Bắt đầu / Tạm dừng", "Start / Pause"), Self::FocusReset => tr("Đặt lại đoạn này", "Restart this segment"),
-            Self::FocusSkip => tr("Sang đoạn kế", "Next segment"),
-            Self::SunToggle => tr("Đường đi của mặt trời", "The sun's path"),
+            Self::Previous => tr("Bài trước", "Previous", "上一首"), Self::PlayPause => tr("Phát / Tạm dừng", "Play / Pause", "播放 / 暂停"),
+            Self::Next => tr("Bài tiếp theo", "Next", "下一首"), Self::Seek => tr("Bấm để tua", "Click to seek", "点击跳转"),
+            Self::Lyrics => tr("Lời bài hát", "Lyrics", "歌词"),
+            Self::Shuffle => tr("Trộn bài", "Shuffle", "随机播放"), Self::Repeat => tr("Lặp lại", "Repeat", "重复"),
+            Self::FocusPlay => tr("Bắt đầu / Tạm dừng", "Start / Pause", "开始 / 暂停"), Self::FocusReset => tr("Đặt lại đoạn này", "Restart this segment", "重新开始本段"),
+            Self::FocusSkip => tr("Sang đoạn kế", "Next segment", "下一段"),
+            Self::SunToggle => tr("Đường đi của mặt trời", "The sun's path", "太阳轨迹"),
             _ => "",
         }
     }
@@ -325,9 +325,9 @@ fn focus_chip_w(label: &str) -> f32 {
 
 fn focus_chip_label(kind: focus::Kind) -> &'static str {
     match kind {
-        focus::Kind::Focus => tr("Tập trung", "Focus"),
-        focus::Kind::Short => tr("Nghỉ ngắn", "Short break"),
-        focus::Kind::Long => tr("Nghỉ dài", "Long break"),
+        focus::Kind::Focus => tr("Tập trung", "Focus", "专注"),
+        focus::Kind::Short => tr("Nghỉ ngắn", "Short break", "短休息"),
+        focus::Kind::Long => tr("Nghỉ dài", "Long break", "长休息"),
     }
 }
 
@@ -4334,7 +4334,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (900, 340);
             let english = std::env::var("PUW_README_LANG").is_ok_and(|v| v == "en");
-            crate::i18n::set_english(english);
+            crate::i18n::set(if english { crate::i18n::Lang::En } else { crate::i18n::Lang::Vi });
             let tl = |vi: &'static str, en: &'static str| if english { en } else { vi };
             let en_date = |d: &'static str| if english { match d { "T7, 24/10" => "Sat, 24/10", "T2, 26/10" => "Mon, 26/10", "T5, 29/10" => "Thu, 29/10", "T7, 7/11" => "Sat, 7/11", d => d } } else { d };
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("README shots"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
@@ -4548,7 +4548,7 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (900, 340);
             let english = std::env::var("PUW_README_LANG").is_ok_and(|v| v == "en");
-            crate::i18n::set_english(english);
+            crate::i18n::set(if english { crate::i18n::Lang::En } else { crate::i18n::Lang::Vi });
             let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
             let backdrop = std::fs::read(root.join("target/readme/liquid-backdrop.bgra")).expect("run python tools/readme_shots.py --backdrop first");
             let dir = root.join(if english { "target/readme-en" } else { "target/readme" });
@@ -4695,7 +4695,7 @@ mod tests {
         for english in [false, true] {
             promo_layer(english);
         }
-        crate::i18n::set_english(false);
+        crate::i18n::set(crate::i18n::Lang::Vi);
     }
 
     fn promo_layer(english: bool) {
@@ -4705,7 +4705,7 @@ mod tests {
         use crate::usage::{Bar, Snapshot};
         use std::io::Write;
         use weather::{Now, Place, Sky, State};
-        crate::i18n::set_english(english);
+        crate::i18n::set(if english { crate::i18n::Lang::En } else { crate::i18n::Lang::Vi });
         let tl = |vi: &'static str, en: &'static str| if english { en } else { vi };
         let (w, h, scale, fps, frames) = (1680, 680, 2.0, 30.0, 1149);
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/promo");

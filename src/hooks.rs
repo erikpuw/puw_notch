@@ -67,7 +67,7 @@ pub fn is_on(env: &Env, hook: Hook) -> bool {
 
 pub fn set(env: &Env, hook: Hook, on: bool) -> Result<(), String> {
     if on && !env.app_dir(hook).is_dir() {
-        return Err(tr("chưa cài trên máy này (không thấy thư mục cấu hình)", "does not seem to be installed here (no config folder)").to_string());
+        return Err(tr("chưa cài trên máy này (không thấy thư mục cấu hình)", "does not seem to be installed here (no config folder)", "似乎未安装（没有配置文件夹）").to_string());
     }
     if !on && !env.file(hook).exists() {
         return Ok(());
@@ -92,18 +92,18 @@ pub fn sync_scripts(env: &Env) {
 }
 
 fn write_scripts(env: &Env) -> Result<(), String> {
-    std::fs::create_dir_all(&env.scripts).map_err(|e| format!("{}: {e}", tr("Không tạo được thư mục script", "Could not create the script folder")))?;
-    std::fs::write(env.scripts.join(format!("{APPROVE_NAME}.ps1")), APPROVE_SCRIPT).map_err(|e| format!("{}: {e}", tr("Không ghi được script", "Could not write the script")))
+    std::fs::create_dir_all(&env.scripts).map_err(|e| format!("{}: {e}", tr("Không tạo được thư mục script", "Could not create the script folder", "创建脚本文件夹失败")))?;
+    std::fs::write(env.scripts.join(format!("{APPROVE_NAME}.ps1")), APPROVE_SCRIPT).map_err(|e| format!("{}: {e}", tr("Không ghi được script", "Could not write the script", "写入脚本失败")))
 }
 
 fn read(path: &Path) -> Result<Option<J>, String> {
     match std::fs::read(path) {
         Ok(bytes) => {
-            let text = String::from_utf8(bytes).map_err(|_| format!("{} {}", path.display(), tr("không phải UTF-8", "is not UTF-8")))?;
+            let text = String::from_utf8(bytes).map_err(|_| format!("{} {}", path.display(), tr("không phải UTF-8", "is not UTF-8", "不是 UTF-8 编码")))?;
             match parse(&text) {
                 Ok(root @ J::Obj(_)) => Ok(Some(root)),
-                Ok(_) => Err(format!("{} {}", path.display(), tr("không phải một đối tượng JSON", "is not a JSON object"))),
-                Err(e) => Err(format!("{} {} ({e})", path.display(), tr("không đọc được như JSON", "is not plain JSON"))),
+                Ok(_) => Err(format!("{} {}", path.display(), tr("không phải một đối tượng JSON", "is not a JSON object", "不是 JSON 对象"))),
+                Err(e) => Err(format!("{} {} ({e})", path.display(), tr("không đọc được như JSON", "is not plain JSON", "无法按 JSON 读取"))),
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -122,15 +122,15 @@ fn edit(path: &Path, change: impl FnOnce(&mut J) -> Result<(), String>) -> Resul
     }
     let fail = |what: &str, e: std::io::Error| format!("{what} {}: {e}", path.display());
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| fail(tr("Không tạo được", "Could not create"), e))?;
+        std::fs::create_dir_all(dir).map_err(|e| fail(tr("Không tạo được", "Could not create", "创建失败"), e))?;
     }
     let backup = path.with_extension(format!("{}.{BACKUP_EXT}", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
     if had_file && !backup.exists() {
-        std::fs::copy(path, &backup).map_err(|e| fail(tr("Không sao lưu được", "Could not back up"), e))?;
+        std::fs::copy(path, &backup).map_err(|e| fail(tr("Không sao lưu được", "Could not back up", "备份失败"), e))?;
     }
     let temp = path.with_extension("puw-notch.tmp");
-    std::fs::write(&temp, pretty(&root)).map_err(|e| fail(tr("Không ghi được", "Could not write"), e))?;
-    std::fs::rename(&temp, path).map_err(|e| fail(tr("Không thay được", "Could not replace"), e))
+    std::fs::write(&temp, pretty(&root)).map_err(|e| fail(tr("Không ghi được", "Could not write", "写入失败"), e))?;
+    std::fs::rename(&temp, path).map_err(|e| fail(tr("Không thay được", "Could not replace", "替换失败"), e))
 }
 
 fn group(matcher: Option<&str>, command: &str, timeout: bool) -> J {

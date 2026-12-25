@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
 };
 
-use crate::i18n::{english, tr};
+use crate::i18n::tr;
 use crate::hooks::Hook;
 use crate::notch::{GlassStyle, Style, Theme};
 use crate::render::{Page, Renderer, SettingsView, PAGES};
@@ -85,12 +85,12 @@ pub const SECTIONS: [Section; 6] = [Section::Home, Section::Look, Section::Pages
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
-            Section::Home => tr("Tổng quan", "Overview"),
-            Section::Look => tr("Giao diện", "Look"),
-            Section::Pages => tr("Trang hiển thị", "Pages"),
-            Section::Features => tr("Tính năng", "Features"),
-            Section::System => tr("Hệ thống", "System"),
-            Section::About => tr("Giới thiệu", "About"),
+            Section::Home => tr("Tổng quan", "Overview", "概览"),
+            Section::Look => tr("Giao diện", "Look", "外观"),
+            Section::Pages => tr("Trang hiển thị", "Pages", "页面"),
+            Section::Features => tr("Tính năng", "Features", "功能"),
+            Section::System => tr("Hệ thống", "System", "系统"),
+            Section::About => tr("Giới thiệu", "About", "关于"),
         }
     }
 
@@ -107,11 +107,11 @@ impl Section {
 
     pub fn hint(self) -> String {
         match self {
-            Section::Home => tr("Tình trạng hiện tại của notch. Bấm một thẻ để chỉnh phần đó.", "How the notch is set up now. Click a card to change that part.").into(),
-            Section::Look => tr("Hình dạng notch và hiệu ứng kính mờ. Xem thay đổi ngay bên dưới.", "The notch shape and frosted glass effect. See the change right below.").into(),
-            Section::Pages => tr("Chọn các trang xuất hiện khi mở notch. Luôn giữ lại ít nhất một trang.", "Pick the pages that show when the notch opens. At least one always stays.").into(),
-            Section::Features => tr("Những việc chạy thêm ngoài các trang.", "Extras that run outside the pages.").into(),
-            Section::System => tr("Cách PUW Notch chạy trên máy.", "How PUW Notch runs on this PC.").into(),
+            Section::Home => tr("Tình trạng hiện tại của notch. Bấm một thẻ để chỉnh phần đó.", "How the notch is set up now. Click a card to change that part.", "刘海当前的设置。点击卡片即可修改对应部分。").into(),
+            Section::Look => tr("Hình dạng notch và hiệu ứng kính mờ. Xem thay đổi ngay bên dưới.", "The notch shape and frosted glass effect. See the change right below.", "刘海形状和毛玻璃效果，下方即时预览。").into(),
+            Section::Pages => tr("Chọn các trang xuất hiện khi mở notch. Luôn giữ lại ít nhất một trang.", "Pick the pages that show when the notch opens. At least one always stays.", "选择打开刘海时显示的页面。至少会保留一个。").into(),
+            Section::Features => tr("Những việc chạy thêm ngoài các trang.", "Extras that run outside the pages.", "在各页面之外运行的附加功能。").into(),
+            Section::System => tr("Cách PUW Notch chạy trên máy.", "How PUW Notch runs on this PC.", "PUW Notch 在这台电脑上的运行情况。").into(),
             Section::About => String::new(),
         }
     }
@@ -135,7 +135,7 @@ pub enum Action {
     VolumeKeys,
     Activity,
     Autostart,
-    English(bool),
+    Lang(crate::i18n::Lang),
     OpenRepo,
     Donate,
     Quit,
@@ -163,7 +163,7 @@ pub struct Model {
     pub volume_keys: bool,
     pub activity: bool,
     pub autostart: bool,
-    pub english: bool,
+    pub lang: crate::i18n::Lang,
     pub hooks: [bool; 3],
     pub hook_error: Option<String>,
 }
@@ -244,42 +244,42 @@ pub fn page_glyph(page: Page) -> &'static str {
 
 fn style_name(style: Style) -> &'static str {
     match style {
-        Style::Ears => tr("Tai thỏ", "Ears"),
-        Style::Pill => tr("Viên thuốc", "Pill"),
+        Style::Ears => tr("Tai thỏ", "Ears", "耳朵"),
+        Style::Pill => tr("Viên thuốc", "Pill", "胶囊"),
     }
 }
 
 fn glass_note(m: &Model) -> String {
     if !m.glass {
-        return tr("Kính tắt", "Glass off").into();
+        return tr("Kính tắt", "Glass off", "毛玻璃已关闭").into();
     }
     match m.glass_style {
-        GlassStyle::Raised => tr("Kính nổi, đang bật", "Raised glass, on").into(),
-        GlassStyle::Flat => tr("Kính phẳng, đang bật", "Flat glass, on").into(),
-        GlassStyle::Liquid => tr("Liquid Glass, đang bật", "Liquid Glass, on").into(),
+        GlassStyle::Raised => tr("Kính nổi, đang bật", "Raised glass, on", "凸起毛玻璃，已开启").into(),
+        GlassStyle::Flat => tr("Kính phẳng, đang bật", "Flat glass, on", "平面毛玻璃，已开启").into(),
+        GlassStyle::Liquid => tr("Liquid Glass, đang bật", "Liquid Glass, on", "液态玻璃，已开启").into(),
     }
 }
 
 fn count_text(shown: usize) -> String {
-    if english() { format!("{shown} of {}", PAGES.len()) } else { format!("{shown} trên {}", PAGES.len()) }
+    match crate::i18n::lang() { crate::i18n::Lang::Vi => format!("{shown} trên {}", PAGES.len()), crate::i18n::Lang::En => format!("{shown} of {}", PAGES.len()), crate::i18n::Lang::Zh => format!("{shown}/{}", PAGES.len()) }
 }
 
 fn quick(m: &Model, notes: bool) -> Vec<Item> {
-    let note = |vi: &'static str, en: &'static str| notes.then_some(tr(vi, en));
+    let note = |vi: &'static str, en: &'static str, zh: &'static str| notes.then_some(tr(vi, en, zh));
     vec![
-        Item::Switch { label: tr("Hiệu ứng kính mờ", "Frosted glass effect"), note: note("Tắt để quay về nền đen đặc", "Turn off for solid black"), glyph: None, on: m.glass, action: Action::Glass },
-        Item::Switch { label: tr("Notch tối giản", "Minimal notch"), note: note("Chỉ một vạch mảnh khi nghỉ", "Just a thin line at rest"), glyph: None, on: m.minimal, action: Action::Minimal },
-        Item::Switch { label: tr("Robot khi để yên", "Idle robot"), note: note("Robot hiện trên viên thuốc khi không có gì", "A robot shows on the pill when nothing is going on"), glyph: None, on: m.robot, action: Action::Robot },
+        Item::Switch { label: tr("Hiệu ứng kính mờ", "Frosted glass effect", "毛玻璃效果"), note: note("Tắt để quay về nền đen đặc", "Turn off for solid black", "关闭后改为纯黑底"), glyph: None, on: m.glass, action: Action::Glass },
+        Item::Switch { label: tr("Notch tối giản", "Minimal notch", "极简刘海"), note: note("Chỉ một vạch mảnh khi nghỉ", "Just a thin line at rest", "静止时只显示一条细线"), glyph: None, on: m.minimal, action: Action::Minimal },
+        Item::Switch { label: tr("Robot khi để yên", "Idle robot", "空闲机器人"), note: note("Robot hiện trên viên thuốc khi không có gì", "A robot shows on the pill when nothing is going on", "空闲时胶囊上显示机器人"), glyph: None, on: m.robot, action: Action::Robot },
     ]
 }
 
 fn home(m: &Model) -> Vec<Item> {
     let shown = PAGES.iter().filter(|p| m.pages & p.bit() != 0).count();
     let mut items = vec![
-        Item::Hero { title: tr("Giao diện", "Look"), value: style_name(m.style).into(), note: glass_note(m), go: Section::Look },
-        Item::Stat { title: tr("Trang hiển thị", "Pages shown"), value: count_text(shown), go: Section::Pages },
-        Item::Stat { title: tr("Ngôn ngữ", "Language"), value: if m.english { "English".into() } else { "Tiếng Việt".into() }, go: Section::System },
-        Item::Heading { text: tr("Bật nhanh", "Quick switches"), aside: None },
+        Item::Hero { title: tr("Giao diện", "Look", "外观"), value: style_name(m.style).into(), note: glass_note(m), go: Section::Look },
+        Item::Stat { title: tr("Trang hiển thị", "Pages shown", "显示页面"), value: count_text(shown), go: Section::Pages },
+        Item::Stat { title: tr("Ngôn ngữ", "Language", "语言"), value: m.lang.name().into(), go: Section::System },
+        Item::Heading { text: tr("Bật nhanh", "Quick switches", "快捷开关"), aside: None },
     ];
     items.extend(quick(m, false));
     items
@@ -296,26 +296,26 @@ fn look(m: &Model) -> Vec<Item> {
     };
     let mut items = vec![
         Item::Stage { pill: m.style == Style::Pill, glass_style: m.glass_style, glass: m.glass, veil: m.glass_alpha },
-        Item::Heading { text: tr("Kiểu notch", "Notch style"), aside: None },
-        option(style_name(Style::Ears), tr("Dính mép trên màn hình", "Flush with the top edge"), false, GlassStyle::Raised, 2, m.style == Style::Ears, Action::NotchStyle(Style::Ears)),
-        option(style_name(Style::Pill), tr("Nổi cách mép trên", "Floats below the top edge"), true, GlassStyle::Raised, 2, m.style == Style::Pill, Action::NotchStyle(Style::Pill)),
-        Item::Heading { text: tr("Kiểu kính", "Glass style"), aside: None },
-        option(tr("Kính nổi", "Raised"), tr("Viền và ánh sáng ở mép", "Rim and edge light"), m.style == Style::Pill, GlassStyle::Raised, 3, m.glass_style == GlassStyle::Raised, Action::GlassStyle(GlassStyle::Raised)),
-        option(tr("Kính phẳng", "Flat"), tr("Không viền, chỉ nền mờ", "No rim, blurred only"), m.style == Style::Pill, GlassStyle::Flat, 3, m.glass_style == GlassStyle::Flat, Action::GlassStyle(GlassStyle::Flat)),
-        option(tr("Liquid Glass", "Liquid Glass"), tr("Thấu kính viền mỏng", "Thin prism lens glass"), m.style == Style::Pill, GlassStyle::Liquid, 3, m.glass_style == GlassStyle::Liquid, Action::GlassStyle(GlassStyle::Liquid)),
-        Item::Heading { text: tr("Màu kính", "Glass tone"), aside: None },
+        Item::Heading { text: tr("Kiểu notch", "Notch style", "刘海样式"), aside: None },
+        option(style_name(Style::Ears), tr("Dính mép trên màn hình", "Flush with the top edge", "贴合屏幕顶边"), false, GlassStyle::Raised, 2, m.style == Style::Ears, Action::NotchStyle(Style::Ears)),
+        option(style_name(Style::Pill), tr("Nổi cách mép trên", "Floats below the top edge", "悬浮在屏幕顶端下方"), true, GlassStyle::Raised, 2, m.style == Style::Pill, Action::NotchStyle(Style::Pill)),
+        Item::Heading { text: tr("Kiểu kính", "Glass style", "玻璃样式"), aside: None },
+        option(tr("Kính nổi", "Raised", "凸起"), tr("Viền và ánh sáng ở mép", "Rim and edge light", "边缘与高光"), m.style == Style::Pill, GlassStyle::Raised, 3, m.glass_style == GlassStyle::Raised, Action::GlassStyle(GlassStyle::Raised)),
+        option(tr("Kính phẳng", "Flat", "平面"), tr("Không viền, chỉ nền mờ", "No rim, blurred only", "无边框，仅模糊"), m.style == Style::Pill, GlassStyle::Flat, 3, m.glass_style == GlassStyle::Flat, Action::GlassStyle(GlassStyle::Flat)),
+        option(tr("Liquid Glass", "Liquid Glass", "液态玻璃"), tr("Thấu kính viền mỏng", "Thin prism lens glass", "薄棱镜玻璃"), m.style == Style::Pill, GlassStyle::Liquid, 3, m.glass_style == GlassStyle::Liquid, Action::GlassStyle(GlassStyle::Liquid)),
+        Item::Heading { text: tr("Màu kính", "Glass tone", "玻璃色调"), aside: None },
         Item::Choice {
-            label: tr("Chế độ màu", "Color mode"),
+            label: tr("Chế độ màu", "Color mode", "配色模式"),
             note: None,
             options: vec![
-                (tr("Theo Windows", "Windows"), m.theme == Theme::System, Action::Theme(Theme::System)),
-                (tr("Sáng", "Light"), m.theme == Theme::Light, Action::Theme(Theme::Light)),
-                (tr("Tối", "Dark"), m.theme == Theme::Dark, Action::Theme(Theme::Dark)),
+                (tr("Theo Windows", "Windows", "跟随 Windows"), m.theme == Theme::System, Action::Theme(Theme::System)),
+                (tr("Sáng", "Light", "浅色"), m.theme == Theme::Light, Action::Theme(Theme::Light)),
+                (tr("Tối", "Dark", "深色"), m.theme == Theme::Dark, Action::Theme(Theme::Dark)),
             ],
         },
-        Item::Slider { kind: SliderKind::Tint, label: tr("Độ tối lớp phủ", "Dark veil"), value: m.glass_tint },
-        Item::Slider { kind: SliderKind::Blur, label: tr("Độ mờ kính", "Glass blur"), value: m.glass_blur },
-        Item::Heading { text: tr("Hiệu ứng", "Effects"), aside: None },
+        Item::Slider { kind: SliderKind::Tint, label: tr("Độ tối lớp phủ", "Dark veil", "遮罩深度"), value: m.glass_tint },
+        Item::Slider { kind: SliderKind::Blur, label: tr("Độ mờ kính", "Glass blur", "玻璃模糊"), value: m.glass_blur },
+        Item::Heading { text: tr("Hiệu ứng", "Effects", "效果"), aside: None },
     ];
     items.extend(quick(m, true));
     items
@@ -323,24 +323,24 @@ fn look(m: &Model) -> Vec<Item> {
 
 fn pages(m: &Model) -> Vec<Item> {
     let shown = PAGES.iter().filter(|p| m.pages & p.bit() != 0).count();
-    let mut items = vec![Item::Heading { text: tr("Đang bật", "Shown"), aside: Some(count_text(shown)) }];
+    let mut items = vec![Item::Heading { text: tr("Đang bật", "Shown", "已开启"), aside: Some(count_text(shown)) }];
     items.extend(PAGES.iter().map(|&p| Item::Tile { label: p.name(), glyph: page_glyph(p), on: m.pages & p.bit() != 0, action: Action::Page(p) }));
     items
 }
 
 fn features(m: &Model) -> Vec<Item> {
     let mut items = vec![
-        Item::Switch { label: tr("Duyệt ngay trên notch", "Approve on the notch"), note: Some(tr("Trả lời yêu cầu của Claude, Codex và Antigravity ở banner", "Answer Claude, Codex and Antigravity requests on the banner")), glyph: Some("\u{E73E}"), on: m.approve, action: Action::Approve },
-        Item::Switch { label: tr("Ẩn bảng âm lượng của Windows", "Hide Windows volume popup"), note: Some(tr("Chỉ hiện banner âm lượng của notch", "Only the notch shows the volume banner")), glyph: Some("\u{E767}"), on: m.volume_keys, action: Action::VolumeKeys },
-        Item::Switch { label: tr("Tác vụ nền trực tiếp", "Live activities"), note: Some(tr("Tải file, sao chép và các việc đang chạy", "File downloads, copies and other running jobs")), glyph: Some("\u{E896}"), on: m.activity, action: Action::Activity },
+        Item::Switch { label: tr("Duyệt ngay trên notch", "Approve on the notch", "在刘海上审批"), note: Some(tr("Trả lời yêu cầu của Claude, Codex và Antigravity ở banner", "Answer Claude, Codex and Antigravity requests on the banner", "在横幅上处理 Claude、Codex 和 Antigravity 的请求")), glyph: Some("\u{E73E}"), on: m.approve, action: Action::Approve },
+        Item::Switch { label: tr("Ẩn bảng âm lượng của Windows", "Hide Windows volume popup", "隐藏 Windows 音量弹窗"), note: Some(tr("Chỉ hiện banner âm lượng của notch", "Only the notch shows the volume banner", "只由刘海显示音量横幅")), glyph: Some("\u{E767}"), on: m.volume_keys, action: Action::VolumeKeys },
+        Item::Switch { label: tr("Tác vụ nền trực tiếp", "Live activities", "实时活动"), note: Some(tr("Tải file, sao chép và các việc đang chạy", "File downloads, copies and other running jobs", "文件下载、复制等正在进行的任务")), glyph: Some("\u{E896}"), on: m.activity, action: Action::Activity },
     ];
     items.extend([
-        Item::Heading { text: tr("Kết nối với app AI", "Connect AI apps"), aside: None },
-        connect(m, Hook::ClaudeApprove, tr("Claude Code / Desktop: duyệt lệnh", "Claude Code / Desktop: approvals"), tr("Thêm hook vào ~/.claude/settings.json", "Adds a hook to ~/.claude/settings.json")),
-        connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it")),
-        connect(m, Hook::Antigravity, tr("Antigravity: duyệt lệnh", "Antigravity: approvals"), tr("Thêm hook vào ~/.gemini/config/hooks.json", "Adds a hook to ~/.gemini/config/hooks.json")),
+        Item::Heading { text: tr("Kết nối với app AI", "Connect AI apps", "连接 AI 应用"), aside: None },
+        connect(m, Hook::ClaudeApprove, tr("Claude Code / Desktop: duyệt lệnh", "Claude Code / Desktop: approvals", "Claude Code / Desktop：审批"), tr("Thêm hook vào ~/.claude/settings.json", "Adds a hook to ~/.claude/settings.json", "向 ~/.claude/settings.json 添加 hook")),
+        connect(m, Hook::Codex, tr("Codex: duyệt lệnh", "Codex: approvals", "Codex：审批"), tr("Bật xong, gõ /hooks trong Codex để tin cậy", "After turning on, type /hooks in Codex to trust it", "开启后在 Codex 里输入 /hooks 确认信任")),
+        connect(m, Hook::Antigravity, tr("Antigravity: duyệt lệnh", "Antigravity: approvals", "Antigravity：审批"), tr("Thêm hook vào ~/.gemini/config/hooks.json", "Adds a hook to ~/.gemini/config/hooks.json", "向 ~/.gemini/config/hooks.json 添加 hook")),
     ]);
-    items.push(Item::Notice { text: tr("Hạn mức của app Claude, Codex và Antigravity tự đọc được, không cần bật gì", "Limits from the Claude app, Codex and Antigravity are read on their own, nothing to turn on").into(), error: false });
+    items.push(Item::Notice { text: tr("Hạn mức của app Claude, Codex và Antigravity tự đọc được, không cần bật gì", "Limits from the Claude app, Codex and Antigravity are read on their own, nothing to turn on", "Claude 应用、Codex 和 Antigravity 的用量会自动读取，无需开启").into(), error: false });
     if let Some(error) = &m.hook_error {
         items.push(Item::Notice { text: error.clone(), error: true });
     }
@@ -354,23 +354,23 @@ fn connect(m: &Model, hook: Hook, label: &'static str, note: &'static str) -> It
 
 fn system(m: &Model) -> Vec<Item> {
     vec![
-        Item::Switch { label: tr("Khởi động cùng Windows", "Start with Windows"), note: Some(tr("Tự mở khi đăng nhập", "Opens when you sign in")), glyph: None, on: m.autostart, action: Action::Autostart },
+        Item::Switch { label: tr("Khởi động cùng Windows", "Start with Windows", "随 Windows 启动"), note: Some(tr("Tự mở khi đăng nhập", "Opens when you sign in", "登录 Windows 时自动启动")), glyph: None, on: m.autostart, action: Action::Autostart },
         Item::Choice {
-            label: tr("Ngôn ngữ", "Language"),
-            note: Some(tr("Áp dụng ngay cho toàn bộ giao diện", "Applies to the whole interface right away")),
-            options: vec![("Tiếng Việt", !m.english, Action::English(false)), ("English", m.english, Action::English(true))],
+            label: tr("Ngôn ngữ", "Language", "语言"),
+            note: Some(tr("Áp dụng ngay cho toàn bộ giao diện", "Applies to the whole interface right away", "立即应用到整个界面")),
+            options: vec![("Tiếng Việt", m.lang == crate::i18n::Lang::Vi, Action::Lang(crate::i18n::Lang::Vi)), ("English", m.lang == crate::i18n::Lang::En, Action::Lang(crate::i18n::Lang::En)), ("中文", m.lang == crate::i18n::Lang::Zh, Action::Lang(crate::i18n::Lang::Zh))],
         },
     ]
 }
 
 pub fn about_lines() -> [&'static str; 6] {
     [
-        tr("Notch hiện giờ, pin, nhạc và banner thông báo", "A notch with the time, battery, music and alert banners"),
-        tr("Chín trang: nhạc, ghi chú, task, thời tiết, lịch, giới hạn AI", "Nine pages: music, notes, tasks, weather, calendar, AI limits"),
-        tr("Duyệt lệnh Claude Code, Codex, Antigravity ngay trên notch", "Approve Claude Code, Codex and Antigravity right on the notch"),
-        tr("Banner cho sao chép, tải file và build đang chạy", "Banners for copies, downloads and builds in progress"),
-        tr("Kính mờ nổi hoặc phẳng, sáng hoặc tối theo Windows", "Raised or flat glass, light or dark with Windows"),
-        tr("Nhẹ, viết bằng Rust, không WebView", "Light, written in Rust, no WebView"),
+        tr("Notch hiện giờ, pin, nhạc và banner thông báo", "A notch with the time, battery, music and alert banners", "带时间、电量、音乐和提醒横幅的刘海"),
+        tr("Chín trang: nhạc, ghi chú, task, thời tiết, lịch, giới hạn AI", "Nine pages: music, notes, tasks, weather, calendar, AI limits", "九个页面：音乐、笔记、任务、天气、日历、AI 限额"),
+        tr("Duyệt lệnh Claude Code, Codex, Antigravity ngay trên notch", "Approve Claude Code, Codex and Antigravity right on the notch", "在刘海上直接批准 Claude Code、Codex 和 Antigravity"),
+        tr("Banner cho sao chép, tải file và build đang chạy", "Banners for copies, downloads and builds in progress", "复制、下载和构建进行时的横幅"),
+        tr("Kính mờ nổi hoặc phẳng, sáng hoặc tối theo Windows", "Raised or flat glass, light or dark with Windows", "凸起或平面毛玻璃，跟随 Windows 的浅色/深色"),
+        tr("Nhẹ, viết bằng Rust, không WebView", "Light, written in Rust, no WebView", "轻量，Rust 编写，无 WebView"),
     ]
 }
 
@@ -682,7 +682,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang: crate::i18n::Lang::Vi, hooks: [false; 3], hook_error: None }
     }
 
     #[test]
@@ -713,14 +713,30 @@ mod tests {
         assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0), Some(Action::GlassStyle(GlassStyle::Liquid)));
         let language = place(section_items(Section::System, &m));
         let seg = language.iter().find_map(|p| matches!(&p.item, Item::Choice { .. }).then(|| p.targets[1])).unwrap();
-        assert_eq!(seg.1, Action::English(true));
-        assert_eq!(hit_at(Section::System, &m, seg.0.x + 5.0, seg.0.y + 5.0, 0.0), Some(Action::English(true)));
+        assert_eq!(seg.1, Action::Lang(crate::i18n::Lang::En));
+        assert_eq!(hit_at(Section::System, &m, seg.0.x + 5.0, seg.0.y + 5.0, 0.0), Some(Action::Lang(crate::i18n::Lang::En)));
         let slider = placed.iter().find(|p| matches!(&p.item, Item::Slider { .. })).expect("Look has dark veil slider");
         let track = slider_track(slider.rect);
         assert_eq!(slider_value_at(track, track.x - 10.0), 0);
         assert_eq!(slider_value_at(track, track.x + track.w / 2.0), 50);
         assert_eq!(slider_value_at(track, track.x + track.w + 10.0), 100);
         assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0), None, "empty corner");
+    }
+
+    #[test]
+    fn the_language_choice_has_three_segments_inside_the_row() {
+        let m = model();
+        let placed = place(section_items(Section::System, &m));
+        let choice = placed.iter().find(|p| matches!(&p.item, Item::Choice { .. })).expect("System has the language choice");
+        let actions: Vec<Action> = choice.targets.iter().map(|t| t.1).collect();
+        assert_eq!(actions, vec![Action::Lang(crate::i18n::Lang::Vi), Action::Lang(crate::i18n::Lang::En), Action::Lang(crate::i18n::Lang::Zh)]);
+        for t in &choice.targets {
+            assert!(t.0.x >= choice.rect.x && t.0.x + t.0.w <= choice.rect.x + choice.rect.w + 0.01, "segment sticks out of the row: {:?}", t.0);
+        }
+        match &choice.item {
+            Item::Choice { options, .. } => assert!(options[0].1 && !options[1].1 && !options[2].1, "Vietnamese is active on a fresh model"),
+            _ => unreachable!(),
+        }
     }
 
     #[test]

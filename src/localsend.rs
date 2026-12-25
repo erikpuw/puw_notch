@@ -309,7 +309,7 @@ impl LocalSend {
         let bytes = trimmed.len() as u64;
         g.queued.clear();
         g.queued.push(QueuedItem {
-            name: tr("Chữ từ Clipboard", "Clipboard text").into(),
+            name: tr("Chữ từ Clipboard", "Clipboard text", "剪贴板文本").into(),
             size: bytes,
             path: None,
             text: Some(trimmed),
@@ -415,7 +415,7 @@ impl LocalSend {
                     g.queued.clear();
                     g.done_banner = Some((
                         "LocalSend".into(),
-                        format!("{} {}", tr("Đã gửi xong sang", "Sent to"), device.alias),
+                        format!("{} {}", tr("Đã gửi xong sang", "Sent to", "已发送到"), device.alias),
                         None,
                     ));
                 }
@@ -811,7 +811,7 @@ fn handle_http(stream: TcpStream, peer_ip: &str, hwnd: isize, inner: &Arc<Mutex<
                 });
                 g.done_banner = Some((
                     "LocalSend".into(),
-                    format!("{} {}", tr("Đã chép chữ từ", "Copied text from"), from_alias),
+                    format!("{} {}", tr("Đã chép chữ từ", "Copied text from", "已复制文本，来自"), from_alias),
                     None,
                 ));
             }
@@ -935,7 +935,7 @@ fn handle_http(stream: TcpStream, peer_ip: &str, hwnd: isize, inner: &Arc<Mutex<
                     });
                     g.done_banner = Some((
                         "LocalSend".into(),
-                        format!("{} {} {} ({peer})", tr("Đã nhận", "Received"), count, tr("tệp vào Downloads", "files to Downloads")),
+                        format!("{} {} {} ({peer})", tr("Đã nhận", "Received", "已接收"), count, tr("tệp vào Downloads", "files to Downloads", "个文件已存入下载文件夹")),
                         Some(dir),
                     ));
                 }
@@ -1112,7 +1112,7 @@ fn perform_send(
         return Ok(());
     }
     if status == 403 {
-        return Err(tr("Thiết bị từ chối", "Declined").into());
+        return Err(tr("Thiết bị từ chối", "Declined", "对方已拒绝").into());
     }
     if status != 200 {
         return Err(format!("HTTP {status}"));
@@ -1127,7 +1127,7 @@ fn perform_send(
     let mut sent_bytes: u64 = 0;
     for (idx, item) in items.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
-            return Err(tr("Đã hủy", "Cancelled").into());
+            return Err(tr("Đã hủy", "Cancelled", "已取消").into());
         }
         let fid = format!("f{idx}");
         let Some(tok) = json_str(&files_map, &fid) else { continue };
@@ -1532,12 +1532,12 @@ unsafe fn http_post_bytes_once(
     if send_ok.is_err() {
         let err = GetLastError().0;
         system::log(&format!("localsend: winhttp failed err={err} tls12={tls12_only} host={host}:{port} https={https} path={path}"));
-        return Err((err, format!("{} ({err})", tr("Không kết nối được", "Connection failed"))));
+        return Err((err, format!("{} ({err})", tr("Không kết nối được", "Connection failed", "连接失败"))));
     }
     if WinHttpReceiveResponse(req.0, std::ptr::null_mut()).is_err() {
         let err = GetLastError().0;
         system::log(&format!("localsend: winhttp recv failed err={err} tls12={tls12_only} host={host}:{port} https={https} path={path}"));
-        return Err((err, format!("{} ({err})", tr("Không kết nối được", "Connection failed"))));
+        return Err((err, format!("{} ({err})", tr("Không kết nối được", "Connection failed", "连接失败"))));
     }
     let status = query_winhttp_status(req.0);
     let text = read_winhttp_response(req.0);
@@ -1555,7 +1555,7 @@ fn http_upload_file(
     cancel: &AtomicBool,
     mut on_chunk: impl FnMut(usize),
 ) -> Result<(), String> {
-    let mut file = File::open(file_path).map_err(|_| tr("Không mở được tệp", "Cannot open file").to_string())?;
+    let mut file = File::open(file_path).map_err(|_| tr("Không mở được tệp", "Cannot open file", "无法打开文件").to_string())?;
     unsafe {
         let session = winhttp_open_session(false)?;
         let (_conn, req) = winhttp_open_post(session.0, host, port, https, path, cert)?;
@@ -1573,13 +1573,13 @@ fn http_upload_file(
         if send_ok.is_err() {
             let err = GetLastError().0;
             system::log(&format!("localsend: winhttp upload start err={err} host={host}:{port} https={https} path={path}"));
-            return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed")));
+            return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed", "发送失败")));
         }
 
         let mut buf = [0u8; CHUNK_SIZE];
         loop {
             if cancel.load(Ordering::Relaxed) {
-                return Err(tr("Đã hủy", "Cancelled").into());
+                return Err(tr("Đã hủy", "Cancelled", "已取消").into());
             }
             let n = file.read(&mut buf).map_err(|_| "Read error".to_string())?;
             if n == 0 {
@@ -1589,14 +1589,14 @@ fn http_upload_file(
             if WinHttpWriteData(req.0, Some(buf.as_ptr().cast()), n as u32, &mut written).is_err() {
                 let err = GetLastError().0;
                 system::log(&format!("localsend: winhttp write err={err} host={host}:{port}"));
-                return Err(format!("{} ({err})", tr("Mất kết nối", "Connection lost")));
+                return Err(format!("{} ({err})", tr("Mất kết nối", "Connection lost", "连接断开")));
             }
             on_chunk(written as usize);
         }
         if WinHttpReceiveResponse(req.0, std::ptr::null_mut()).is_err() {
             let err = GetLastError().0;
             system::log(&format!("localsend: winhttp upload end err={err} host={host}:{port}"));
-            return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed")));
+            return Err(format!("{} ({err})", tr("Gửi thất bại", "Send failed", "发送失败")));
         }
         let status = query_winhttp_status(req.0);
         if status != 200 {

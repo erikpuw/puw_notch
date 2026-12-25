@@ -29,7 +29,7 @@ impl Renderer {
                 let accent = if card == Card::Water { BLUE } else { ORANGE };
                 self.draw_card(cb, s, a)?;
                 let ty = (CARD_TOP + 4.0) * s;
-                let title = if card == Card::Water { tr("Uống nước", "Water") } else { tr("Đứng dậy", "Stand up") };
+                let title = if card == Card::Water { tr("Uống nước", "Water", "喝水") } else { tr("Đứng dậy", "Stand up", "起身") };
                 text(title, F_TITLE, rect(x + 14.0 * s, ty, x + card_w * s - 34.0 * s, ty + 22.0 * s), lead, grey(1.0, a))?;
                 let open = settings == Some(card);
                 if let Some(gb) = rect_of(Button::Gear(card)) {
@@ -43,12 +43,12 @@ impl Renderer {
                         let y = (SET_Y + k as f32 * SET_ROW) * s;
                         let row = rect(x + 12.0 * s, y, x + card_w * s - 12.0 * s, y + SET_ROW * s);
                         let label = match set {
-                            Setting::WaterOn | Setting::SitOn => tr("Nhắc", "Remind"),
-                            Setting::Cup => tr("Mỗi lần", "Per drink"),
-                            Setting::Goal => tr("Mục tiêu", "Goal"),
-                            Setting::From => tr("Từ", "From"),
-                            Setting::To => tr("Đến", "To"),
-                            Setting::SitEvery => tr("Mỗi", "Every"),
+                            Setting::WaterOn | Setting::SitOn => tr("Nhắc", "Remind", "提醒"),
+                            Setting::Cup => tr("Mỗi lần", "Per drink", "每杯"),
+                            Setting::Goal => tr("Mục tiêu", "Goal", "目标"),
+                            Setting::From => tr("Từ", "From", "从"),
+                            Setting::To => tr("Đến", "To", "到"),
+                            Setting::SitEvery => tr("Mỗi", "Every", "每"),
                         };
                         text(label, F_LABEL, row, lead, grey(0.65, a))?;
                         if switch {
@@ -66,7 +66,7 @@ impl Renderer {
                                 Setting::Goal => format!("{:.1} L", h.goal_ml as f32 / 1000.0),
                                 Setting::From => health::hhmm(h.from_min),
                                 Setting::To => health::hhmm(h.to_min),
-                                _ => format!("{} {}", h.sit_every_min, tr("phút", "min")),
+                                _ => format!("{} {}", h.sit_every_min, tr("phút", "min", "分钟")),
                             };
                             if let (Some(mb), Some(pb)) = (rect_of(Button::Step(set, -1)), rect_of(Button::Step(set, 1))) {
                                 for (bb, icon, dir) in [(mb, ICON_MINUS, -1), (pb, ICON_PLUS, 1)] {
@@ -88,26 +88,26 @@ impl Renderer {
                     }
                     if card == Card::Sit {
                         let y = (SET_Y + 2.0 * SET_ROW) * s;
-                        text(tr("Rời máy ≥ 5 phút: tính lại", "Away ≥ 5 min: starts over"), F_LABEL, rect(x + 12.0 * s, y, x + card_w * s - 8.0 * s, y + SET_ROW * s), lead, grey(0.5, a))?;
+                        text(tr("Rời máy ≥ 5 phút: tính lại", "Away ≥ 5 min: starts over", "离开 ≥ 5 分钟：重新计时"), F_LABEL, rect(x + 12.0 * s, y, x + card_w * s - 8.0 * s, y + SET_ROW * s), lead, grey(0.5, a))?;
                     }
                     continue;
                 }
                 let (big, frac, status) = if card == Card::Water {
                     let status = if !h.water_on { String::new() }
-                        else if h.taken_ml >= h.goal_ml { tr("đạt mục tiêu", "goal reached").to_string() }
-                        else if hv.minute_of_day < h.from_min { format!("{} {}", tr("bắt đầu", "starts"), health::hhmm(h.from_min)) }
+                        else if h.taken_ml >= h.goal_ml { tr("đạt mục tiêu", "goal reached", "已达标").to_string() }
+                        else if hv.minute_of_day < h.from_min { format!("{} {}", tr("bắt đầu", "starts", "开始"), health::hhmm(h.from_min)) }
                         else {
                             match h.next_drink(hv.now, hv.minute_of_day) {
-                                Some(at) => format!("{} {}", tr("nhắc lúc", "next at"), health::hhmm((at - (hv.now - hv.minute_of_day as i64)).max(0) as u32)),
-                                None => tr("hết giờ nhắc", "after hours").to_string(),
+                                Some(at) => format!("{} {}", tr("nhắc lúc", "next at", "下次提醒"), health::hhmm((at - (hv.now - hv.minute_of_day as i64)).max(0) as u32)),
+                                None => tr("hết giờ nhắc", "after hours", "已过提醒时段").to_string(),
                             }
                         };
                     (h.taken_ml.to_string(), h.taken_ml as f32 / h.goal_ml.max(1) as f32, status)
                 } else {
                     let sat = h.sitting_minutes(hv.now);
                     let status = if !h.sit_on { String::new() }
-                        else if h.sitting_since.is_none() { tr("đang rời máy", "away from the PC").to_string() }
-                        else { format!("{} {} {}", tr("nhắc sau", "reminder in"), (h.sit_every_min as i64 - sat).max(0), tr("phút", "min")) };
+                        else if h.sitting_since.is_none() { tr("đang rời máy", "away from the PC", "已离开电脑").to_string() }
+                        else { format!("{} {} {}", tr("nhắc sau", "reminder in", "提醒间隔"), (h.sit_every_min as i64 - sat).max(0), tr("phút", "min", "分钟")) };
                     (sat.to_string(), sat as f32 / h.sit_every_min.max(1) as f32, status)
                 };
                 let clip = self.factory.CreateRoundedRectangleGeometry(&rounded(cb, 14.0 * s))?;
@@ -132,9 +132,9 @@ impl Renderer {
                 let (bx, by) = (x + 14.0 * s, (CARD_TOP + 30.0) * s);
                 let off = status.is_empty();
                 let (unit_inline, line1) = if card == Card::Water {
-                    (String::new(), format!("{} {} ml", tr("trên", "of"), h.goal_ml))
+                    (String::new(), format!("{} {} ml", tr("trên", "of", "目标"), h.goal_ml))
                 } else {
-                    (tr("phút", "min").to_string(), tr("đã ngồi", "sitting").to_string())
+                    (tr("phút", "min", "分钟").to_string(), tr("đã ngồi", "sitting", "已坐").to_string())
                 };
                 text(&big, F_FIGURE, rect(bx, by, x + card_w * s - 12.0 * s, by + 36.0 * s), lead, grey(if off { 0.5 } else { 1.0 }, a))?;
                 if !unit_inline.is_empty() {
@@ -168,10 +168,10 @@ impl Renderer {
                 }
                 let under = rect(x + (card_w - 72.0) * s, (CARD_TOP + 28.0) * s, x + (card_w - 12.0) * s, (CARD_TOP + 46.0) * s);
                 if off {
-                    text(tr("Đang tắt", "Off"), F_LABEL, under, trail, grey(0.55, a))?;
+                    text(tr("Đang tắt", "Off", "关"), F_LABEL, under, trail, grey(0.55, a))?;
                 } else if card == Card::Water {
                     let hot = hovered == Some(Button::Snooze);
-                    text(tr("Để sau", "Later"), F_LABEL, under, trail, grey(if hot { 1.0 } else { 0.6 }, a))?;
+                    text(tr("Để sau", "Later", "稍后"), F_LABEL, under, trail, grey(if hot { 1.0 } else { 0.6 }, a))?;
                 }
             }
         }

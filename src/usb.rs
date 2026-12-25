@@ -78,7 +78,7 @@ pub fn device_name(path: &str) -> String {
             .into_iter()
             .find_map(|key| node_text(&id, key))
     });
-    named.unwrap_or_else(|| tr("Thiết bị USB", "USB device").to_string())
+    named.unwrap_or_else(|| tr("Thiết bị USB", "USB device", "USB 设备").to_string())
 }
 
 fn node_text(instance: &str, key: &DEVPROPKEY) -> Option<String> {
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_device_that_is_not_there_gets_the_generic_name() {
-        assert_eq!(device_name(r"\\?\USB#VID_FFFF&PID_FFFF#nothing-here#{a5dcbf10-6530-11d2-901f-00c04fb951ed}"), tr("Thiết bị USB", "USB device"));
-        assert_eq!(device_name("garbage"), tr("Thiết bị USB", "USB device"));
+        assert_eq!(device_name(r"\\?\USB#VID_FFFF&PID_FFFF#nothing-here#{a5dcbf10-6530-11d2-901f-00c04fb951ed}"), tr("Thiết bị USB", "USB device", "USB 设备"));
+        assert_eq!(device_name("garbage"), tr("Thiết bị USB", "USB device", "USB 设备"));
     }
 }

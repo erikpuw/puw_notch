@@ -29,7 +29,7 @@ impl Renderer {
         let rect_of = |b: Button| btns.iter().find(|(x, _)| *x == b).map(|(_, r)| *r);
         unsafe {
             let (x0, xr) = (cl + LIST_X * s, cr);
-            draw_input(tr("Thêm ghi chú… (vd: Họp 20:00)", "Add a note… (e.g. Call 20:00)"))?;
+            draw_input(tr("Thêm ghi chú… (vd: Họp 20:00)", "Add a note… (e.g. Call 20:00)", "添加笔记…（如 20:00 开会）"))?;
             let today = (lv.now / 10_000) as u32;
             let (open, later) = if current { lv.counts } else { (0, 0) };
             let hub = (cl + HERO_W / 2.0 * s, 80.0 * s);
@@ -37,8 +37,8 @@ impl Renderer {
             let frac = if v.todos.is_empty() { 0.0 } else { done as f32 / v.todos.len() as f32 };
             self.draw_ring_on(hub, 84.0 * s, 7.0 * s, frac, GREEN, color(GREEN.0 * 0.2, GREEN.1 * 0.2, GREEN.2 * 0.2, a), a)?;
             text(&open.to_string(), F_FIGURE, rect(hub.0 - 40.0 * s, hub.1 - 22.0 * s, hub.0 + 40.0 * s, hub.1 + 22.0 * s), center, grey(1.0, a))?;
-            text(tr("còn lại", "left"), F_LABEL, rect(cl, 122.0 * s, cl + HERO_W * s, 137.0 * s), center, grey(0.9, a))?;
-            text(&format!("{later} {}", tr("sắp tới", "upcoming")), F_LABEL, rect(cl, 136.0 * s, cl + HERO_W * s, 151.0 * s), center, grey(0.5, a))?;
+            text(tr("còn lại", "left", "剩余"), F_LABEL, rect(cl, 122.0 * s, cl + HERO_W * s, 137.0 * s), center, grey(0.9, a))?;
+            text(&format!("{later} {}", tr("sắp tới", "upcoming", "即将")), F_LABEL, rect(cl, 136.0 * s, cl + HERO_W * s, 151.0 * s), center, grey(0.5, a))?;
             let open_set = settings == Some(Card::Tasks);
             if let Some(gb) = rect_of(Button::Gear(Card::Tasks)) {
                 let hot = hovered == Some(Button::Gear(Card::Tasks));
@@ -48,8 +48,8 @@ impl Renderer {
             }
             if open_set {
                 let y = ROW_Y * s;
-                text(tr("Nhắc trước", "Remind before"), F_BODY, rect(x0, y, xr - 112.0 * s, y + 22.0 * s), lead, grey(0.9, a))?;
-                let value = if lv.remind_before == 0 { tr("Tắt", "Off").to_string() } else { format!("{} {}", lv.remind_before, tr("phút", "min")) };
+                text(tr("Nhắc trước", "Remind before", "提前提醒"), F_BODY, rect(x0, y, xr - 112.0 * s, y + 22.0 * s), lead, grey(0.9, a))?;
+                let value = if lv.remind_before == 0 { tr("Tắt", "Off", "关").to_string() } else { format!("{} {}", lv.remind_before, tr("phút", "min", "分钟")) };
                 text(&value, F_BODY, rect(xr - 88.0 * s, y, xr - 26.0 * s, y + 22.0 * s), center, grey(1.0, a))?;
                 for (b, icon) in [(Button::RemindStep(-1), ICON_MINUS), (Button::RemindStep(1), ICON_PLUS)] {
                     if let Some(sb) = rect_of(b) {
@@ -58,7 +58,7 @@ impl Renderer {
                         text(icon, F_TINY_ICON, sb, center, grey(1.0, a))?;
                     }
                 }
-                text(tr("Ghi chú có giờ còn được nhắc đúng giờ", "Timed notes also ring on time"), F_LABEL,
+                text(tr("Ghi chú có giờ còn được nhắc đúng giờ", "Timed notes also ring on time", "定时笔记也会准时提醒"), F_LABEL,
                     rect(x0, y + 26.0 * s, xr, y + 44.0 * s), lead, grey(0.5, a))?;
             } else {
                 if v.todos.is_empty() {
@@ -71,8 +71,8 @@ impl Renderer {
                     let at = |dx: f32, dy: f32| Vector2 { X: cx + dx * s, Y: cy + dy * s };
                     rt.DrawLine(at(-4.5, 0.5), at(-1.5, 3.5), &ink, w, &self.round);
                     rt.DrawLine(at(-1.5, 3.5), at(4.5, -3.0), &ink, w, &self.round);
-                    text(tr("Chưa có ghi chú nào", "No notes yet"), F_BODY, rect(x0, (ROW_Y + 32.0) * s, xr, (ROW_Y + 50.0) * s), center, grey(0.7, a))?;
-                    text(tr("Gõ vào ô trên rồi nhấn Enter", "Type above and press Enter"), F_LABEL, rect(x0, (ROW_Y + 50.0) * s, xr, (ROW_Y + 66.0) * s), center, grey(0.5, a))?;
+                    text(tr("Chưa có ghi chú nào", "No notes yet", "还没有笔记"), F_BODY, rect(x0, (ROW_Y + 32.0) * s, xr, (ROW_Y + 50.0) * s), center, grey(0.7, a))?;
+                    text(tr("Gõ vào ô trên rồi nhấn Enter", "Type above and press Enter", "在上方输入后按 Enter"), F_LABEL, rect(x0, (ROW_Y + 50.0) * s, xr, (ROW_Y + 66.0) * s), center, grey(0.5, a))?;
                 }
                 let rows_on: Vec<_> = btns.iter().filter(|(b, _)| matches!(b, Button::ListToggle(_))).collect();
                 for (n, (b, br)) in rows_on.iter().enumerate() {
@@ -103,10 +103,10 @@ impl Renderer {
                     if let Some(at) = item.at {
                         let (day, h, m) = ((at / 10_000) as u32, at / 100 % 100, at % 100);
                         let when = if day == today { format!("{h:02}:{m:02}") }
-                            else if day == todo::next_day(today) { format!("{} {h:02}:{m:02}", tr("Mai", "Tmrw")) }
+                            else if day == todo::next_day(today) { format!("{} {h:02}:{m:02}", tr("Mai", "Tmrw", "明天")) }
                             else { format!("{:02}/{:02} {h:02}:{m:02}", day % 100, day / 100 % 100) };
                         let left = minutes(at) - minutes(lv.now);
-                        let flag = if done { "" } else if left < 0 { tr("Trễ", "Late") } else if left == 0 { tr("Đến giờ", "Now") } else if left <= lv.remind_before.max(15) as i64 { tr("Sắp", "Soon") } else { "" };
+                        let flag = if done { "" } else if left < 0 { tr("Trễ", "Late", "已逾期") } else if left == 0 { tr("Đến giờ", "Now", "现在") } else if left <= lv.remind_before.max(15) as i64 { tr("Sắp", "Soon", "即将") } else { "" };
                         let when = if !flag.is_empty() && day != today { format!("{:02}/{:02}", day % 100, day / 100 % 100) } else { when };
                         let label = if flag.is_empty() { when } else { format!("{flag} {when}") };
                         let lw = width(&label, F_LABEL) + 4.0 * s;

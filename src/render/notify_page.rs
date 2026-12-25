@@ -39,14 +39,14 @@ impl Renderer {
                 Ok(())
             };
             text(&v.notes.len().to_string(), F_FIGURE, rect(cl, 56.0 * s, cl + (NOTE_X - 8.0) * s, 92.0 * s), lead, grey(1.0, a))?;
-            text(tr("thông báo", "notifications"), F_LABEL, rect(cl, 92.0 * s, cl + (NOTE_X - 4.0) * s, 110.0 * s), lead, grey(0.9, a))?;
+            text(tr("thông báo", "notifications", "条通知"), F_LABEL, rect(cl, 92.0 * s, cl + (NOTE_X - 4.0) * s, 110.0 * s), lead, grey(0.9, a))?;
             if let Some(cb) = rect_of(Button::NotesClear) {
                 let hot = hovered == Some(Button::NotesClear);
-                text(tr("Xóa hết", "Clear all"), F_LABEL, cb, lead, if hot { color(0.75, 0.85, 1.0, a) } else { solid(BLUE, a) })?;
+                text(tr("Xóa hết", "Clear all", "全部清除"), F_LABEL, cb, lead, if hot { color(0.75, 0.85, 1.0, a) } else { solid(BLUE, a) })?;
             }
             if v.notes.is_empty() {
                 let area = rect(x0, NOTE_Y * s, xr, (NOTE_Y + NOTE_H * NOTE_ROWS as f32) * s);
-                text(tr("Chưa có thông báo", "No notifications"), F_BODY, area, center, grey(0.55, a))?;
+                text(tr("Chưa có thông báo", "No notifications", "没有通知"), F_BODY, area, center, grey(0.55, a))?;
             }
             let pos = if current { lv.note_pos } else { 0.0 };
             let first = pos.floor().max(0.0) as usize;
@@ -58,7 +58,7 @@ impl Renderer {
                 }
                 let day = (n.at / 10_000) as u32;
                 let when = if day == today { format!("{:02}:{:02}", n.at / 100 % 100, n.at % 100) }
-                    else if todo::next_day(day) == today { tr("Hôm qua", "Yesterday").to_string() }
+                    else if todo::next_day(day) == today { tr("Hôm qua", "Yesterday", "昨天").to_string() }
                     else { format!("{:02}/{:02}", day % 100, day / 100 % 100) };
                 note_tile(row, rect(x0, y + 8.5 * s, x0 + 16.0 * s, y + 24.5 * s))?;
                 let tx = x0 + 24.0 * s;

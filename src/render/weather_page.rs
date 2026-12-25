@@ -77,7 +77,7 @@ impl Renderer {
                     if v.sun_view {
                         match wx.sun {
                             Some(sun) => self.draw_sun_path(text, moon_line, sun, v.health.minute_of_day, (bl, cr), s, a * fade, if current { v.chart_age } else { 9.0 })?,
-                            None => text(tr("Đang lấy giờ mặt trời…", "Getting the sun's times…"), F_LABEL, rect(bl, SUN_WAIT_Y * s, cr, (SUN_WAIT_Y + 20.0) * s), center, grey(0.55, a))?,
+                            None => text(tr("Đang lấy giờ mặt trời…", "Getting the sun's times…", "正在获取日出日落时间…"), F_LABEL, rect(bl, SUN_WAIT_Y * s, cr, (SUN_WAIT_Y + 20.0) * s), center, grey(0.55, a))?,
                         }
                     }
                     if columns > 0 {
@@ -143,9 +143,9 @@ impl Renderer {
                             text(&format!("{}%", h.rain), F_LABEL, rect(x, RAIN_Y * s, x + sw, (RAIN_Y + 13.0) * s), center, rain_ink)?;
                         }
                     }
-                    let high = weather::outlook(&wx.hours).high.map(|h| format!("{} {}°", tr("Cao", "High"), v.unit.number(h.temp)));
+                    let high = weather::outlook(&wx.hours).high.map(|h| format!("{} {}°", tr("Cao", "High", "高"), v.unit.number(h.temp)));
                     let figures = [
-                        Some(format!("{} {}°", tr("Cảm giác", "Feels like"), v.unit.number(n.feels))),
+                        Some(format!("{} {}°", tr("Cảm giác", "Feels like", "体感"), v.unit.number(n.feels))),
                         Some(format!("{:.0}%", n.humidity)),
                         Some(format!("{:.0} km/h", n.wind)),
                         high,
@@ -161,15 +161,15 @@ impl Renderer {
                     }
                 }
                 _ => {
-                    draw_input(tr("Nhập thành phố (vd: Hà Nội, Đà Nẵng)", "Type a city (e.g. Hanoi, Da Nang)"))?;
+                    draw_input(tr("Nhập thành phố (vd: Hà Nội, Đà Nẵng)", "Type a city (e.g. Hanoi, Da Nang)", "输入城市（如北京、上海）"))?;
                     let (first, second) = if wx.looking {
-                        (tr("Đang tìm thành phố…", "Looking for the city…").to_string(), "")
+                        (tr("Đang tìm thành phố…", "Looking for the city…", "正在查找城市…").to_string(), "")
                     } else if let Some(city) = &wx.not_found {
-                        (format!("{} “{city}”", tr("Không tìm thấy", "Not found:")), tr("Thử viết khác, hoặc tên tỉnh lân cận", "Try another spelling, or a nearby city"))
+                        (format!("{} “{city}”", tr("Không tìm thấy", "Not found:", "未找到：")), tr("Thử viết khác, hoặc tên tỉnh lân cận", "Try another spelling, or a nearby city", "换个写法，或试试附近的城市"))
                     } else if wx.place.is_some() {
-                        (tr("Đang lấy thời tiết…", "Getting the weather…").to_string(), "")
+                        (tr("Đang lấy thời tiết…", "Getting the weather…", "正在获取天气…").to_string(), "")
                     } else {
-                        (tr("Nhập tên thành phố rồi nhấn Enter", "Type a city and press Enter").to_string(), tr("Có dấu hay không dấu đều được", "With or without accents"))
+                        (tr("Nhập tên thành phố rồi nhấn Enter", "Type a city and press Enter", "输入城市后按 Enter").to_string(), tr("Có dấu hay không dấu đều được", "With or without accents", "有无声调均可"))
                     };
                     if let Some((ic, geoms)) = weather_empty {
                         let mid = (cl + cr) / 2.0;

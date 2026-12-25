@@ -64,13 +64,14 @@ impl Renderer {
             }
             let left_min = f.cycle_left(now).as_secs().div_ceil(60) as u32;
             let ends = health::hhmm((minute_of_day + left_min) % 1440);
+            let lang = crate::i18n::lang();
             let left_txt = if left_min >= 60 {
-                if crate::i18n::english() { format!("{} h {} min left", left_min / 60, left_min % 60) } else { format!("còn {} giờ {}", left_min / 60, left_min % 60) }
-            } else if crate::i18n::english() { format!("{left_min} min left") } else { format!("còn {left_min} phút") };
-            let round = if crate::i18n::english() { format!("Round {} of 4", f.round()) } else { format!("Vòng {} trên 4", f.round()) };
+                match lang { crate::i18n::Lang::Vi => format!("còn {} giờ {}", left_min / 60, left_min % 60), crate::i18n::Lang::En => format!("{} h {} min left", left_min / 60, left_min % 60), crate::i18n::Lang::Zh => format!("还剩 {} 小时 {} 分", left_min / 60, left_min % 60) }
+            } else { match lang { crate::i18n::Lang::Vi => format!("còn {left_min} phút"), crate::i18n::Lang::En => format!("{left_min} min left"), crate::i18n::Lang::Zh => format!("还剩 {left_min} 分钟") } };
+            let round = match lang { crate::i18n::Lang::Vi => format!("Vòng {} trên 4", f.round()), crate::i18n::Lang::En => format!("Round {} of 4", f.round()), crate::i18n::Lang::Zh => format!("第 {} 轮，共 4 轮", f.round()) };
             let foot = rect(cl, (FOCUS_STRIP_Y + 13.0) * s, cr, (FOCUS_STRIP_Y + 29.0) * s);
             text(&round, F_LABEL, foot, lead, grey(0.55, a))?;
-            let end_txt = if crate::i18n::english() { format!("Done at {ends} · {left_txt}") } else { format!("Xong lúc {ends} · {left_txt}") };
+            let end_txt = match lang { crate::i18n::Lang::Vi => format!("Xong lúc {ends} · {left_txt}"), crate::i18n::Lang::En => format!("Done at {ends} · {left_txt}"), crate::i18n::Lang::Zh => format!("{ends} 结束 · {left_txt}") };
             text(&end_txt, F_LABEL, foot, trail, grey(0.55, a))?;
         }
         Ok(())

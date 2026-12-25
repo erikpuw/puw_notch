@@ -394,13 +394,13 @@ pub fn sky(code: u32) -> Sky {
 
 pub fn describe(sky: Sky) -> &'static str {
     match sky {
-        Sky::Clear => tr("Trời quang", "Clear"),
-        Sky::PartlyCloudy => tr("Ít mây", "Partly cloudy"),
-        Sky::Cloudy => tr("Nhiều mây", "Cloudy"),
-        Sky::Fog => tr("Sương mù", "Fog"),
-        Sky::Rain => tr("Có mưa", "Rain"),
-        Sky::Snow => tr("Tuyết", "Snow"),
-        Sky::Storm => tr("Có giông", "Storm"),
+        Sky::Clear => tr("Trời quang", "Clear", "清除"),
+        Sky::PartlyCloudy => tr("Ít mây", "Partly cloudy", "少云"),
+        Sky::Cloudy => tr("Nhiều mây", "Cloudy", "多云"),
+        Sky::Fog => tr("Sương mù", "Fog", "雾"),
+        Sky::Rain => tr("Có mưa", "Rain", "雨"),
+        Sky::Snow => tr("Tuyết", "Snow", "雪"),
+        Sky::Storm => tr("Có giông", "Storm", "雷暴"),
     }
 }
 

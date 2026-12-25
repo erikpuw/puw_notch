@@ -17,7 +17,7 @@ impl Renderer {
     ) -> Result<()> {
         let rt = &self.rt;
         let center = DWRITE_TEXT_ALIGNMENT_CENTER;
-        let english = crate::i18n::english();
+        let lang = crate::i18n::lang();
         let rect_of = |b: Button| btns.iter().find(|(x, _)| *x == b).map(|(_, r)| *r);
         let zone = c.zone.filter(|_| c.lunar_on);
         unsafe {
@@ -27,18 +27,18 @@ impl Renderer {
             let top = CAL_TOP + (CAL_BLOCK_H - total) / 2.0;
             let col_box = |y0: f32, y1: f32| rect(cl, (top + y0) * s, cl + CAL_LEFT_W * s, (top + y1) * s);
             text(&big.to_string(), F_DAY, col_box(0.0, 52.0), center, grey(1.0, a))?;
-            text(cal::weekday_long(cal::weekday(c.year, c.month, sel), english), F_TITLE, col_box(58.0, 76.0), center, grey(1.0, a))?;
+            text(cal::weekday_long(cal::weekday(c.year, c.month, sel), lang), F_TITLE, col_box(58.0, 76.0), center, grey(1.0, a))?;
             if let Some(z) = c.zone {
                 let other = if c.lunar_on {
-                    if english { format!("Solar {sel}/{}", c.month) } else { format!("{sel}/{} dương lịch", c.month) }
+                    match lang { crate::i18n::Lang::Vi => format!("{sel}/{} dương lịch", c.month), crate::i18n::Lang::En => format!("Solar {sel}/{}", c.month), crate::i18n::Lang::Zh => format!("{}/{} 阳历", c.month, sel) }
                 } else {
                     let l = cal::lunar(c.year, c.month, sel, z);
                     let m = if l.leap {
-                        if english { format!("{} leap", l.month) } else { format!("{} nhuận", l.month) }
+                        match lang { crate::i18n::Lang::Vi => format!("{} nhuận", l.month), crate::i18n::Lang::En => format!("{} leap", l.month), crate::i18n::Lang::Zh => format!("闰{}月", l.month) }
                     } else {
                         l.month.to_string()
                     };
-                    if english { format!("Lunar {}/{m}", l.day) } else { format!("{}/{m} âm lịch", l.day) }
+                    match lang { crate::i18n::Lang::Vi => format!("{}/{m} âm lịch", l.day), crate::i18n::Lang::En => format!("Lunar {}/{m}", l.day), crate::i18n::Lang::Zh => format!("农历{m}月{}日", l.day) }
                 };
                 text(&other, F_LABEL, col_box(79.0, 95.0), center, grey(0.55, a))?;
             }
@@ -47,7 +47,7 @@ impl Renderer {
                 let px = cl + (CAL_LEFT_W - 2.0 * CAL_SEG_W - 4.0) / 2.0 * s;
                 let bar = rect(px, pill.top, px + (2.0 * CAL_SEG_W + 4.0) * s, pill.bottom);
                 rt.FillRoundedRectangle(&rounded(bar, (bar.bottom - bar.top) / 2.0), &self.brush(grey(0.12, a))?);
-                for (k, label) in [(false, tr("Dương", "Solar")), (true, tr("Âm", "Lunar"))] {
+                for (k, label) in [(false, tr("Dương", "Solar", "公历")), (true, tr("Âm", "Lunar", "农历"))] {
                     let x = bar.left + 2.0 * s + if k { CAL_SEG_W * s } else { 0.0 };
                     let seg = rect(x, bar.top + 2.0 * s, x + CAL_SEG_W * s, bar.bottom - 2.0 * s);
                     let on = c.lunar_on == k;
@@ -62,8 +62,8 @@ impl Renderer {
             let gx = cl + CAL_GRID_X * s;
             let head = rect(gx + CAL_COL_W * s, CAL_TITLE_Y * s, gx + 6.0 * CAL_COL_W * s, (CAL_TITLE_Y + 20.0) * s);
             let title = match zone {
-                Some(z) => cal::lunar_title(c.year, c.month, z, english),
-                None => cal::month_title(c.year, c.month, english),
+                Some(z) => cal::lunar_title(c.year, c.month, z, lang),
+                None => cal::month_title(c.year, c.month, lang),
             };
             text(&title, F_TITLE, head, center, grey(1.0, a))?;
             for (b, glyph) in [(Button::CalPrev, ICON_LEFT), (Button::CalNext, ICON_RIGHT)] {
@@ -74,7 +74,7 @@ impl Renderer {
             }
             for k in 0..7u32 {
                 let x = gx + k as f32 * CAL_COL_W * s;
-                text(cal::weekday_short(k, english), F_LABEL, rect(x, CAL_HEAD_Y * s, x + CAL_COL_W * s, (CAL_HEAD_Y + 15.0) * s), center, grey(0.46, a))?;
+                text(cal::weekday_short(k, lang), F_LABEL, rect(x, CAL_HEAD_Y * s, x + CAL_COL_W * s, (CAL_HEAD_Y + 15.0) * s), center, grey(0.46, a))?;
             }
             for i in 0..42usize {
                 let (cy, cm, day, in_month) = cal::cell_date(c.year, c.month, i);

@@ -248,7 +248,7 @@ fn strip_ps_flags(rest: &str) -> String {
 fn summarize_command(detail: &str) -> String {
     let trimmed = detail.trim();
     if trimmed.is_empty() {
-        return tr("Cho phép chạy lệnh này?", "Allow running this command?").to_string();
+        return tr("Cho phép chạy lệnh này?", "Allow running this command?", "允许运行此命令吗？").to_string();
     }
     let without_rtk = if trimmed.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("rtk ")) {
         trimmed[4..].trim_start()
@@ -264,54 +264,54 @@ fn summarize_command(detail: &str) -> String {
     let sub = rest_vec.first().copied().unwrap_or("").trim_matches(|c| c == '"' || c == '\'').to_ascii_lowercase();
     let rest = rest_vec.join(" ");
     let full_prev = preview_cmd(without_rtk, 65);
-    let labeled = |vi: &'static str, en: &'static str, prev: String| format!("{}: {prev}", tr(vi, en));
+    let labeled = |vi: &'static str, en: &'static str, zh: &'static str, prev: String| format!("{}: {prev}", tr(vi, en, zh));
 
     match cmd.as_str() {
         "git" => match sub.as_str() {
-            "status" => labeled("Kiểm tra git", "Git status", full_prev),
-            "diff" => labeled("Xem diff", "Git diff", full_prev),
-            "log" => labeled("Lịch sử git", "Git log", full_prev),
-            "add" => labeled("Stage git", "Git add", full_prev),
-            "commit" => labeled("Commit git", "Git commit", full_prev),
-            "push" => labeled("Đẩy git", "Git push", full_prev),
-            "pull" | "fetch" => labeled("Cập nhật git", "Git update", full_prev),
-            "checkout" | "switch" | "branch" => labeled("Nhánh git", "Git branch", full_prev),
-            "tag" => labeled("Tag git", "Git tag", full_prev),
-            _ => labeled("Lệnh git", "Git", full_prev),
+            "status" => labeled("Kiểm tra git", "Git status", "Git 状态", full_prev),
+            "diff" => labeled("Xem diff", "Git diff", "Git 差异", full_prev),
+            "log" => labeled("Lịch sử git", "Git log", "Git 日志", full_prev),
+            "add" => labeled("Stage git", "Git add", "Git 暂存", full_prev),
+            "commit" => labeled("Commit git", "Git commit", "Git 提交", full_prev),
+            "push" => labeled("Đẩy git", "Git push", "Git 推送", full_prev),
+            "pull" | "fetch" => labeled("Cập nhật git", "Git update", "Git 更新", full_prev),
+            "checkout" | "switch" | "branch" => labeled("Nhánh git", "Git branch", "Git 分支", full_prev),
+            "tag" => labeled("Tag git", "Git tag", "Git 标签", full_prev),
+            _ => labeled("Lệnh git", "Git", "Git", full_prev),
         },
         "cargo" => match sub.as_str() {
-            "test" => labeled("Chạy test", "Run tests", full_prev),
-            "build" => labeled("Build Rust", "Build Rust", full_prev),
-            "check" | "clippy" => labeled("Kiểm tra Rust", "Check Rust", full_prev),
-            "run" => labeled("Chạy Rust", "Run Rust", full_prev),
+            "test" => labeled("Chạy test", "Run tests", "运行测试", full_prev),
+            "build" => labeled("Build Rust", "Build Rust", "构建 Rust", full_prev),
+            "check" | "clippy" => labeled("Kiểm tra Rust", "Check Rust", "检查 Rust", full_prev),
+            "run" => labeled("Chạy Rust", "Run Rust", "运行 Rust", full_prev),
             _ => format!("Cargo: {full_prev}"),
         },
         "npm" | "pnpm" | "yarn" | "bun" => match sub.as_str() {
-            "install" | "add" | "i" => labeled("Cài gói", "Install", full_prev),
-            "build" | "run" => labeled("Chạy script", "Run script", full_prev),
-            "test" => labeled("Chạy test", "Run tests", full_prev),
-            _ => labeled("Chạy lệnh", "Run", full_prev),
+            "install" | "add" | "i" => labeled("Cài gói", "Install", "安装", full_prev),
+            "build" | "run" => labeled("Chạy script", "Run script", "运行脚本", full_prev),
+            "test" => labeled("Chạy test", "Run tests", "运行测试", full_prev),
+            _ => labeled("Chạy lệnh", "Run", "运行", full_prev),
         },
-        "rm" | "del" | "remove-item" | "rmdir" => labeled("Xóa tệp", "Delete", full_prev),
-        "mv" | "move-item" | "ren" | "rename-item" => labeled("Di chuyển", "Move", full_prev),
-        "cp" | "copy-item" => labeled("Sao chép", "Copy", full_prev),
-        "mkdir" | "new-item" => labeled("Tạo thư mục", "Create", full_prev),
+        "rm" | "del" | "remove-item" | "rmdir" => labeled("Xóa tệp", "Delete", "删除", full_prev),
+        "mv" | "move-item" | "ren" | "rename-item" => labeled("Di chuyển", "Move", "移动", full_prev),
+        "cp" | "copy-item" => labeled("Sao chép", "Copy", "复制", full_prev),
+        "mkdir" | "new-item" => labeled("Tạo thư mục", "Create", "新建文件夹", full_prev),
         "python" | "python3" | "py" => {
             let p = if rest.is_empty() { cmd.clone() } else { preview_cmd(&rest, 60) };
-            labeled("Chạy Python", "Python", p)
+            labeled("Chạy Python", "Python", "Python", p)
         }
         "node" | "npx" | "tsx" => {
             let p = if rest.is_empty() { cmd.clone() } else { preview_cmd(&rest, 60) };
-            labeled("Chạy Node", "Node", p)
+            labeled("Chạy Node", "Node", "Node", p)
         }
         "powershell" | "pwsh" => {
             let stripped = strip_ps_flags(&rest);
             let p = if stripped.is_empty() { cmd.clone() } else { preview_cmd(&stripped, 60) };
-            labeled("Chạy PowerShell", "PowerShell", p)
+            labeled("Chạy PowerShell", "PowerShell", "PowerShell", p)
         }
-        "pip" | "pip3" | "uv" => labeled("Gói Python", "Python pkg", full_prev),
-        "curl" | "wget" | "invoke-webrequest" | "invoke-restmethod" => labeled("Yêu cầu mạng", "Network", full_prev),
-        "get-childitem" | "ls" | "dir" | "select-string" | "findstr" | "rg" => labeled("Tìm/liệt kê", "Search/list", full_prev),
+        "pip" | "pip3" | "uv" => labeled("Gói Python", "Python pkg", "Python 包", full_prev),
+        "curl" | "wget" | "invoke-webrequest" | "invoke-restmethod" => labeled("Yêu cầu mạng", "Network", "网络", full_prev),
+        "get-childitem" | "ls" | "dir" | "select-string" | "findstr" | "rg" => labeled("Tìm/liệt kê", "Search/list", "搜索/列出", full_prev),
         _ => {
             let is_raw = trimmed.contains('|')
                 || trimmed.contains("&&")
@@ -324,7 +324,7 @@ fn summarize_command(detail: &str) -> String {
                 || trimmed.contains('}')
                 || trimmed.contains('"');
             if is_raw {
-                labeled("Chạy lệnh", "Run command", full_prev)
+                labeled("Chạy lệnh", "Run command", "运行命令", full_prev)
             } else {
                 trimmed.to_string()
             }
@@ -336,7 +336,7 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
     let raw_title = title.trim();
     let detail = clean_detail(detail);
     if has_options {
-        let heading = if raw_title.is_empty() { tr("Câu hỏi", "Question").to_string() } else { raw_title.to_string() };
+        let heading = if raw_title.is_empty() { tr("Câu hỏi", "Question", "提问").to_string() } else { raw_title.to_string() };
         return (heading, detail);
     }
     let key = raw_title.to_ascii_lowercase();
@@ -345,17 +345,17 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
         None => (false, detail.as_str()),
     };
     let outside = detail_outside || key.contains("outside") || key.contains("external");
-    let with_detail = |prefix_vi: &'static str, prefix_en: &'static str, empty_vi: &'static str, empty_en: &'static str| {
-        if clean.is_empty() { tr(empty_vi, empty_en).to_string() } else { format!("{}: {clean}", tr(prefix_vi, prefix_en)) }
+    let with_detail = |prefix_vi: &'static str, prefix_en: &'static str, prefix_zh: &'static str, empty_vi: &'static str, empty_en: &'static str, empty_zh: &'static str| {
+        if clean.is_empty() { tr(empty_vi, empty_en, empty_zh).to_string() } else { format!("{}: {clean}", tr(prefix_vi, prefix_en, prefix_zh)) }
     };
 
     if matches!(key.as_str(), "mcp" | "call_mcp_tool" | "list_resources" | "read_resource") {
         let body = if let Some((server, tool)) = clean.split_once('/').filter(|_| !clean.contains(' ')) {
-            format!("{} {tool} {} {server}?", tr("Cho phép gọi công cụ", "Allow calling"), tr("của", "from"))
+            format!("{} {tool} {} {server}?", tr("Cho phép gọi công cụ", "Allow calling", "允许调用"), tr("của", "from", "来自"))
         } else {
-            with_detail("Gọi công cụ", "Call tool", "Cho phép gọi công cụ MCP?", "Allow calling this MCP tool?")
+            with_detail("Gọi công cụ", "Call tool", "调用工具", "Cho phép gọi công cụ MCP?", "Allow calling this MCP tool?", "允许调用此 MCP 工具吗？")
         };
-        return (tr("Duyệt công cụ MCP", "Approve MCP tool").to_string(), body);
+        return (tr("Duyệt công cụ MCP", "Approve MCP tool", "批准 MCP 工具").to_string(), body);
     }
     if key.starts_with("mcp__") {
         let parts: Vec<&str> = raw_title.split("__").collect();
@@ -367,52 +367,52 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
             ("mcp", raw_title.to_string())
         };
         let body = if clean.is_empty() {
-            format!("{} {tool} {} {server}?", tr("Cho phép gọi công cụ", "Allow calling"), tr("của", "from"))
+            format!("{} {tool} {} {server}?", tr("Cho phép gọi công cụ", "Allow calling", "允许调用"), tr("của", "from", "来自"))
         } else {
-            format!("{} {tool} ({server}): {clean}", tr("Gọi", "Call"))
+            format!("{} {tool} ({server}): {clean}", tr("Gọi", "Call", "调用"))
         };
-        return (tr("Duyệt công cụ MCP", "Approve MCP tool").to_string(), body);
+        return (tr("Duyệt công cụ MCP", "Approve MCP tool", "批准 MCP 工具").to_string(), body);
     }
     if matches!(key.as_str(), "webfetch" | "web_fetch" | "websearch" | "web_search" | "search_web" | "read_url_content" | "browser" | "browser_action" | "open_browser" | "open_url" | "navigate" | "fetch" | "http" | "network")
         || key.contains("browser") || key.contains("web") || key.contains("url") || key.contains("network") || key.contains("http")
     {
         return (
-            tr("Duyệt truy cập web", "Approve web access").to_string(),
-            with_detail("Truy cập", "Access", "Cho phép truy cập web?", "Allow web access?"),
+            tr("Duyệt truy cập web", "Approve web access", "批准网络访问").to_string(),
+            with_detail("Truy cập", "Access", "访问", "Cho phép truy cập web?", "Allow web access?", "允许访问网络吗？"),
         );
     }
     if matches!(key.as_str(), "bash" | "run_command" | "exec_command" | "shell" | "shell_command" | "terminal" | "powershell" | "cmd" | "command" | "send_command_input" | "bypass_sandbox")
         || key.contains("command") || key.contains("shell") || key.contains("sandbox")
     {
         let heading = if key.contains("sandbox") {
-            tr("Duyệt chạy ngoài sandbox", "Approve unsandboxed run")
+            tr("Duyệt chạy ngoài sandbox", "Approve unsandboxed run", "批准沙箱外运行")
         } else {
-            tr("Duyệt chạy lệnh", "Approve command")
+            tr("Duyệt chạy lệnh", "Approve command", "批准命令")
         };
         return (heading.to_string(), summarize_command(clean));
     }
     if matches!(key.as_str(), "delete_file" | "remove_file" | "file_delete") || key.contains("delete") || key.contains("remove") {
         return if outside {
             (
-                tr("Duyệt xóa tệp ngoài dự án", "Approve external file delete").to_string(),
-                with_detail("Xóa ngoài dự án", "Delete outside project", "Cho phép xóa tệp ngoài dự án?", "Allow deleting external file?"),
+                tr("Duyệt xóa tệp ngoài dự án", "Approve external file delete", "批准删除项目外文件").to_string(),
+                with_detail("Xóa ngoài dự án", "Delete outside project", "删除项目外文件", "Cho phép xóa tệp ngoài dự án?", "Allow deleting external file?", "允许删除项目外的文件吗？"),
             )
         } else {
             (
-                tr("Duyệt xóa tệp", "Approve file delete").to_string(),
-                with_detail("Xóa tệp", "Delete file", "Cho phép xóa tệp này?", "Allow deleting this file?"),
+                tr("Duyệt xóa tệp", "Approve file delete", "批准删除文件").to_string(),
+                with_detail("Xóa tệp", "Delete file", "删除文件", "Cho phép xóa tệp này?", "Allow deleting this file?", "允许删除此文件吗？"),
             )
         };
     }
     if matches!(key.as_str(), "move_file" | "rename_file") || key.contains("move") || key.contains("rename") {
         let heading = if outside {
-            tr("Duyệt đổi/chuyển tệp ngoài dự án", "Approve external file move")
+            tr("Duyệt đổi/chuyển tệp ngoài dự án", "Approve external file move", "批准移动项目外文件")
         } else {
-            tr("Duyệt di chuyển tệp", "Approve file move")
+            tr("Duyệt di chuyển tệp", "Approve file move", "批准移动文件")
         };
         return (
             heading.to_string(),
-            with_detail("Di chuyển tệp", "Move file", "Cho phép di chuyển tệp này?", "Allow moving this file?"),
+            with_detail("Di chuyển tệp", "Move file", "移动文件", "Cho phép di chuyển tệp này?", "Allow moving this file?", "允许移动此文件吗？"),
         );
     }
     if matches!(key.as_str(), "edit" | "multiedit" | "edit_file" | "file_edit" | "replace_file_content" | "multi_replace_file_content" | "apply_patch" | "notebookedit" | "patch")
@@ -420,13 +420,13 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
     {
         return if outside {
             (
-                tr("Duyệt sửa tệp ngoài dự án", "Approve external file edit").to_string(),
-                with_detail("Sửa ngoài dự án", "Edit outside project", "Cho phép sửa tệp ngoài dự án?", "Allow editing external file?"),
+                tr("Duyệt sửa tệp ngoài dự án", "Approve external file edit", "批准编辑项目外文件").to_string(),
+                with_detail("Sửa ngoài dự án", "Edit outside project", "编辑项目外文件", "Cho phép sửa tệp ngoài dự án?", "Allow editing external file?", "允许编辑项目外的文件吗？"),
             )
         } else {
             (
-                tr("Duyệt sửa tệp", "Approve file edit").to_string(),
-                with_detail("Sửa tệp", "Edit file", "Cho phép sửa tệp này?", "Allow editing this file?"),
+                tr("Duyệt sửa tệp", "Approve file edit", "批准编辑文件").to_string(),
+                with_detail("Sửa tệp", "Edit file", "编辑文件", "Cho phép sửa tệp này?", "Allow editing this file?", "允许编辑此文件吗？"),
             )
         };
     }
@@ -435,13 +435,13 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
     {
         return if outside {
             (
-                tr("Duyệt ghi tệp ngoài dự án", "Approve external file write").to_string(),
-                with_detail("Ghi ngoài dự án", "Write outside project", "Cho phép ghi tệp ngoài dự án?", "Allow writing external file?"),
+                tr("Duyệt ghi tệp ngoài dự án", "Approve external file write", "批准写入项目外文件").to_string(),
+                with_detail("Ghi ngoài dự án", "Write outside project", "写入项目外文件", "Cho phép ghi tệp ngoài dự án?", "Allow writing external file?", "允许写入项目外的文件吗？"),
             )
         } else {
             (
-                tr("Duyệt ghi tệp", "Approve file write").to_string(),
-                with_detail("Ghi tệp", "Write file", "Cho phép ghi tệp này?", "Allow writing this file?"),
+                tr("Duyệt ghi tệp", "Approve file write", "批准写入文件").to_string(),
+                with_detail("Ghi tệp", "Write file", "写入文件", "Cho phép ghi tệp này?", "Allow writing this file?", "允许写入此文件吗？"),
             )
         };
     }
@@ -450,13 +450,13 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
     {
         return if outside {
             (
-                tr("Duyệt đọc tệp ngoài dự án", "Approve external file read").to_string(),
-                with_detail("Đọc ngoài dự án", "Read outside project", "Cho phép đọc tệp ngoài dự án?", "Allow reading external file?"),
+                tr("Duyệt đọc tệp ngoài dự án", "Approve external file read", "批准读取项目外文件").to_string(),
+                with_detail("Đọc ngoài dự án", "Read outside project", "读取项目外文件", "Cho phép đọc tệp ngoài dự án?", "Allow reading external file?", "允许读取项目外的文件吗？"),
             )
         } else {
             (
-                tr("Duyệt đọc tệp", "Approve file read").to_string(),
-                with_detail("Đọc tệp", "Read file", "Cho phép đọc tệp này?", "Allow reading this file?"),
+                tr("Duyệt đọc tệp", "Approve file read", "批准读取文件").to_string(),
+                with_detail("Đọc tệp", "Read file", "读取文件", "Cho phép đọc tệp này?", "Allow reading this file?", "允许读取此文件吗？"),
             )
         };
     }
@@ -464,29 +464,29 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
         || key.contains("agent") || key.contains("skill") || key.contains("workflow")
     {
         return (
-            tr("Duyệt chạy tác vụ AI", "Approve AI task").to_string(),
-            with_detail("Chạy tác vụ", "Run task", "Cho phép chạy tác vụ này?", "Allow running this task?"),
+            tr("Duyệt chạy tác vụ AI", "Approve AI task", "批准 AI 任务").to_string(),
+            with_detail("Chạy tác vụ", "Run task", "运行任务", "Cho phép chạy tác vụ này?", "Allow running this task?", "允许运行此任务吗？"),
         );
     }
     if matches!(key.as_str(), "ask_custom_permission" | "custom_permission" | "permission") || key.contains("permission") {
         return (
-            tr("Duyệt cấp quyền", "Approve permission").to_string(),
-            with_detail("Cấp quyền", "Grant permission", "Cho phép cấp quyền này?", "Allow granting this permission?"),
+            tr("Duyệt cấp quyền", "Approve permission", "批准权限请求").to_string(),
+            with_detail("Cấp quyền", "Grant permission", "授予权限", "Cho phép cấp quyền này?", "Allow granting this permission?", "允许授予此权限吗？"),
         );
     }
 
     let heading = if raw_title.is_empty() {
-        tr("Duyệt yêu cầu", "Approve request").to_string()
+        tr("Duyệt yêu cầu", "Approve request", "批准请求").to_string()
     } else if ["Duyệt", "Approve", "Cho phép", "Allow"].iter().any(|p| raw_title.starts_with(p)) {
         raw_title.to_string()
     } else {
-        format!("{} {raw_title}", tr("Duyệt", "Approve"))
+        format!("{} {raw_title}", tr("Duyệt", "Approve", "批准"))
     };
     let body = if clean.is_empty() {
         if raw_title.is_empty() {
-            tr("Cho phép thực hiện yêu cầu này?", "Allow this request?").to_string()
+            tr("Cho phép thực hiện yêu cầu này?", "Allow this request?", "允许此请求吗？").to_string()
         } else {
-            format!("{} {raw_title}?", tr("Cho phép chạy", "Allow running"))
+            format!("{} {raw_title}?", tr("Cho phép chạy", "Allow running", "允许运行"))
         }
     } else {
         clean.to_string()
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn banner_formatting_explains_actions_in_vi_and_en() {
-        crate::i18n::set_english(false);
+        crate::i18n::set(crate::i18n::Lang::Vi);
         assert_eq!(
             format_banner("Bash", "Kiểm tra trạng thái kho mã nguồn (git status -s)", false),
             ("Duyệt chạy lệnh".into(), "Kiểm tra trạng thái kho mã nguồn (git status -s)".into())
@@ -601,7 +601,7 @@ mod tests {
             ("Lựa chọn".into(), "Dùng cách nào?".into())
         );
 
-        crate::i18n::set_english(true);
+        crate::i18n::set(crate::i18n::Lang::En);
         assert_eq!(
             format_banner("Bash", "git status", false),
             ("Approve command".into(), "Git status: git status".into())
@@ -622,6 +622,6 @@ mod tests {
             format_banner("CustomTool", "foo", false),
             ("Approve CustomTool".into(), "foo".into())
         );
-        crate::i18n::set_english(false);
+        crate::i18n::set(crate::i18n::Lang::Vi);
     }
 }

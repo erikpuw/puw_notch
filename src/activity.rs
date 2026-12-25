@@ -569,12 +569,12 @@ fn new_automation() -> Option<IUIAutomation> {
 }
 
 fn names_operation(a: &LiveActivity) -> bool {
-    a.title != tr("Đang xử lý tệp", "Working on files") && a.title != tr("Đang chuẩn bị", "Preparing files")
+    a.title != tr("Đang xử lý tệp", "Working on files", "正在处理文件") && a.title != tr("Đang chuẩn bị", "Preparing files", "正在准备文件")
 }
 
 fn parse_explorer_labels(title: &str, labels: &[String]) -> Option<LiveActivity> {
     let mut activity = parse_explorer_title(title);
-    let generic = tr("Đang xử lý tệp", "Working on files");
+    let generic = tr("Đang xử lý tệp", "Working on files", "正在处理文件");
     for label in labels {
         if let Some(found) = parse_explorer_title(label) {
             let lower = label.trim().to_lowercase();
@@ -609,11 +609,11 @@ pub fn parse_explorer_title(title: &str) -> Option<LiveActivity> {
     let text = title.trim_start().to_lowercase();
     use ActivityKind::{Delete, FileOp, Move};
     let operation = [
-        (&["copying", "đang sao chép", "sao chép"][..], tr("Đang sao chép", "Copying files"), FileOp),
-        (&["moving", "đang di chuyển", "di chuyển"][..], tr("Đang di chuyển", "Moving files"), Move),
-        (&["deleting", "recycling", "đang xóa", "xóa"][..], tr("Đang xóa", "Deleting files"), Delete),
-        (&["preparing", "đang chuẩn bị", "chuẩn bị"][..], tr("Đang chuẩn bị", "Preparing files"), FileOp),
-        (&["extracting", "đang giải nén", "giải nén"][..], tr("Đang giải nén", "Extracting files"), FileOp),
+        (&["copying", "đang sao chép", "sao chép"][..], tr("Đang sao chép", "Copying files", "正在复制文件"), FileOp),
+        (&["moving", "đang di chuyển", "di chuyển"][..], tr("Đang di chuyển", "Moving files", "正在移动文件"), Move),
+        (&["deleting", "recycling", "đang xóa", "xóa"][..], tr("Đang xóa", "Deleting files", "正在删除文件"), Delete),
+        (&["preparing", "đang chuẩn bị", "chuẩn bị"][..], tr("Đang chuẩn bị", "Preparing files", "正在准备文件"), FileOp),
+        (&["extracting", "đang giải nén", "giải nén"][..], tr("Đang giải nén", "Extracting files", "正在解压文件"), FileOp),
     ].into_iter().find(|(prefixes, ..)| prefixes.iter().any(|p| text.starts_with(p)));
     let percent = extract_percent(title);
     if operation.is_none() && percent.is_none() {
@@ -621,8 +621,8 @@ pub fn parse_explorer_title(title: &str) -> Option<LiveActivity> {
     }
     Some(LiveActivity {
         kind: operation.map_or(FileOp, |(_, _, kind)| kind),
-        title: operation.map_or(tr("Đang xử lý tệp", "Working on files"), |(_, label, _)| label).to_string(),
-        detail: percent.map_or_else(|| tr("Đang xử lý…", "In progress…").to_string(), |p| format!("{p}%")),
+        title: operation.map_or(tr("Đang xử lý tệp", "Working on files", "正在处理文件"), |(_, label, _)| label).to_string(),
+        detail: percent.map_or_else(|| tr("Đang xử lý…", "In progress…", "进行中…").to_string(), |p| format!("{p}%")),
         progress: percent.map(|p| p as f32 / 100.0),
         result: None, file: None, more: 0,
     })
@@ -786,13 +786,13 @@ mod tests {
     #[test]
     fn live_file_operations_have_specific_labels_before_percent_is_known() {
         for (text, label) in [
-            ("Copying 3 items", tr("Đang sao chép", "Copying files")),
-            ("Moving 3 items - 42% complete", tr("Đang di chuyển", "Moving files")),
-            ("Deleting 3 items", tr("Đang xóa", "Deleting files")),
-            ("Recycling 3 items", tr("Đang xóa", "Deleting files")),
-            ("Đang sao chép 3 mục", tr("Đang sao chép", "Copying files")),
-            ("Đang di chuyển 3 mục", tr("Đang di chuyển", "Moving files")),
-            ("Đang xóa 3 mục", tr("Đang xóa", "Deleting files")),
+            ("Copying 3 items", tr("Đang sao chép", "Copying files", "正在复制文件")),
+            ("Moving 3 items - 42% complete", tr("Đang di chuyển", "Moving files", "正在移动文件")),
+            ("Deleting 3 items", tr("Đang xóa", "Deleting files", "正在删除文件")),
+            ("Recycling 3 items", tr("Đang xóa", "Deleting files", "正在删除文件")),
+            ("Đang sao chép 3 mục", tr("Đang sao chép", "Copying files", "正在复制文件")),
+            ("Đang di chuyển 3 mục", tr("Đang di chuyển", "Moving files", "正在移动文件")),
+            ("Đang xóa 3 mục", tr("Đang xóa", "Deleting files", "正在删除文件")),
         ] {
             assert_eq!(parse_explorer_title(text).unwrap().title, label, "{text}");
         }
@@ -847,7 +847,7 @@ mod tests {
     #[test]
     fn explorer_uses_the_operation_label_with_the_window_percentage() {
         let activity = parse_explorer_labels("42% complete", &["Moving 3 items from A to B".into()]).unwrap();
-        assert_eq!(activity.title, tr("Đang di chuyển", "Moving files"));
+        assert_eq!(activity.title, tr("Đang di chuyển", "Moving files", "正在移动文件"));
         assert_eq!(activity.progress, Some(0.42));
         let moving = parse_explorer_labels("42% complete", &["Moving 3 items from A to B".into()]).unwrap();
         assert_eq!(moving.kind, ActivityKind::Move);

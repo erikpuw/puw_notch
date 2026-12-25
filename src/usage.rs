@@ -50,9 +50,9 @@ impl App {
 
     pub fn open_hint(self) -> &'static str {
         match self {
-            App::Claude => tr("Mở khung giới hạn trong app Claude (hoặc dùng Claude Code ở terminal) để tính", "Open the usage popup in the Claude app (or use Claude Code in a terminal) to count"),
-            App::Codex => tr("Mở Codex và dùng một lần để tính", "Open Codex and use it once to count"),
-            App::Antigravity => tr("Mở Antigravity để tính", "Open Antigravity to count"),
+            App::Claude => tr("Mở khung giới hạn trong app Claude (hoặc dùng Claude Code ở terminal) để tính", "Open the usage popup in the Claude app (or use Claude Code in a terminal) to count", "打开 Claude 应用的用量弹窗（或在终端使用 Claude Code）以开始统计"),
+            App::Codex => tr("Mở Codex và dùng một lần để tính", "Open Codex and use it once to count", "打开 Codex 并使用一次以开始统计"),
+            App::Antigravity => tr("Mở Antigravity để tính", "Open Antigravity to count", "打开 Antigravity 以开始统计"),
         }
     }
 }
@@ -102,9 +102,9 @@ pub fn now_secs() -> i64 {
 pub fn in_words(at: i64, now: i64) -> String {
     let m = ((at - now).max(0) + 59) / 60;
     match m {
-        0..=59 => format!("{} {}", m, tr("phút", "min")),
-        60..=2879 => format!("{} {}", m / 60, tr("giờ", "h")),
-        _ => format!("{} {}", m / 1440, tr("ngày", "d")),
+        0..=59 => format!("{} {}", m, tr("phút", "min", "分钟")),
+        60..=2879 => format!("{} {}", m / 60, tr("giờ", "h", "小时")),
+        _ => format!("{} {}", m / 1440, tr("ngày", "d", "天")),
     }
 }
 
@@ -139,17 +139,17 @@ fn window_label(minutes: f64) -> (String, bool) {
     let m = minutes.round() as i64;
     let long = m >= 7 * 24 * 60 - 60;
     let label = if (m - 300).abs() < 30 {
-        tr("5 giờ", "5 h").to_string()
+        tr("5 giờ", "5 h", "5 小时").to_string()
     } else if (m - 7 * 24 * 60).abs() < 60 {
-        tr("Tuần", "Week").to_string()
+        tr("Tuần", "Week", "周").to_string()
     } else if (m - 30 * 24 * 60).abs() < 24 * 60 {
-        tr("30 ngày", "30 days").to_string()
+        tr("30 ngày", "30 days", "30 天").to_string()
     } else if m >= 24 * 60 && m % (24 * 60) == 0 {
-        format!("{} {}", m / (24 * 60), tr("ngày", "days"))
+        format!("{} {}", m / (24 * 60), tr("ngày", "days", "天"))
     } else if m >= 60 && m % 60 == 0 {
-        format!("{} {}", m / 60, tr("giờ", "h"))
+        format!("{} {}", m / 60, tr("giờ", "h", "小时"))
     } else {
-        format!("{} {}", m, tr("phút", "min"))
+        format!("{} {}", m, tr("phút", "min", "分钟"))
     };
     (label, long)
 }
@@ -160,7 +160,7 @@ pub fn parse_claude(text: &str) -> Vec<Bar> {
         .into_iter()
         .filter_map(|(k, weekly)| {
             let w = obj(&limits, k)?;
-            let label = if weekly { tr("Tuần", "Week") } else { tr("5 giờ", "5 h") };
+            let label = if weekly { tr("Tuần", "Week", "周") } else { tr("5 giờ", "5 h", "5 小时") };
             Some(Bar { label: label.to_string(), weekly, used: num(&w, "used_percentage")? as f32, resets_at: when(&w, "resets_at").unwrap_or(0) })
         })
         .collect()
@@ -190,7 +190,7 @@ pub fn parse_antigravity(text: &str) -> Vec<Bar> {
         for b in each(&buckets) {
             let Some(remaining) = num(&b, "remainingFraction") else { continue };
             let weekly = b.GetNamedString(&key("window")).is_ok_and(|s| s.to_string() == "weekly");
-            let win = if weekly { tr("Tuần", "Week") } else { tr("5 giờ", "5 h") };
+            let win = if weekly { tr("Tuần", "Week", "周") } else { tr("5 giờ", "5 h", "5 小时") };
             out.push(Bar { label: format!("{group} · {win}"), weekly, used: ((1.0 - remaining) * 100.0).clamp(0.0, 100.0) as f32, resets_at: when(&b, "resetTime").unwrap_or(0) });
         }
     }
@@ -204,7 +204,7 @@ pub fn parse_claude_history(text: &str) -> Option<(i64, Vec<Bar>)> {
     let bars: Vec<Bar> = [("fh", false), ("sd", true)]
         .into_iter()
         .filter_map(|(k, weekly)| {
-            let label = if weekly { tr("Tuần", "Week") } else { tr("5 giờ", "5 h") };
+            let label = if weekly { tr("Tuần", "Week", "周") } else { tr("5 giờ", "5 h", "5 小时") };
             Some(Bar { label: label.to_string(), weekly, used: num(&used, k)? as f32, resets_at: 0 })
         })
         .collect();
@@ -581,10 +581,10 @@ pub enum Reason {
 impl Alert {
     pub fn text(&self, now: i64) -> (String, String) {
         let title = format!("{} · {}%", self.app.name(), self.bar.used.round());
-        let resets = format!("{} {}", tr("Làm mới sau", "Resets in"), in_words(self.bar.resets_at, now));
+        let resets = format!("{} {}", tr("Làm mới sau", "Resets in", "重置于"), in_words(self.bar.resets_at, now));
         let body = match self.reason {
-            Reason::Day(by) => format!("{} {}% {} ({})", tr("Hôm nay đã dùng", "Used today:"), by.round(), tr("hạn mức", "of the limit"), self.bar.label),
-            Reason::Warn | Reason::High => format!("{} ({}) · {}", tr("Sắp hết hạn mức", "Limit almost used"), self.bar.label, resets),
+            Reason::Day(by) => format!("{} {}% {} ({})", tr("Hôm nay đã dùng", "Used today:", "今日已用："), by.round(), tr("hạn mức", "of the limit", "的额度"), self.bar.label),
+            Reason::Warn | Reason::High => format!("{} ({}) · {}", tr("Sắp hết hạn mức", "Limit almost used", "额度即将用完"), self.bar.label, resets),
         };
         (title, body)
     }

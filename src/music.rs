@@ -373,7 +373,7 @@ fn worker(shared: Arc<Mutex<Option<Track>>>, rx: Receiver<Msg>, wake: Sender<Msg
             else if let Some(s) = &session {
                 session_command(s, cmd, seek_current.as_ref().unwrap_or(track))
             } else { false };
-            if !accepted { command_error = Some(crate::i18n::tr("Trình phát chưa nhận lệnh. Hãy thử lại.", "The player did not take the command. Try again.")); }
+            if !accepted { command_error = Some(crate::i18n::tr("Trình phát chưa nhận lệnh. Hãy thử lại.", "The player did not take the command. Try again.", "播放器未响应命令，请重试。")); }
         }
         let cached = shared.lock().ok().and_then(|g| g.clone());
         let standard = session.as_ref().and_then(|s| {

@@ -111,11 +111,11 @@ impl Renderer {
                         draw_moon(1.0, moon_a)?;
                     }
                     let left_min = sun.daylight_left(minute_of_day);
-                    let words = match (left_min / 60, left_min % 60, crate::i18n::english()) {
-                        (0, m, false) => format!("Nắng còn {m} phút"),
-                        (h, m, false) => format!("Nắng còn {h}:{m:02}"),
-                        (0, m, true) => format!("{m} min of daylight left"),
-                        (h, m, true) => format!("{h}:{m:02} of daylight left"),
+                    let lang = crate::i18n::lang();
+                    let words = match lang {
+                        crate::i18n::Lang::Vi => if left_min / 60 == 0 { format!("Nắng còn {} phút", left_min % 60) } else { format!("Nắng còn {}:{}", left_min / 60, left_min % 60) },
+                        crate::i18n::Lang::En => if left_min / 60 == 0 { format!("{} min of daylight left", left_min % 60) } else { format!("{}:{:02} of daylight left", left_min / 60, left_min % 60) },
+                        crate::i18n::Lang::Zh => if left_min / 60 == 0 { format!("日照还剩 {} 分钟", left_min % 60) } else { format!("日照还剩 {}:{:02}", left_min / 60, left_min % 60) },
                     };
                     text(&words, F_LABEL, rect(mid - 80.0 * s, (BASELINE_Y - 20.0) * s, mid + 80.0 * s, BASELINE_Y * s), center, grey(0.7, a * sun_a))?;
                 }
@@ -129,11 +129,13 @@ impl Renderer {
                     }
                     draw_moon(sun.night_progress(minute_of_day) * ease_out(age / WALK_S), moon_a)?;
                     let dark_min = sun.dark_left(minute_of_day);
-                    let words = match (dark_min / 60, dark_min % 60, crate::i18n::english()) {
-                        (0, m, false) => format!("Mặt trời mọc sau {m} phút"),
-                        (h, m, false) => format!("Mặt trời mọc sau {h}:{m:02}"),
-                        (0, m, true) => format!("Sunrise in {m} min"),
-                        (h, m, true) => format!("Sunrise in {h}:{m:02}"),
+                    let words = match (dark_min / 60, dark_min % 60, crate::i18n::lang()) {
+                        (0, m, crate::i18n::Lang::Vi) => format!("Mặt trời mọc sau {m} phút"),
+                        (h, m, crate::i18n::Lang::Vi) => format!("Mặt trời mọc sau {h}:{m:02}"),
+                        (0, m, crate::i18n::Lang::En) => format!("Sunrise in {m} min"),
+                        (h, m, crate::i18n::Lang::En) => format!("Sunrise in {h}:{m:02}"),
+                        (0, m, crate::i18n::Lang::Zh) => format!("日出还有 {m} 分钟"),
+                        (h, m, crate::i18n::Lang::Zh) => format!("日出还有 {h}:{m:02}"),
                     };
                     text(&words, F_LABEL, rect(mid - 80.0 * s, (BASELINE_Y - 20.0) * s, mid + 80.0 * s, BASELINE_Y * s), center, grey(0.7, a * moon_a))?;
                 }

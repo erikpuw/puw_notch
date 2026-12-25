@@ -180,11 +180,11 @@ pub fn watch(queue: Arc<Mutex<VecDeque<Pending>>>, cancelled: Arc<Mutex<HashSet<
                     continue;
                 }
                 let (title, detail, mut options) = match &waiting.ask {
-                    Ask::Question { question, options } => (tr("Câu hỏi", "Question").to_string(), question.clone(), options.iter().map(|(_, text)| short_label(text)).collect::<Vec<_>>()),
+                    Ask::Question { question, options } => (tr("Câu hỏi", "Question", "提问").to_string(), question.clone(), options.iter().map(|(_, text)| short_label(text)).collect::<Vec<_>>()),
                     Ask::Permission { action, target } => (action.clone(), target.clone(), Vec::new()),
                 };
                 if !options.is_empty() {
-                    options.push(tr("Trong app", "In the app").to_string());
+                    options.push(tr("Trong app", "In the app", "在应用内").to_string());
                 }
                 let (id, rx) = approve::enqueue(&queue, target, "Antigravity".into(), title, detail, options);
                 if let Ok(mut s) = seen.lock() {

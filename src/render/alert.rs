@@ -65,7 +65,7 @@ impl Renderer {
         let n = v.rows.len();
         let tasks: Vec<usize> = v.rows.iter().map(|r| r.task).collect();
         let btns = alert_buttons(wf, hf, s, &tasks);
-        let english = crate::i18n::english();
+        let lang = crate::i18n::lang();
         let ease = 1.0 - (1.0 - v.appear.clamp(0.0, 1.0)).powi(3);
         let a = ease;
         unsafe {
@@ -127,16 +127,16 @@ impl Renderer {
                 text(&row.title, F_HEAD, rect(x, c.top + 70.0 * s, c.right - PAD * s, c.top + 96.0 * s), lead, grey(1.0, a))?;
                 text(&row.due, F_BODY, rect(x, c.top + 96.0 * s, c.right - PAD * s, c.top + 116.0 * s), lead, grey(0.6, a))?;
                 text(&row.big, F_FIGURE, rect(x, c.top + 118.0 * s, c.right - PAD * s, c.top + 158.0 * s), lead, solid(rgb, a))?;
-                let told = if english { format!("Reminded {} time{} · next {}", row.told, if row.told == 1 { "" } else { "s" }, row.next) } else { format!("Đã nhắc {} lần · lần sau {}", row.told, row.next) };
+                let told = match lang { crate::i18n::Lang::Vi => format!("Đã nhắc {} lần · lần sau {}", row.told, row.next), crate::i18n::Lang::En => format!("Reminded {} time{} · next {}", row.told, if row.told == 1 { "" } else { "s" }, row.next), crate::i18n::Lang::Zh => format!("已提醒 {} 次 · 下次 {}", row.told, row.next) };
                 text(&told, F_LABEL, rect(x, c.top + 158.0 * s, c.right - PAD * s, c.top + 176.0 * s), lead, grey(0.45, a))?;
-                let later = if english { format!("Remind in {} min", row.snooze) } else { format!("Nhắc lại sau {} phút", row.snooze) };
+                let later = match lang { crate::i18n::Lang::Vi => format!("Nhắc lại sau {} phút", row.snooze), crate::i18n::Lang::En => format!("Remind in {} min", row.snooze), crate::i18n::Lang::Zh => format!("{} 分钟后提醒", row.snooze) };
                 pill(Choice::NotYet(row.task), &later, false)?;
-                pill(Choice::Done(row.task), tr("Đã làm", "Done"), true)?;
+                pill(Choice::Done(row.task), tr("Đã làm", "Done", "完成"), true)?;
             } else {
                 let x = c.left + PAD * s;
                 let worst = if v.rows.iter().any(|r| matches!(r.status, Status::Late(_))) { task_page::RED } else { ORANGE };
                 bell(x + 14.0 * s, c.top + 34.0 * s, 14.0 * s, worst)?;
-                let head = if english { format!("{n} tasks to do") } else { format!("{n} task cần làm") };
+                let head = match lang { crate::i18n::Lang::Vi => format!("{n} task cần làm"), crate::i18n::Lang::En => format!("{n} tasks to do"), crate::i18n::Lang::Zh => format!("{n} 个待办任务") };
                 text(&head, F_HEAD, rect(x + 38.0 * s, c.top + 20.0 * s, c.right - PAD * s, c.top + 48.0 * s), lead, grey(1.0, a))?;
                 for (k, row) in v.rows.iter().take(MAX_ROWS).enumerate() {
                     let top = c.top + (LIST_TOP + k as f32 * LIST_ROW_H) * s;
@@ -150,16 +150,16 @@ impl Renderer {
                     let big_w = width(&row.big, F_LABEL);
                     text(&row.big, F_LABEL, rect(x + 16.0 * s, top + 22.0 * s, tr_right, top + 40.0 * s), lead, solid(rgb, a))?;
                     text(&format!(" · {}", row.when), F_LABEL, rect(x + 16.0 * s + big_w, top + 22.0 * s, tr_right, top + 40.0 * s), lead, grey(0.55, a))?;
-                    pill(Choice::NotYet(row.task), tr("Chưa làm", "Not yet"), false)?;
-                    pill(Choice::Done(row.task), tr("Đã làm", "Done"), true)?;
+                    pill(Choice::NotYet(row.task), tr("Chưa làm", "Not yet", "未完成"), false)?;
+                    pill(Choice::Done(row.task), tr("Đã làm", "Done", "完成"), true)?;
                 }
                 let mut y = c.top + (LIST_TOP + n.min(MAX_ROWS) as f32 * LIST_ROW_H) * s;
                 if n > MAX_ROWS {
-                    let more = if english { format!("and {} more", n - MAX_ROWS) } else { format!("và {} task nữa", n - MAX_ROWS) };
+                    let more = match lang { crate::i18n::Lang::Vi => format!("và {} task nữa", n - MAX_ROWS), crate::i18n::Lang::En => format!("and {} more", n - MAX_ROWS), crate::i18n::Lang::Zh => format!("还有 {} 个", n - MAX_ROWS) };
                     text(&more, F_LABEL, rect(x + 16.0 * s, y, c.right - PAD * s, y + 20.0 * s), lead, grey(0.55, a))?;
                     y += 20.0 * s;
                 }
-                text(tr("Esc: nhắc lại tất cả sau", "Esc: remind me later for all"), F_LABEL, rect(x, y + 4.0 * s, c.right - PAD * s, y + 24.0 * s), lead, grey(0.4, a))?;
+                text(tr("Esc: nhắc lại tất cả sau", "Esc: remind me later for all", "Esc：全部稍后提醒"), F_LABEL, rect(x, y + 4.0 * s, c.right - PAD * s, y + 24.0 * s), lead, grey(0.4, a))?;
             }
             rt.SetTransform(&Matrix3x2::identity());
             rt.EndDraw(None, None)?;

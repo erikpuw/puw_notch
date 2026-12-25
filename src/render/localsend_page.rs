@@ -64,13 +64,14 @@ pub(super) fn buttons(
     out
 }
 
-fn queued_label(count: usize, english: bool) -> String {
-    let noun = match (english, count) {
-        (false, _) => "tệp",
-        (true, 1) => "item",
-        (true, _) => "items",
+fn queued_label(count: usize, lang: crate::i18n::Lang) -> String {
+    let noun = match (lang, count) {
+        (crate::i18n::Lang::Vi, _) => "tệp",
+        (crate::i18n::Lang::Zh, _) => "项",
+        (crate::i18n::Lang::En, 1) => "item",
+        (crate::i18n::Lang::En, _) => "items",
     };
-    format!("{count} {noun}")
+    if lang == crate::i18n::Lang::Zh { format!("{count} 项") } else { format!("{count} {noun}") }
 }
 
 impl Renderer {
@@ -130,11 +131,11 @@ impl Renderer {
                 let sub = if let Some(ref err) = tr_state.error {
                     err.as_str()
                 } else if tr_state.done {
-                    tr("Đã xong", "Done")
+                    tr("Đã xong", "Done", "完成")
                 } else if tr_state.sending {
-                    tr("Đang gửi…", "Sending…")
+                    tr("Đang gửi…", "Sending…", "正在发送…")
                 } else {
-                    tr("Đang nhận…", "Receiving…")
+                    tr("Đang nhận…", "Receiving…", "正在接收…")
                 };
                 text(
                     sub,
@@ -150,9 +151,9 @@ impl Renderer {
                         &self.brush(grey(1.0, a * if hot { 0.24 } else { 0.14 }))?,
                     );
                     let lbl = if tr_state.done || tr_state.error.is_some() {
-                        tr("Xong", "Reset")
+                        tr("Xong", "Reset", "重置")
                     } else {
-                        tr("Hủy", "Cancel")
+                        tr("Hủy", "Cancel", "取消")
                     };
                     text(lbl, F_LABEL, cb, center, grey(1.0, a * if hot { 1.0 } else { 0.85 }))?;
                 }
@@ -171,15 +172,15 @@ impl Renderer {
                     grey(1.0, a * 0.88),
                 )?;
                 text(
-                    tr("Thả tệp vào đây", "Drop files here"),
+                    tr("Thả tệp vào đây", "Drop files here", "把文件拖到这里"),
                     F_BODY,
                     rect(cl + 8.0 * s, (TOP_Y + 54.0) * s, cl + (LEFT_W - 8.0) * s, (TOP_Y + 74.0) * s),
                     center,
                     grey(1.0, a * 0.92),
                 )?;
                 for (btn, lbl, primary) in [
-                    (Button::LsPick, tr("Chọn tệp", "Pick file"), true),
-                    (Button::LsPaste, tr("Dán chữ", "Paste"), false),
+                    (Button::LsPick, tr("Chọn tệp", "Pick file", "选择文件"), true),
+                    (Button::LsPaste, tr("Dán chữ", "Paste", "粘贴"), false),
                 ] {
                     if let Some(br) = rect_of(btn) {
                         let hot = hovered == Some(btn);
@@ -195,7 +196,7 @@ impl Renderer {
                     }
                 }
             } else {
-                let title = queued_label(snap.queued.len(), crate::i18n::english());
+                let title = queued_label(snap.queued.len(), crate::i18n::lang());
                 text(
                     &title,
                     F_LABEL,
@@ -205,7 +206,7 @@ impl Renderer {
                 )?;
                 if let Some(cb) = rect_of(Button::LsClear) {
                     let hot = hovered == Some(Button::LsClear);
-                    text(tr("Xóa", "Clear"), F_LABEL, cb, trail, grey(1.0, a * if hot { 1.0 } else { 0.55 }))?;
+                    text(tr("Xóa", "Clear", "清除"), F_LABEL, cb, trail, grey(1.0, a * if hot { 1.0 } else { 0.55 }))?;
                 }
                 for (i, item) in snap.queued.iter().take(2).enumerate() {
                     let y = (TOP_Y + 28.0 + i as f32 * 28.0) * s;
@@ -229,9 +230,9 @@ impl Renderer {
                     )?;
                 }
                 let hint = if snap.queued.len() > 2 {
-                    format!("+{} {} · {}", snap.queued.len() - 2, tr("khác", "more"), tr("Chọn máy", "Pick device"))
+                    format!("+{} {} · {}", snap.queued.len() - 2, tr("khác", "more", "项"), tr("Chọn máy", "Pick device", "选择设备"))
                 } else {
-                    tr("Chọn máy bên phải", "Pick device on right").into()
+                    tr("Chọn máy bên phải", "Pick device on right", "在右侧选择设备").into()
                 };
                 text(
                     &hint,
@@ -244,7 +245,7 @@ impl Renderer {
 
             let rx = cl + RIGHT_X * s;
             text(
-                tr("Thiết bị gần đây", "Nearby devices"),
+                tr("Thiết bị gần đây", "Nearby devices", "附近设备"),
                 F_LABEL,
                 rect(rx + 14.0 * s, (TOP_Y + 6.0) * s, cr - 34.0 * s, (TOP_Y + 24.0) * s),
                 lead,
@@ -275,9 +276,9 @@ impl Renderer {
                     grey(1.0, a),
                 )?;
                 let desc = if let Some(ref txt) = inc.text_preview {
-                    format!("{}: {}", tr("Chữ", "Text"), txt.chars().take(28).collect::<String>())
+                    format!("{}: {}", tr("Chữ", "Text", "文本"), txt.chars().take(28).collect::<String>())
                 } else {
-                    format!("{} {} ({})", inc.file_count, tr("tệp", "files"), format_bytes(inc.total_bytes))
+                    format!("{} {} ({})", inc.file_count, tr("tệp", "files", "个文件"), format_bytes(inc.total_bytes))
                 };
                 text(
                     &desc,
@@ -292,7 +293,7 @@ impl Renderer {
                         &rounded(ab, 10.0 * s),
                         &self.brush(solid(GREEN, if hot { a } else { a * 0.88 }))?,
                     );
-                    text(tr("Nhận", "Accept"), F_BODY, ab, center, color(0.0, 0.0, 0.0, a))?;
+                    text(tr("Nhận", "Accept", "接受"), F_BODY, ab, center, color(0.0, 0.0, 0.0, a))?;
                 }
                 if let Some(db) = rect_of(Button::LsDecline) {
                     let hot = hovered == Some(Button::LsDecline);
@@ -300,7 +301,7 @@ impl Renderer {
                         &rounded(db, 10.0 * s),
                         &self.brush(grey(1.0, a * if hot { 0.22 } else { 0.12 }))?,
                     );
-                    text(tr("Từ chối", "Decline"), F_BODY, db, center, grey(1.0, a * 0.9))?;
+                    text(tr("Từ chối", "Decline", "拒绝"), F_BODY, db, center, grey(1.0, a * 0.9))?;
                 }
             } else {
                 if let Some(rb) = rect_of(Button::LsRefresh) {
@@ -319,14 +320,14 @@ impl Renderer {
                 }
                 if snap.devices.is_empty() {
                     text(
-                        tr("Chưa thấy thiết bị", "No devices nearby"),
+                        tr("Chưa thấy thiết bị", "No devices nearby", "附近没有设备"),
                         F_BODY,
                         rect(rx, (TOP_Y + 32.0) * s, cr, (TOP_Y + 50.0) * s),
                         center,
                         grey(1.0, a * 0.85),
                     )?;
                     text(
-                        tr("Mở LocalSend cùng Wi-Fi", "Open LocalSend on the same Wi-Fi"),
+                        tr("Mở LocalSend cùng Wi-Fi", "Open LocalSend on the same Wi-Fi", "在同一个 Wi-Fi 下打开 LocalSend"),
                         F_LABEL,
                         rect(rx, (TOP_Y + 50.0) * s, cr, (TOP_Y + 66.0) * s),
                         center,
@@ -334,7 +335,7 @@ impl Renderer {
                     )?;
                     for ((btn, bmp), lbl) in [
                         ((Button::LsAppStore, &badges[0]), "App Store"),
-                        ((Button::LsPlayStore, &badges[1]), tr("CH Play", "Google Play")),
+                        ((Button::LsPlayStore, &badges[1]), tr("CH Play", "Google Play", "Google Play")),
                     ] {
                         if let Some(br) = rect_of(btn) {
                             let hot = hovered == Some(btn);
@@ -383,7 +384,7 @@ impl Renderer {
                                 center,
                                 grey(1.0, a * 0.9),
                             )?;
-                            let ready = tr("Sẵn sàng", "Ready");
+                            let ready = tr("Sẵn sàng", "Ready", "就绪");
                             let ready_left = dr.right - 10.0 * s - width(ready, F_LABEL);
                             let name_right = if snap.queued.is_empty() { ready_left - 6.0 * s } else { dr.right - 56.0 * s };
                             text(
@@ -407,7 +408,7 @@ impl Renderer {
                                     &rounded(chip, 9.0 * s),
                                     &self.brush(solid(GREEN, a * if hot { 0.30 } else { 0.20 }))?,
                                 );
-                                text(tr("Gửi", "Send"), F_LABEL, chip, center, solid(GREEN, a))?;
+                                text(tr("Gửi", "Send", "发送"), F_LABEL, chip, center, solid(GREEN, a))?;
                             } else {
                                 text(
                                     ready,
@@ -432,7 +433,7 @@ mod tests {
 
     #[test]
     fn one_queued_file_is_an_item_and_more_are_items() {
-        assert_eq!([1, 2].map(|n| queued_label(n, true)), ["1 item", "2 items"]);
-        assert_eq!([1, 2].map(|n| queued_label(n, false)), ["1 tệp", "2 tệp"]);
+        assert_eq!([1, 2].map(|n| queued_label(n, crate::i18n::Lang::En)), ["1 item", "2 items"]);
+        assert_eq!([1, 2].map(|n| queued_label(n, crate::i18n::Lang::Vi)), ["1 tệp", "2 tệp"]);
     }
 }
