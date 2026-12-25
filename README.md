@@ -79,7 +79,7 @@ A few other details:
 
 - The notch shrinks when it covers text underneath and hides automatically during fullscreen games and videos.
 - Right-click the tray icon for Settings, About, and Quit. Changes in Settings apply right away and save automatically.
-- The interface comes in Vietnamese, English, Simplified Chinese, Japanese, Korean, and Thai. Pick one in Settings > System > Language. The installer is in Vietnamese and English only.
+- The interface comes in Vietnamese, English, Simplified Chinese, Japanese, Korean, and Thai. Pick one in Settings > System > Language. The installer has the same six, in the menu at its top right.
 - Turning on Start with Windows asks for administrator permission once.
 
 ## Ten pages
