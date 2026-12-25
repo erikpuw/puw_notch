@@ -11,7 +11,7 @@
   ฟรี โอเพนซอร์ส เขียนด้วย Rust
 </p>
 
-<p align="center"><a href="https://github.com/erikpuw/puw_notch/releases/latest"><b>ดาวน์โหลดสำหรับ Windows</b></a> · <a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=%E0%B8%A5%E0%B9%88%E0%B8%B2%E0%B8%AA%E0%B8%B8%E0%B8%94" alt="รุ่นล่าสุด" valign="middle"></a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.zh.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <b>ไทย</b> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=%E0%B8%A5%E0%B9%88%E0%B8%B2%E0%B8%AA%E0%B8%B8%E0%B8%94" alt="รุ่นล่าสุด" valign="middle"></a></p>
 
 <p align="center"><img src="assets/readme/tour.gif" width="100%" alt="เดสก์ท็อปสองจอวางคู่กัน ซ้ายเปิดกระจกฝ้า ขวาปิด: น็อตช์เปิดเมื่อชี้เมาส์แล้วไล่ดูทั้งสิบหน้า"></p>
 

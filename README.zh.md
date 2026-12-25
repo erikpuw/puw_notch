@@ -11,7 +11,7 @@
   免费开源，用 Rust 编写。
 </p>
 
-<p align="center"><a href="https://github.com/erikpuw/puw_notch/releases/latest"><b>下载 Windows 版</b></a> · <a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.th.md">ไทย</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=%E6%9C%80%E6%96%B0%E7%89%88" alt="最新版" valign="middle"></a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.th.md">ไทย</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=%E6%9C%80%E6%96%B0%E7%89%88" alt="最新版" valign="middle"></a></p>
 
 <p align="center"><img src="assets/readme/tour.gif" width="100%" alt="两个桌面并排，左边开启磨砂玻璃，右边关闭：鼠标移上去后刘海展开，依次显示十个页面"></p>
 
