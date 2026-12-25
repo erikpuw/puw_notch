@@ -13,9 +13,9 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="README.vi.md">Tiếng Việt</a> · <b>简体中文</b> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.th.md">ไทย</a> · <a href="https://github.com/erikpuw/puw_notch/releases/latest"><img src="https://img.shields.io/github/v/release/erikpuw/puw_notch?label=%E6%9C%80%E6%96%B0%E7%89%88" alt="最新版" valign="middle"></a></p>
 
-<p align="center"><img src="assets/readme/tour.gif" width="100%" alt="两个桌面并排，左边开启磨砂玻璃，右边关闭：鼠标移上去后刘海展开，依次显示十个页面"></p>
+<p align="center"><img src="assets/readme/tour.gif" width="100%" alt="两个桌面并排，左边开启毛玻璃，右边关闭：鼠标移上去后刘海展开，依次显示十个页面"></p>
 
-<p align="center"><sub>同一个刘海，两种外观：左边是磨砂玻璃（默认），右边是纯黑。在 设置 > 外观 中切换。</sub></p>
+<p align="center"><sub>同一个刘海，两种外观：左边是毛玻璃（默认），右边是纯黑。在 设置 > 外观 中切换。</sub></p>
 
 > 请只从本仓库（[github.com/erikpuw/puw_notch](https://github.com/erikpuw/puw_notch)）的 [Releases](https://github.com/erikpuw/puw_notch/releases) 下载 PUW Notch。其他网站的版本可能被改动过。
 
@@ -38,15 +38,15 @@
 
 ## 玻璃效果
 
-透过刘海可以看到桌面。磨砂玻璃会模糊背后的内容，Liquid Glass 还会像透镜一样让边缘的背景弯折。
+透过刘海可以看到桌面。毛玻璃会模糊背后的内容，Liquid Glass 还会像透镜一样让边缘的背景弯折。
 
-<p align="center"><img src="assets/readme/glass.gif" width="100%" alt="刘海一角的特写：背后的图形在左边的磨砂玻璃下变得柔和，在右边 Liquid Glass 的边缘弯折"></p>
+<p align="center"><img src="assets/readme/glass.gif" width="100%" alt="刘海一角的特写：背后的图形在左边的毛玻璃下变得柔和，在右边 Liquid Glass 的边缘弯折"></p>
 
-在 设置 > 外观 中选择样式。磨砂玻璃默认开启，有三种色调（跟随系统、浅色、深色）。另有“平面玻璃”，保留模糊但没有亮边。
+在 设置 > 外观 中选择样式。毛玻璃默认开启，有三种色调（跟随系统、浅色、深色）。另有“平面玻璃”，保留模糊但没有亮边。
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="assets/readme/look-raised.png" alt="立体玻璃的一角，带细亮边"><br><b>立体玻璃（默认）</b><br>磨砂玻璃，边缘有一圈细亮边。</td>
+<td width="50%" valign="top"><img src="assets/readme/look-raised.png" alt="立体玻璃的一角，带细亮边"><br><b>立体玻璃（默认）</b><br>毛玻璃，边缘有一圈细亮边。</td>
 <td width="50%" valign="top"><img src="assets/readme/look-black.png" alt="关闭玻璃后纯黑刘海的一角"><br><b>纯黑</b><br>关闭玻璃，无论什么壁纸，面板都是黑色。</td>
 </tr>
 <tr>
