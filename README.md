@@ -78,7 +78,7 @@ The left column shows glass on and the right shows glass off. Everything works t
 A few other details:
 
 - The notch shrinks when it covers text underneath and hides automatically during fullscreen games and videos.
-- Right-click the tray icon for Settings, About, and Quit. Changes in Settings apply right away and save automatically.
+- Click the tray icon to open Settings, or right-click it for Settings, About, and Quit. Changes in Settings apply right away and save automatically.
 - The interface comes in Vietnamese, English, Simplified Chinese, Japanese, Korean, and Thai. Pick one in Settings > System > Language. The installer has the same six, in the menu at its top right.
 - Turning on Start with Windows asks for administrator permission once.
 

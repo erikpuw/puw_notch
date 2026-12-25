@@ -80,7 +80,7 @@ Cột trái bật kính, cột phải tắt kính. Mọi tính năng hoạt đ�
 Một vài điểm khác:
 
 - Notch tự thu nhỏ khi che chữ bên dưới và tự ẩn khi bạn chơi game hay xem phim toàn màn hình.
-- Chuột phải biểu tượng ở khay hệ thống để mở Cài đặt, Giới thiệu hoặc Thoát. Mọi thay đổi trong cửa sổ cài đặt có hiệu lực ngay và được lưu tự động.
+- Bấm chuột trái vào biểu tượng ở khay hệ thống để mở Cài đặt. Chuột phải thì có menu Cài đặt, Giới thiệu và Thoát. Mọi thay đổi trong cửa sổ cài đặt có hiệu lực ngay và được lưu tự động.
 - Bật Khởi động cùng Windows chỉ cần cấp quyền quản trị một lần.
 
 ## Mười trang

@@ -2450,9 +2450,10 @@ impl App {
                 }
             }
             WM_TRAY => {
-                let event = (lp.0 & 0xffff) as u32;
-                if event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
-                    self.menu();
+                match (lp.0 & 0xffff) as u32 {
+                    WM_LBUTTONUP => self.open_settings(),
+                    WM_RBUTTONUP | WM_CONTEXTMENU => self.menu(),
+                    _ => {}
                 }
             }
             WM_WINDOWPOSCHANGING => {
