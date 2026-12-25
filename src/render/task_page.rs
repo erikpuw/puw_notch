@@ -36,7 +36,7 @@ const PICK_CHIP_W: f32 = 19.0;
 const ICON_CALENDAR: &str = "\u{E787}";
 const TIME_W: f32 = 38.0;
 const SNOOZE_W: f32 = 56.0;
-const REPEATS: [(task::Repeat, f32); 4] = [(task::Repeat::Once, 40.0), (task::Repeat::Weekly, 40.0), (task::Repeat::Monthly, 44.0), (task::Repeat::Quarterly, 36.0)];
+const REPEATS: [(task::Repeat, f32); 4] = [(task::Repeat::Once, 40.0), (task::Repeat::Weekly, 44.0), (task::Repeat::Monthly, 40.0), (task::Repeat::Quarterly, 36.0)];
 const SLOTS: [(u8, f32); 1] = [(task::SLOT_BOOT, 54.0)];
 
 fn repeat_label(r: task::Repeat) -> &'static str {
@@ -109,12 +109,12 @@ pub(super) fn due_label(tasks: &Tasks, i: usize, now: u64) -> String {
     match tasks.status(i, now) {
         Status::Done => tr("đã làm", "done").to_string(),
         Status::Late(0) => format!("{} {:02}:{:02}", tr("trễ", "late"), due / 100 % 100, due % 100),
-        Status::Late(d) => if crate::i18n::english() { format!("{d} day{} late", if d == 1 { "" } else { "s" }) } else { format!("trễ {d} ngày") },
+        Status::Late(d) => fill(if d == 1 { tr("trễ {0} ngày", "{0} day late") } else { tr("trễ {0} ngày", "{0} days late") }, &[&d]),
         Status::Today => format!("{:02}:{:02}", due / 100 % 100, due % 100),
         Status::Waiting => {
             let date = task::date_of(due);
             let (y, m, d) = ((date / 10_000) as i32, date / 100 % 100, date % 100);
-            format!("{} {d}/{m}", crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::english()))
+            crate::calendar::day_label(y, m, d)
         }
     }
 }
@@ -145,7 +145,6 @@ impl Renderer {
         let (center, lead, trail) = (DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING);
         let solid = |c: (f32, f32, f32), a: f32| color(c.0, c.1, c.2, a);
         let rect_of = |b: Button| btns.iter().find(|(x, _)| *x == b).map(|(_, r)| *r);
-        let english = crate::i18n::english();
         let now = tv.now;
         let today = task::date_of(now);
         unsafe {
@@ -155,7 +154,7 @@ impl Renderer {
             let col = WEEK_W / 7.0;
             for k in 0..7u32 {
                 let x = cl + k as f32 * col * s;
-                text(crate::calendar::weekday_short(k, english), F_LABEL, rect(x, 52.0 * s, x + col * s, 67.0 * s), center, grey(0.55, a))?;
+                text(crate::calendar::weekday_short(k), F_LABEL, rect(x, 52.0 * s, x + col * s, 67.0 * s), center, grey(0.55, a))?;
                 let date = task::days_after(monday, k);
                 let mx = (x + col * s / 2.0).round();
                 let my = (DAYS_Y * s).round();
@@ -172,11 +171,10 @@ impl Renderer {
                 }
             }
             let due_today = (0..tasks.items.len()).filter(|&i| matches!(tasks.status(i, now), Status::Today | Status::Late(0))).count();
-            let summary = match (due_today, english) {
-                (0, false) => "Hôm nay trống".to_string(),
-                (0, true) => "Nothing today".to_string(),
-                (n, false) => format!("{n} task hôm nay"),
-                (n, true) => format!("{n} task{} today", if n == 1 { "" } else { "s" }),
+            let summary = match due_today {
+                0 => tr("Hôm nay trống", "Nothing today").to_string(),
+                1 => fill(tr("{0} task hôm nay", "{0} task today"), &[&1]),
+                n => fill(tr("{0} task hôm nay", "{0} tasks today"), &[&n]),
             };
             let sy = 104.0;
             let dot_c = if due_today > 0 { YELLOW } else { GREEN };
@@ -333,10 +331,9 @@ impl Renderer {
             };
             let label = |y: f32, l: &str| text(l, F_LABEL, rect(px, (y - 1.0) * s, px + PANE_LABEL_W * s, (y + STEP - 1.0) * s), lead, grey(0.6, a));
             if let Some((vy, vm)) = tv.pick {
-                let english = crate::i18n::english();
                 let today = task::date_of(tv.now);
                 let head = rect(px + STEP * s, PICK_HEAD_Y * s, cr - STEP * s, (PICK_HEAD_Y + STEP) * s);
-                text(&crate::calendar::month_title(vy, vm, english), F_TITLE, head, center, grey(1.0, a))?;
+                text(&crate::calendar::month_title(vy, vm), F_TITLE, head, center, grey(1.0, a))?;
                 let can_back = vy * 12 + vm as i32 > (today / 10_000) as i32 * 12 + (today / 100 % 100) as i32;
                 for (b, glyph, on) in [(Button::TaskPickMonth(-1), ICON_LEFT, can_back), (Button::TaskPickMonth(1), ICON_RIGHT, true)] {
                     if let Some(r) = rect_of(b) {
@@ -347,7 +344,7 @@ impl Renderer {
                 let col = (cr - px) / 7.0;
                 for k in 0..7u32 {
                     let x = px + k as f32 * col;
-                    text(crate::calendar::weekday_short(k, english), F_LABEL, rect(x, PICK_WEEK_Y * s, x + col, (PICK_WEEK_Y + 14.0) * s), center, grey(0.46, a))?;
+                    text(crate::calendar::weekday_short(k), F_LABEL, rect(x, PICK_WEEK_Y * s, x + col, (PICK_WEEK_Y + 14.0) * s), center, grey(0.46, a))?;
                 }
                 let chosen = task::date_of(t.due);
                 for c in 0..42usize {
@@ -386,7 +383,7 @@ impl Renderer {
             stepper(Button::TaskHour(1), ICON_PLUS)?;
             let date = task::date_of(t.due);
             let (y, m, d) = ((date / 10_000) as i32, date / 100 % 100, date % 100);
-            let day = format!("{} {d}/{m}", crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), crate::i18n::english()));
+            let day = crate::calendar::day_label(y, m, d);
             if let Some(db) = rect_of(Button::TaskDueOpen) {
                 let hot = hovered == Some(Button::TaskDueOpen);
                 rt.FillRoundedRectangle(&rounded(db, (db.bottom - db.top) / 2.0), &self.brush(grey(if hot { 0.2 } else { 0.12 }, a))?);
@@ -403,7 +400,7 @@ impl Renderer {
             stepper(Button::TaskSnooze(-1), ICON_MINUS)?;
             stepper(Button::TaskSnooze(1), ICON_PLUS)?;
             let x = px + (PANE_LABEL_W + STEP) * s;
-            text(&format!("{} {}", t.snooze, tr("phút", "min")), F_LABEL, rect(x, (SNOOZE_Y - 1.0) * s, x + SNOOZE_W * s, (SNOOZE_Y + STEP - 1.0) * s), center, grey(1.0, a))?;
+            text(&fill(tr("{0} phút", "{0} min"), &[&t.snooze]), F_LABEL, rect(x, (SNOOZE_Y - 1.0) * s, x + SNOOZE_W * s, (SNOOZE_Y + STEP - 1.0) * s), center, grey(1.0, a))?;
             if let Some(db) = rect_of(Button::TaskDelete) {
                 let hot = hovered == Some(Button::TaskDelete);
                 text(tr("Xoá", "Delete"), F_LABEL, rect(db.left, db.top - 1.0 * s, db.right, db.bottom - 1.0 * s), DWRITE_TEXT_ALIGNMENT_TRAILING, solid(RED, if hot { a } else { a * 0.8 }))?;

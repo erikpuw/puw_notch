@@ -70,7 +70,7 @@ pub fn visible_page(mode: Mode, hidden: bool, page: Page) -> Option<Page> {
 }
 use crate::focus::{self, Focus};
 use crate::health::{self, Health, Setting};
-use crate::i18n::tr;
+use crate::i18n::{day_month, fill, tr, Lang};
 use crate::robot::{curious_eyes, Eyes, Face, EYE_H};
 use crate::todo::{self, Item};
 use crate::weather;
@@ -172,7 +172,7 @@ impl Page {
             Page::Weather => tr("Thời tiết", "Weather"),
             Page::Usage => tr("Giới hạn", "Limits"),
             Page::Calendar => tr("Lịch", "Calendar"),
-            Page::Task => "Task",
+            Page::Task => tr("Task", "Task"),
             Page::LocalSend => "LocalSend",
         }
     }
@@ -319,8 +319,28 @@ const FOCUS_SEG_GAP: f32 = 3.0;
 const FOCUS_PLAY: f32 = 44.0;
 const FOCUS_SMALL: f32 = 28.0;
 
+fn line_box(format: &IDWriteTextFormat, b: D2D_RECT_F) -> D2D_RECT_F {
+    if crate::i18n::lang() != crate::i18n::Lang::Th {
+        return b;
+    }
+    let (centred, size) = unsafe { (format.GetParagraphAlignment() == DWRITE_PARAGRAPH_ALIGNMENT_CENTER, format.GetFontSize()) };
+    let room = if centred { (size * THAI_MARK_ROOM).round() } else { 0.0 };
+    rect(b.left, b.top - room, b.right, b.bottom + room)
+}
+
+fn letter_widths(label: &str) -> f32 {
+    label
+        .chars()
+        .map(|c| match c {
+            '\u{0E31}' | '\u{0E34}'..='\u{0E3A}' | '\u{0E47}'..='\u{0E4E}' => 0.0,
+            '\u{2E80}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7A3}' | '\u{FF00}'..='\u{FF60}' => 1.9,
+            _ => 1.0,
+        })
+        .sum()
+}
+
 fn focus_chip_w(label: &str) -> f32 {
-    22.0 + 6.6 * label.chars().count() as f32
+    22.0 + 6.6 * letter_widths(label)
 }
 
 fn focus_chip_label(kind: focus::Kind) -> &'static str {
@@ -346,6 +366,7 @@ const ARROW: f32 = 18.0;
 const ARROW_INSET: f32 = 6.0;
 const ARROW_GLYPH: f32 = 0.75;
 const PAGE_CLIP: f32 = 28.0;
+const THAI_MARK_ROOM: f32 = 0.35;
 fn arrow_y(h: f32) -> f32 {
     h / 2.0 - 10.0
 }
@@ -685,7 +706,7 @@ pub fn approve_buttons(cx: f32, scale: f32, width: f32, height: f32, labels: &[S
     let gap = 4.0 * scale;
     let mut right = cx + (width / 2.0 - 14.0) * scale;
     let mut out: Vec<D2D_RECT_F> = labels.iter().rev().map(|l| {
-        let w = (24.0 + 7.0 * l.chars().count() as f32).clamp(56.0, 120.0) * scale;
+        let w = (24.0 + 7.0 * letter_widths(l)).clamp(56.0, 120.0) * scale;
         let b = rect(right - w, top, right, bottom);
         right -= w + gap;
         b
@@ -1125,7 +1146,7 @@ pub struct Renderer {
     grabbed: Vec<u8>,
     #[cfg(test)]
     inline_halos: bool,
-    fonts: Option<(f32, Vec<IDWriteTextFormat>)>,
+    fonts: Option<((f32, Lang), Vec<IDWriteTextFormat>)>,
     cover: Option<CoverCache>,
     cover_fade: Option<CoverFade>,
     cover_shadow: Option<(f32, ID2D1Bitmap)>,
@@ -1711,10 +1732,11 @@ impl Renderer {
     }
 
     fn fonts(&mut self, scale: f32) -> Result<Vec<IDWriteTextFormat>> {
-        if self.fonts.as_ref().map(|f| f.0) != Some(scale) {
+        let lang = crate::i18n::lang();
+        if self.fonts.as_ref().map(|f| f.0) != Some((scale, lang)) {
             let make = |family: PCWSTR, size: f32, weight: DWRITE_FONT_WEIGHT| -> Result<IDWriteTextFormat> {
                 unsafe {
-                    let f = self.dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size * scale, w!("vi-VN"))?;
+                    let f = self.dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size * scale, lang.locale())?;
                     f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                     f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
                     let sign = self.dw.CreateEllipsisTrimmingSign(&f)?;
@@ -1747,7 +1769,7 @@ impl Renderer {
             };
             let make_ink = |family: PCWSTR, size: f32, weight: DWRITE_FONT_WEIGHT| -> Result<IDWriteTextFormat> {
                 unsafe {
-                    let f = self.dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size * scale, w!("vi-VN"))?;
+                    let f = self.dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size * scale, lang.locale())?;
                     f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
                     f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR)?;
                     f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
@@ -1787,7 +1809,7 @@ impl Renderer {
                 make_ink(cal_fam, 13.0, DWRITE_FONT_WEIGHT_NORMAL)?,
                 make_ink(cal_fam, 13.0, DWRITE_FONT_WEIGHT_BOLD)?,
             ];
-            self.fonts = Some((scale, set));
+            self.fonts = Some(((scale, lang), set));
         }
         Ok(self.fonts.as_ref().unwrap().1.clone())
     }
@@ -2535,7 +2557,7 @@ impl Renderer {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
                 fonts[f].SetTextAlignment(align)?;
-                rt.DrawText(&t, &fonts[f], &b, &self.brush(glass::vibrant_text(c, on_glass))?, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                rt.DrawText(&t, &fonts[f], &line_box(&fonts[f], b), &self.brush(glass::vibrant_text(c, on_glass))?, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                 Ok(())
             };
             let draw_cover = |box_: D2D_RECT_F, radius: f32, a: f32| -> Result<()> {
@@ -2849,6 +2871,13 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wide_letters_get_wide_buttons_and_thai_marks_take_no_room() {
+        assert_eq!(letter_widths("Đồng ý"), 6.0);
+        assert!((letter_widths("アプリで回答") - 11.4).abs() < 0.01);
+        assert_eq!(letter_widths("พักสั้น"), 4.0);
+    }
 
     #[test]
     fn a_page_left_behind_gives_back_its_icons_and_shared_ones_stay() {
@@ -3876,6 +3905,7 @@ mod tests {
     #[test]
     #[ignore = "writes target/task-preview.bmp: the Task page empty and with late, today, upcoming and done tasks"]
     fn task_preview() {
+        crate::i18n::preview_lang();
         use crate::task::{Repeat, Task, Tasks, SLOT_BOOT};
         unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
@@ -3925,6 +3955,7 @@ mod tests {
     #[test]
     #[ignore = "writes target/alert-preview.bmp: the centre reminder for one late task, one due today, and a list of six"]
     fn alert_preview() {
+        crate::i18n::preview_lang();
         use crate::task::{Repeat, Task, Tasks};
         unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
@@ -3968,6 +3999,7 @@ mod tests {
     #[test]
     #[ignore = "writes target/todo-preview.bmp: the Tasks page empty, with tasks of every kind, and while typing"]
     fn todo_preview() {
+        crate::i18n::preview_lang();
         use crate::todo::{stamp, Item};
         unsafe {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
@@ -4333,8 +4365,8 @@ mod tests {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (900, 340);
-            let english = std::env::var("PUW_README_LANG").is_ok_and(|v| v == "en");
-            crate::i18n::set_english(english);
+            let shot_lang = crate::i18n::preview_lang();
+            let english = shot_lang != Lang::Vi;
             let tl = |vi: &'static str, en: &'static str| if english { en } else { vi };
             let en_date = |d: &'static str| if english { match d { "T7, 24/10" => "Sat, 24/10", "T2, 26/10" => "Mon, 26/10", "T5, 29/10" => "Thu, 29/10", "T7, 7/11" => "Sat, 7/11", d => d } } else { d };
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("README shots"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
@@ -4398,7 +4430,7 @@ mod tests {
                 ("page-task", Mode::Expanded, None, Page::Task, false, &none, on_battery, "10:00", "T7, 7/11"),
                 ("page-localsend", Mode::Expanded, None, Page::LocalSend, false, &none, charging(79), "22:50", "T2, 14/12"),
             ];
-            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if english { "target/readme-en" } else { "target/readme" });
+            let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if shot_lang == Lang::Vi { "target/readme".to_string() } else { format!("target/readme-{}", shot_lang.tag()) });
             std::fs::create_dir_all(&dir).unwrap();
             for (name, mode, music, page, lyrics, wx, battery, time, date) in shots {
                 let date = en_date(date);
@@ -4547,11 +4579,11 @@ mod tests {
             use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (900, 340);
-            let english = std::env::var("PUW_README_LANG").is_ok_and(|v| v == "en");
-            crate::i18n::set_english(english);
+            let shot_lang = crate::i18n::preview_lang();
+            let english = shot_lang != Lang::Vi;
             let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
             let backdrop = std::fs::read(root.join("target/readme/liquid-backdrop.bgra")).expect("run python tools/readme_shots.py --backdrop first");
-            let dir = root.join(if english { "target/readme-en" } else { "target/readme" });
+            let dir = root.join(if shot_lang == Lang::Vi { "target/readme".to_string() } else { format!("target/readme-{}", shot_lang.tag()) });
             std::fs::create_dir_all(&dir).unwrap();
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("README liquid shots"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
             let (wx, health) = (weather::State::default(), Health::default());
@@ -4695,7 +4727,7 @@ mod tests {
         for english in [false, true] {
             promo_layer(english);
         }
-        crate::i18n::set_english(false);
+        crate::i18n::set_lang(Lang::Vi);
     }
 
     fn promo_layer(english: bool) {
@@ -4705,7 +4737,7 @@ mod tests {
         use crate::usage::{Bar, Snapshot};
         use std::io::Write;
         use weather::{Now, Place, Sky, State};
-        crate::i18n::set_english(english);
+        crate::i18n::set_lang(if english { Lang::En } else { Lang::Vi });
         let tl = |vi: &'static str, en: &'static str| if english { en } else { vi };
         let (w, h, scale, fps, frames) = (1680, 680, 2.0, 30.0, 1149);
         let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/promo");

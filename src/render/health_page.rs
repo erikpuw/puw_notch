@@ -66,7 +66,7 @@ impl Renderer {
                                 Setting::Goal => format!("{:.1} L", h.goal_ml as f32 / 1000.0),
                                 Setting::From => health::hhmm(h.from_min),
                                 Setting::To => health::hhmm(h.to_min),
-                                _ => format!("{} {}", h.sit_every_min, tr("phút", "min")),
+                                _ => fill(tr("{0} phút", "{0} min"), &[&h.sit_every_min]),
                             };
                             if let (Some(mb), Some(pb)) = (rect_of(Button::Step(set, -1)), rect_of(Button::Step(set, 1))) {
                                 for (bb, icon, dir) in [(mb, ICON_MINUS, -1), (pb, ICON_PLUS, 1)] {
@@ -107,7 +107,7 @@ impl Renderer {
                     let sat = h.sitting_minutes(hv.now);
                     let status = if !h.sit_on { String::new() }
                         else if h.sitting_since.is_none() { tr("đang rời máy", "away from the PC").to_string() }
-                        else { format!("{} {} {}", tr("nhắc sau", "reminder in"), (h.sit_every_min as i64 - sat).max(0), tr("phút", "min")) };
+                        else { fill(tr("nhắc sau {0} phút", "reminder in {0} min"), &[&(h.sit_every_min as i64 - sat).max(0)]) };
                     (sat.to_string(), sat as f32 / h.sit_every_min.max(1) as f32, status)
                 };
                 let clip = self.factory.CreateRoundedRectangleGeometry(&rounded(cb, 14.0 * s))?;

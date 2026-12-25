@@ -175,29 +175,67 @@ pub fn region() -> String {
     if n <= 1 { String::new() } else { String::from_utf16_lossy(&buf[..(n as usize - 1).min(buf.len())]) }
 }
 
+use crate::i18n::{fill, lang, tr, Lang};
+
 const LONG_VI: [&str; 7] = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ nhật"];
 const LONG_EN: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const LONG_ZH: [&str; 7] = ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
+const LONG_JA: [&str; 7] = ["月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"];
+const LONG_KO: [&str; 7] = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"];
+const LONG_TH: [&str; 7] = ["วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์", "วันอาทิตย์"];
 const SHORT_VI: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const SHORT_EN: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const SHORT_ZH: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
+const SHORT_JA: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
+const SHORT_KO: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
+const SHORT_TH: [&str; 7] = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
+const MONTH_TH: [&str; 12] = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const MONTH_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-pub fn weekday_long(col: u32, english: bool) -> &'static str {
-    (if english { LONG_EN } else { LONG_VI })[col as usize % 7]
+pub fn weekday_long(col: u32) -> &'static str {
+    let names = match lang() {
+        Lang::Vi => LONG_VI,
+        Lang::En => LONG_EN,
+        Lang::Zh => LONG_ZH,
+        Lang::Ja => LONG_JA,
+        Lang::Ko => LONG_KO,
+        Lang::Th => LONG_TH,
+    };
+    names[col as usize % 7]
 }
 
-pub fn weekday_short(col: u32, english: bool) -> &'static str {
-    (if english { SHORT_EN } else { SHORT_VI })[col as usize % 7]
+pub fn weekday_short(col: u32) -> &'static str {
+    let names = match lang() {
+        Lang::Vi => SHORT_VI,
+        Lang::En => SHORT_EN,
+        Lang::Zh => SHORT_ZH,
+        Lang::Ja => SHORT_JA,
+        Lang::Ko => SHORT_KO,
+        Lang::Th => SHORT_TH,
+    };
+    names[col as usize % 7]
 }
 
-pub fn month_title(year: i32, month: u32, english: bool) -> String {
-    if english { format!("{} {year}", MONTH_EN[(month as usize).saturating_sub(1) % 12]) } else { format!("Tháng {month}, {year}") }
+pub fn day_label(year: i32, month: u32, day: u32) -> String {
+    fill(tr("{0} {1}/{2}", "{0} {1}/{2}"), &[&weekday_short(weekday(year, month, day)), &day, &month])
 }
 
-pub fn lunar_title(year: i32, month: u32, zone: f64, english: bool) -> String {
+pub fn month_title(year: i32, month: u32) -> String {
+    let index = (month as usize).saturating_sub(1) % 12;
+    match lang() {
+        Lang::Vi => format!("Tháng {month}, {year}"),
+        Lang::En => format!("{} {year}", MONTH_EN[index]),
+        Lang::Zh | Lang::Ja => format!("{year}年{month}月"),
+        Lang::Ko => format!("{year}년 {month}월"),
+        Lang::Th => format!("{} {year}", MONTH_TH[index]),
+    }
+}
+
+pub fn lunar_title(year: i32, month: u32, zone: f64) -> String {
     let (a, b) = (lunar(year, month, 1, zone), lunar(year, month, days_in_month(year, month), zone));
-    let name = |l: Lunar| if l.leap { if english { format!("{} (leap)", l.month) } else { format!("{} nhuận", l.month) } } else { l.month.to_string() };
+    let name = |l: Lunar| if l.leap { fill(tr("{0} nhuận", "{0} (leap)"), &[&l.month]) } else { l.month.to_string() };
     let months = if (a.month, a.leap) == (b.month, b.leap) { name(a) } else { format!("{} – {}", name(a), name(b)) };
-    if english { format!("Lunar month {months}") } else { format!("Tháng {months} âm lịch") }
+    fill(tr("Tháng {0} âm lịch", "Lunar month {0}"), &[&months])
 }
 
 #[cfg(test)]
@@ -248,11 +286,16 @@ mod tests {
 
     #[test]
     fn titles() {
-        assert_eq!(month_title(2026, 11, false), "Tháng 11, 2026");
-        assert_eq!(month_title(2026, 11, true), "November 2026");
-        assert_eq!(lunar_title(2026, 11, 7.0, false), "Tháng 9 – 10 âm lịch");
-        assert_eq!(weekday_long(5, false), "Thứ Bảy");
-        assert_eq!(weekday_short(6, true), "Su");
+        let shown = |l: Lang| {
+            crate::i18n::set_lang(l);
+            [month_title(2026, 11), lunar_title(2026, 11, 7.0), weekday_long(5).to_string(), day_label(2026, 11, 8)]
+        };
+        assert_eq!(shown(Lang::Vi), ["Tháng 11, 2026", "Tháng 9 – 10 âm lịch", "Thứ Bảy", "CN 8/11"]);
+        assert_eq!(shown(Lang::En), ["November 2026", "Lunar month 9 – 10", "Saturday", "Su 8/11"]);
+        assert_eq!(shown(Lang::Zh), ["2026年11月", "农历9 – 10月", "星期六", "11/8 周日"]);
+        assert_eq!(shown(Lang::Ja), ["2026年11月", "旧暦 9 – 10月", "土曜日", "11/8 (日)"]);
+        assert_eq!(shown(Lang::Ko), ["2026년 11월", "음력 9 – 10월", "토요일", "11/8 (일)"]);
+        assert_eq!(shown(Lang::Th), ["พฤศจิกายน 2026", "จันทรคติ เดือน 9 – 10", "วันเสาร์", "อา. 8/11"]);
     }
 
     #[test]

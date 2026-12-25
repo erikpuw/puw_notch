@@ -122,7 +122,7 @@ impl Renderer {
                     let name_w = width(window, F_BIG);
                     text(&format!("{}%", shown(bar.used).round()), F_LABEL, rect(x0 + name_w + 8.0 * s, y + 8.0 * s, cr, y + 28.0 * s), lead, solid(tone, a))?;
                     if bar.resets_at > 0 {
-                        let left = format!("{} {}", crate::i18n::tr("còn", "in"), usage::in_words(bar.resets_at, now));
+                        let left = crate::i18n::fill(crate::i18n::tr("còn {0}", "in {0}"), &[&usage::in_words(bar.resets_at, now)]);
                         text(&left, F_LABEL, rect(x0, y + 8.0 * s, cr, y + 28.0 * s), trail, grey(0.5, a))?;
                     }
                     let track = rect(x0, y + 34.0 * s, cr, y + 38.0 * s);
@@ -131,7 +131,7 @@ impl Renderer {
                     rt.FillRoundedRectangle(&rounded(rect(track.left, track.top, to, track.bottom), 2.0 * s), &self.brush(solid(tone, a))?);
                 }
                 if let Some(at) = stale {
-                    let ago = format!("{} {}", crate::i18n::tr("Số cũ", "Old"), usage::in_words(now, at));
+                    let ago = crate::i18n::fill(crate::i18n::tr("Số cũ {0}", "Old {0}"), &[&usage::in_words(now, at)]);
                     text(&ago, F_LABEL, rect(x0, 152.0 * s, cr, 168.0 * s), lead, grey(0.42, a))?;
                 }
                 return Ok(());

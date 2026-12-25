@@ -59,7 +59,7 @@ impl Renderer {
                 let day = (n.at / 10_000) as u32;
                 let when = if day == today { format!("{:02}:{:02}", n.at / 100 % 100, n.at % 100) }
                     else if todo::next_day(day) == today { tr("Hôm qua", "Yesterday").to_string() }
-                    else { format!("{:02}/{:02}", day % 100, day / 100 % 100) };
+                    else { day_month(day % 100, day / 100 % 100) };
                 note_tile(row, rect(x0, y + 8.5 * s, x0 + 16.0 * s, y + 24.5 * s))?;
                 let tx = x0 + 24.0 * s;
                 text(&when, F_LABEL, rect(xr - 64.0 * s, y, xr, y + 18.0 * s), trail, grey(0.55, a))?;

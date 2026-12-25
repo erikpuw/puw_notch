@@ -65,12 +65,12 @@ impl Renderer {
             let left_min = f.cycle_left(now).as_secs().div_ceil(60) as u32;
             let ends = health::hhmm((minute_of_day + left_min) % 1440);
             let left_txt = if left_min >= 60 {
-                if crate::i18n::english() { format!("{} h {} min left", left_min / 60, left_min % 60) } else { format!("còn {} giờ {}", left_min / 60, left_min % 60) }
-            } else if crate::i18n::english() { format!("{left_min} min left") } else { format!("còn {left_min} phút") };
-            let round = if crate::i18n::english() { format!("Round {} of 4", f.round()) } else { format!("Vòng {} trên 4", f.round()) };
+                fill(tr("còn {0} giờ {1}", "{0} h {1} min left"), &[&(left_min / 60), &(left_min % 60)])
+            } else { fill(tr("còn {0} phút", "{0} min left"), &[&left_min]) };
+            let round = fill(tr("Vòng {0} trên 4", "Round {0} of 4"), &[&f.round()]);
             let foot = rect(cl, (FOCUS_STRIP_Y + 13.0) * s, cr, (FOCUS_STRIP_Y + 29.0) * s);
             text(&round, F_LABEL, foot, lead, grey(0.55, a))?;
-            let end_txt = if crate::i18n::english() { format!("Done at {ends} · {left_txt}") } else { format!("Xong lúc {ends} · {left_txt}") };
+            let end_txt = format!("{} · {left_txt}", fill(tr("Xong lúc {0}", "Done at {0}"), &[&ends]));
             text(&end_txt, F_LABEL, foot, trail, grey(0.55, a))?;
         }
         Ok(())

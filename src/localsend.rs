@@ -45,7 +45,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
-use crate::i18n::tr;
+use crate::i18n::{fill, tr};
 use crate::system;
 
 pub const WM_LOCALSEND: u32 = WM_APP + 17;
@@ -415,7 +415,7 @@ impl LocalSend {
                     g.queued.clear();
                     g.done_banner = Some((
                         "LocalSend".into(),
-                        format!("{} {}", tr("Đã gửi xong sang", "Sent to"), device.alias),
+                        fill(tr("Đã gửi xong sang {0}", "Sent to {0}"), &[&device.alias]),
                         None,
                     ));
                 }
@@ -811,7 +811,7 @@ fn handle_http(stream: TcpStream, peer_ip: &str, hwnd: isize, inner: &Arc<Mutex<
                 });
                 g.done_banner = Some((
                     "LocalSend".into(),
-                    format!("{} {}", tr("Đã chép chữ từ", "Copied text from"), from_alias),
+                    fill(tr("Đã chép chữ từ {0}", "Copied text from {0}"), &[&from_alias]),
                     None,
                 ));
             }
@@ -935,7 +935,7 @@ fn handle_http(stream: TcpStream, peer_ip: &str, hwnd: isize, inner: &Arc<Mutex<
                     });
                     g.done_banner = Some((
                         "LocalSend".into(),
-                        format!("{} {} {} ({peer})", tr("Đã nhận", "Received"), count, tr("tệp vào Downloads", "files to Downloads")),
+                        fill(tr("Đã nhận {0} tệp vào Downloads ({1})", "Received {0} files to Downloads ({1})"), &[&count, &peer]),
                         Some(dir),
                     ));
                 }

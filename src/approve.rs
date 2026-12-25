@@ -14,7 +14,7 @@ use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, Disconne
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
-use crate::i18n::tr;
+use crate::i18n::{fill, tr};
 
 pub const WM_APPROVE: u32 = WM_APP + 13;
 
@@ -351,7 +351,7 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
 
     if matches!(key.as_str(), "mcp" | "call_mcp_tool" | "list_resources" | "read_resource") {
         let body = if let Some((server, tool)) = clean.split_once('/').filter(|_| !clean.contains(' ')) {
-            format!("{} {tool} {} {server}?", tr("Cho phép gọi công cụ", "Allow calling"), tr("của", "from"))
+            fill(tr("Cho phép gọi công cụ {0} của {1}?", "Allow calling {0} from {1}?"), &[&tool, &server])
         } else {
             with_detail("Gọi công cụ", "Call tool", "Cho phép gọi công cụ MCP?", "Allow calling this MCP tool?")
         };
@@ -367,9 +367,9 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
             ("mcp", raw_title.to_string())
         };
         let body = if clean.is_empty() {
-            format!("{} {tool} {} {server}?", tr("Cho phép gọi công cụ", "Allow calling"), tr("của", "from"))
+            fill(tr("Cho phép gọi công cụ {0} của {1}?", "Allow calling {0} from {1}?"), &[&tool, &server])
         } else {
-            format!("{} {tool} ({server}): {clean}", tr("Gọi", "Call"))
+            fill(tr("Gọi {0} ({1}): {2}", "Call {0} ({1}): {2}"), &[&tool, &server, &clean])
         };
         return (tr("Duyệt công cụ MCP", "Approve MCP tool").to_string(), body);
     }
@@ -480,13 +480,13 @@ pub fn format_banner(title: &str, detail: &str, has_options: bool) -> (String, S
     } else if ["Duyệt", "Approve", "Cho phép", "Allow"].iter().any(|p| raw_title.starts_with(p)) {
         raw_title.to_string()
     } else {
-        format!("{} {raw_title}", tr("Duyệt", "Approve"))
+        fill(tr("Duyệt {0}", "Approve {0}"), &[&raw_title])
     };
     let body = if clean.is_empty() {
         if raw_title.is_empty() {
             tr("Cho phép thực hiện yêu cầu này?", "Allow this request?").to_string()
         } else {
-            format!("{} {raw_title}?", tr("Cho phép chạy", "Allow running"))
+            fill(tr("Cho phép chạy {0}?", "Allow running {0}?"), &[&raw_title])
         }
     } else {
         clean.to_string()
@@ -519,7 +519,7 @@ mod tests {
 
     #[test]
     fn banner_formatting_explains_actions_in_vi_and_en() {
-        crate::i18n::set_english(false);
+        crate::i18n::set_lang(crate::i18n::Lang::Vi);
         assert_eq!(
             format_banner("Bash", "Kiểm tra trạng thái kho mã nguồn (git status -s)", false),
             ("Duyệt chạy lệnh".into(), "Kiểm tra trạng thái kho mã nguồn (git status -s)".into())
@@ -601,7 +601,7 @@ mod tests {
             ("Lựa chọn".into(), "Dùng cách nào?".into())
         );
 
-        crate::i18n::set_english(true);
+        crate::i18n::set_lang(crate::i18n::Lang::En);
         assert_eq!(
             format_banner("Bash", "git status", false),
             ("Approve command".into(), "Git status: git status".into())
@@ -622,6 +622,6 @@ mod tests {
             format_banner("CustomTool", "foo", false),
             ("Approve CustomTool".into(), "foo".into())
         );
-        crate::i18n::set_english(false);
+        crate::i18n::set_lang(crate::i18n::Lang::Vi);
     }
 }

@@ -38,7 +38,7 @@ impl Renderer {
             self.draw_ring_on(hub, 84.0 * s, 7.0 * s, frac, GREEN, color(GREEN.0 * 0.2, GREEN.1 * 0.2, GREEN.2 * 0.2, a), a)?;
             text(&open.to_string(), F_FIGURE, rect(hub.0 - 40.0 * s, hub.1 - 22.0 * s, hub.0 + 40.0 * s, hub.1 + 22.0 * s), center, grey(1.0, a))?;
             text(tr("còn lại", "left"), F_LABEL, rect(cl, 122.0 * s, cl + HERO_W * s, 137.0 * s), center, grey(0.9, a))?;
-            text(&format!("{later} {}", tr("sắp tới", "upcoming")), F_LABEL, rect(cl, 136.0 * s, cl + HERO_W * s, 151.0 * s), center, grey(0.5, a))?;
+            text(&fill(tr("{0} sắp tới", "{0} upcoming"), &[&later]), F_LABEL, rect(cl, 136.0 * s, cl + HERO_W * s, 151.0 * s), center, grey(0.5, a))?;
             let open_set = settings == Some(Card::Tasks);
             if let Some(gb) = rect_of(Button::Gear(Card::Tasks)) {
                 let hot = hovered == Some(Button::Gear(Card::Tasks));
@@ -49,7 +49,7 @@ impl Renderer {
             if open_set {
                 let y = ROW_Y * s;
                 text(tr("Nhắc trước", "Remind before"), F_BODY, rect(x0, y, xr - 112.0 * s, y + 22.0 * s), lead, grey(0.9, a))?;
-                let value = if lv.remind_before == 0 { tr("Tắt", "Off").to_string() } else { format!("{} {}", lv.remind_before, tr("phút", "min")) };
+                let value = if lv.remind_before == 0 { tr("Tắt", "Off").to_string() } else { fill(tr("{0} phút", "{0} min"), &[&lv.remind_before]) };
                 text(&value, F_BODY, rect(xr - 88.0 * s, y, xr - 26.0 * s, y + 22.0 * s), center, grey(1.0, a))?;
                 for (b, icon) in [(Button::RemindStep(-1), ICON_MINUS), (Button::RemindStep(1), ICON_PLUS)] {
                     if let Some(sb) = rect_of(b) {
@@ -104,10 +104,10 @@ impl Renderer {
                         let (day, h, m) = ((at / 10_000) as u32, at / 100 % 100, at % 100);
                         let when = if day == today { format!("{h:02}:{m:02}") }
                             else if day == todo::next_day(today) { format!("{} {h:02}:{m:02}", tr("Mai", "Tmrw")) }
-                            else { format!("{:02}/{:02} {h:02}:{m:02}", day % 100, day / 100 % 100) };
+                            else { format!("{} {h:02}:{m:02}", day_month(day % 100, day / 100 % 100)) };
                         let left = minutes(at) - minutes(lv.now);
                         let flag = if done { "" } else if left < 0 { tr("Trễ", "Late") } else if left == 0 { tr("Đến giờ", "Now") } else if left <= lv.remind_before.max(15) as i64 { tr("Sắp", "Soon") } else { "" };
-                        let when = if !flag.is_empty() && day != today { format!("{:02}/{:02}", day % 100, day / 100 % 100) } else { when };
+                        let when = if !flag.is_empty() && day != today { day_month(day % 100, day / 100 % 100) } else { when };
                         let label = if flag.is_empty() { when } else { format!("{flag} {when}") };
                         let lw = width(&label, F_LABEL) + 4.0 * s;
                         text(&label, F_LABEL, rect(br.right - lw, br.top, br.right - 2.0 * s, br.bottom), trail, time_color(at, done))?;

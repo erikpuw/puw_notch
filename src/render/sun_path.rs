@@ -111,11 +111,9 @@ impl Renderer {
                         draw_moon(1.0, moon_a)?;
                     }
                     let left_min = sun.daylight_left(minute_of_day);
-                    let words = match (left_min / 60, left_min % 60, crate::i18n::english()) {
-                        (0, m, false) => format!("Nắng còn {m} phút"),
-                        (h, m, false) => format!("Nắng còn {h}:{m:02}"),
-                        (0, m, true) => format!("{m} min of daylight left"),
-                        (h, m, true) => format!("{h}:{m:02} of daylight left"),
+                    let words = match (left_min / 60, left_min % 60) {
+                        (0, m) => fill(tr("Nắng còn {0} phút", "{0} min of daylight left"), &[&m]),
+                        (h, m) => fill(tr("Nắng còn {0}", "{0} of daylight left"), &[&format!("{h}:{m:02}")]),
                     };
                     text(&words, F_LABEL, rect(mid - 80.0 * s, (BASELINE_Y - 20.0) * s, mid + 80.0 * s, BASELINE_Y * s), center, grey(0.7, a * sun_a))?;
                 }
@@ -129,11 +127,9 @@ impl Renderer {
                     }
                     draw_moon(sun.night_progress(minute_of_day) * ease_out(age / WALK_S), moon_a)?;
                     let dark_min = sun.dark_left(minute_of_day);
-                    let words = match (dark_min / 60, dark_min % 60, crate::i18n::english()) {
-                        (0, m, false) => format!("Mặt trời mọc sau {m} phút"),
-                        (h, m, false) => format!("Mặt trời mọc sau {h}:{m:02}"),
-                        (0, m, true) => format!("Sunrise in {m} min"),
-                        (h, m, true) => format!("Sunrise in {h}:{m:02}"),
+                    let words = match (dark_min / 60, dark_min % 60) {
+                        (0, m) => fill(tr("Mặt trời mọc sau {0} phút", "Sunrise in {0} min"), &[&m]),
+                        (h, m) => fill(tr("Mặt trời mọc sau {0}", "Sunrise in {0}"), &[&format!("{h}:{m:02}")]),
                     };
                     text(&words, F_LABEL, rect(mid - 80.0 * s, (BASELINE_Y - 20.0) * s, mid + 80.0 * s, BASELINE_Y * s), center, grey(0.7, a * moon_a))?;
                 }

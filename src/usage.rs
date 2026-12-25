@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW,
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
-use crate::i18n::tr;
+use crate::i18n::{fill, tr};
 
 pub const WM_USAGE: u32 = WM_APP + 12;
 
@@ -102,9 +102,9 @@ pub fn now_secs() -> i64 {
 pub fn in_words(at: i64, now: i64) -> String {
     let m = ((at - now).max(0) + 59) / 60;
     match m {
-        0..=59 => format!("{} {}", m, tr("phút", "min")),
-        60..=2879 => format!("{} {}", m / 60, tr("giờ", "h")),
-        _ => format!("{} {}", m / 1440, tr("ngày", "d")),
+        0..=59 => fill(tr("{0} phút", "{0} min"), &[&m]),
+        60..=2879 => fill(tr("{0} giờ", "{0} h"), &[&(m / 60)]),
+        _ => fill(tr("{0} ngày", "{0} d"), &[&(m / 1440)]),
     }
 }
 
@@ -145,11 +145,11 @@ fn window_label(minutes: f64) -> (String, bool) {
     } else if (m - 30 * 24 * 60).abs() < 24 * 60 {
         tr("30 ngày", "30 days").to_string()
     } else if m >= 24 * 60 && m % (24 * 60) == 0 {
-        format!("{} {}", m / (24 * 60), tr("ngày", "days"))
+        fill(tr("{0} ngày", "{0} days"), &[&(m / (24 * 60))])
     } else if m >= 60 && m % 60 == 0 {
-        format!("{} {}", m / 60, tr("giờ", "h"))
+        fill(tr("{0} giờ", "{0} h"), &[&(m / 60)])
     } else {
-        format!("{} {}", m, tr("phút", "min"))
+        fill(tr("{0} phút", "{0} min"), &[&m])
     };
     (label, long)
 }
@@ -581,9 +581,9 @@ pub enum Reason {
 impl Alert {
     pub fn text(&self, now: i64) -> (String, String) {
         let title = format!("{} · {}%", self.app.name(), self.bar.used.round());
-        let resets = format!("{} {}", tr("Làm mới sau", "Resets in"), in_words(self.bar.resets_at, now));
+        let resets = fill(tr("Làm mới sau {0}", "Resets in {0}"), &[&in_words(self.bar.resets_at, now)]);
         let body = match self.reason {
-            Reason::Day(by) => format!("{} {}% {} ({})", tr("Hôm nay đã dùng", "Used today:"), by.round(), tr("hạn mức", "of the limit"), self.bar.label),
+            Reason::Day(by) => fill(tr("Hôm nay đã dùng {0}% hạn mức ({1})", "Used today: {0}% of the limit ({1})"), &[&by.round(), &self.bar.label]),
             Reason::Warn | Reason::High => format!("{} ({}) · {}", tr("Sắp hết hạn mức", "Limit almost used"), self.bar.label, resets),
         };
         (title, body)

@@ -65,14 +65,13 @@ impl Renderer {
         let n = v.rows.len();
         let tasks: Vec<usize> = v.rows.iter().map(|r| r.task).collect();
         let btns = alert_buttons(wf, hf, s, &tasks);
-        let english = crate::i18n::english();
         let ease = 1.0 - (1.0 - v.appear.clamp(0.0, 1.0)).powi(3);
         let a = ease;
         unsafe {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
                 fonts[f].SetTextAlignment(align)?;
-                rt.DrawText(&t, &fonts[f], &b, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                rt.DrawText(&t, &fonts[f], &line_box(&fonts[f], b), &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                 Ok(())
             };
             let width = |t: &str, f: usize| -> f32 {
@@ -123,20 +122,20 @@ impl Renderer {
                 let rgb = status_rgb(row.status);
                 let x = c.left + PAD * s;
                 bell(x + 18.0 * s, c.top + 40.0 * s, 18.0 * s, rgb)?;
-                text(&format!("Task · {}", row.kind), F_LABEL, rect(x + 48.0 * s, c.top + 30.0 * s, c.right - PAD * s, c.top + 50.0 * s), lead, grey(0.6, a))?;
+                text(&format!("{} · {}", tr("Task", "Task"), row.kind), F_LABEL, rect(x + 48.0 * s, c.top + 30.0 * s, c.right - PAD * s, c.top + 50.0 * s), lead, grey(0.6, a))?;
                 text(&row.title, F_HEAD, rect(x, c.top + 70.0 * s, c.right - PAD * s, c.top + 96.0 * s), lead, grey(1.0, a))?;
                 text(&row.due, F_BODY, rect(x, c.top + 96.0 * s, c.right - PAD * s, c.top + 116.0 * s), lead, grey(0.6, a))?;
                 text(&row.big, F_FIGURE, rect(x, c.top + 118.0 * s, c.right - PAD * s, c.top + 158.0 * s), lead, solid(rgb, a))?;
-                let told = if english { format!("Reminded {} time{} · next {}", row.told, if row.told == 1 { "" } else { "s" }, row.next) } else { format!("Đã nhắc {} lần · lần sau {}", row.told, row.next) };
+                let told = fill(if row.told == 1 { tr("Đã nhắc {0} lần · lần sau {1}", "Reminded {0} time · next {1}") } else { tr("Đã nhắc {0} lần · lần sau {1}", "Reminded {0} times · next {1}") }, &[&row.told, &row.next]);
                 text(&told, F_LABEL, rect(x, c.top + 158.0 * s, c.right - PAD * s, c.top + 176.0 * s), lead, grey(0.45, a))?;
-                let later = if english { format!("Remind in {} min", row.snooze) } else { format!("Nhắc lại sau {} phút", row.snooze) };
+                let later = fill(tr("Nhắc lại sau {0} phút", "Remind in {0} min"), &[&row.snooze]);
                 pill(Choice::NotYet(row.task), &later, false)?;
                 pill(Choice::Done(row.task), tr("Đã làm", "Done"), true)?;
             } else {
                 let x = c.left + PAD * s;
                 let worst = if v.rows.iter().any(|r| matches!(r.status, Status::Late(_))) { task_page::RED } else { ORANGE };
                 bell(x + 14.0 * s, c.top + 34.0 * s, 14.0 * s, worst)?;
-                let head = if english { format!("{n} tasks to do") } else { format!("{n} task cần làm") };
+                let head = fill(tr("{0} task cần làm", "{0} tasks to do"), &[&n]);
                 text(&head, F_HEAD, rect(x + 38.0 * s, c.top + 20.0 * s, c.right - PAD * s, c.top + 48.0 * s), lead, grey(1.0, a))?;
                 for (k, row) in v.rows.iter().take(MAX_ROWS).enumerate() {
                     let top = c.top + (LIST_TOP + k as f32 * LIST_ROW_H) * s;
@@ -155,7 +154,7 @@ impl Renderer {
                 }
                 let mut y = c.top + (LIST_TOP + n.min(MAX_ROWS) as f32 * LIST_ROW_H) * s;
                 if n > MAX_ROWS {
-                    let more = if english { format!("and {} more", n - MAX_ROWS) } else { format!("và {} task nữa", n - MAX_ROWS) };
+                    let more = fill(tr("và {0} task nữa", "and {0} more"), &[&(n - MAX_ROWS)]);
                     text(&more, F_LABEL, rect(x + 16.0 * s, y, c.right - PAD * s, y + 20.0 * s), lead, grey(0.55, a))?;
                     y += 20.0 * s;
                 }

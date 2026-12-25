@@ -11,7 +11,6 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetSystemTime};
 
-const WEEKDAYS: [&str; 7] = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const WEEKDAYS_EN: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 pub fn now_stamp() -> u64 {
@@ -30,11 +29,15 @@ pub fn today() -> u32 {
     t.wYear as u32 * 10_000 + t.wMonth as u32 * 100 + t.wDay as u32
 }
 
+fn date_text(sunday_first: u32, day: u32, month: u32) -> String {
+    use crate::i18n::{day_month, fill, lang, tr, Lang};
+    let name = if lang() == Lang::En { WEEKDAYS_EN[sunday_first as usize % 7] } else { crate::calendar::weekday_short(sunday_first + 6) };
+    fill(tr("{0}, {1}", "{0}, {1}"), &[&name, &day_month(day, month)])
+}
+
 pub fn clock() -> (String, String) {
     let t = unsafe { GetLocalTime() };
-    let days = if crate::i18n::english() { WEEKDAYS_EN } else { WEEKDAYS };
-    let day = days[t.wDayOfWeek as usize % 7];
-    (format!("{:02}:{:02}", t.wHour, t.wMinute), format!("{day}, {:02}/{:02}", t.wDay, t.wMonth))
+    (format!("{:02}:{:02}", t.wHour, t.wMinute), date_text(t.wDayOfWeek as u32, t.wDay as u32, t.wMonth as u32))
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -204,7 +207,7 @@ pub fn us_measurement() -> bool {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Settings {
     pub minimal: bool,
-    pub english: bool,
+    pub lang: crate::i18n::Lang,
     pub robot: bool,
     pub volume_keys: bool,
     pub style: crate::notch::Style,
@@ -224,7 +227,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { minimal: false, english: false, robot: true, volume_keys: false, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: ALL_PAGES, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR }
+        Settings { minimal: false, lang: crate::i18n::Lang::Vi, robot: true, volume_keys: false, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: ALL_PAGES, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR }
     }
 }
 
@@ -239,7 +242,6 @@ fn parse_settings(text: &str) -> Settings {
     for line in text.lines() {
         match line.trim() {
             "minimal=1" => s.minimal = true,
-            "lang=en" => s.english = true,
             "robot=0" => s.robot = false,
             "volkeys=1" => s.volume_keys = true,
             "approve=0" => s.approve = false,
@@ -252,7 +254,9 @@ fn parse_settings(text: &str) -> Settings {
                 knows_localsend_page = true;
             }
             other => {
-                if let Some(gs) = other.strip_prefix("glassstyle=") {
+                if let Some(tag) = other.strip_prefix("lang=") {
+                    s.lang = crate::i18n::Lang::from_tag(tag.trim()).unwrap_or_default();
+                } else if let Some(gs) = other.strip_prefix("glassstyle=") {
                     s.glass_style = crate::notch::GlassStyle::from_tag(gs.trim()).unwrap_or_default();
                 } else if let Some(theme) = other.strip_prefix("theme=") {
                     s.theme = crate::notch::Theme::from_tag(theme).unwrap_or_default();
@@ -309,7 +313,7 @@ pub fn save_settings(s: Settings) {
         let gstyle = if s.glass_style == crate::notch::GlassStyle::Raised { String::new() } else { format!("glassstyle={}\n", s.glass_style.tag()) };
         let glass = format!("{}{gstyle}{theme}{tint}{blur}", if s.glass { "" } else { "glass=0\n" });
         let cleared = if s.notes_cleared > 0 { format!("notes_cleared={}\n", s.notes_cleared) } else { String::new() };
-        let _ = std::fs::write(p, format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\npages10=1\n{city}{unit}{sun}{act}{glass}{cleared}", s.minimal as u8, if s.english { "en" } else { "vi" }, s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages));
+        let _ = std::fs::write(p, format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\npages10=1\n{city}{unit}{sun}{act}{glass}{cleared}", s.minimal as u8, s.lang.tag(), s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages));
     }
 }
 
@@ -535,7 +539,7 @@ mod tests {
 
     #[test]
     fn settings_file() {
-        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, english: true, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x3FF, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR });
+        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, lang: crate::i18n::Lang::En, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x3FF, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR });
         assert!(!parse_settings("glass=0\n").glass && parse_settings("minimal=0\n").glass, "glass on unless turned off");
         assert_eq!(parse_settings("theme=light\n").theme, crate::notch::Theme::Light);
         assert_eq!(parse_settings("theme=nonsense\n").theme, crate::notch::Theme::System, "an unknown tone falls back to following Windows");
@@ -566,6 +570,10 @@ mod tests {
         assert_eq!(parse_settings("minimal=0\n").unit, None, "old files: follow the region");
         let hue = crate::weather::Place { name: "Huế".into(), lat: 16.4619, lon: 107.59546 };
         assert_eq!(parse_settings("robot=1\ncity=16.46190,107.59546,Huế\n").place, Some(hue));
+        for l in crate::i18n::Lang::ALL {
+            assert_eq!(parse_settings(&format!("lang={}\n", l.tag())).lang, l);
+        }
+        assert_eq!(parse_settings("lang=xx\n").lang, crate::i18n::Lang::Vi);
         assert_eq!(parse_settings("minimal=0\n"), Settings::default(), "old files: Vietnamese, idle robot on, volume keys left to Windows");
         assert!(Settings::default().robot && !Settings::default().volume_keys);
     }

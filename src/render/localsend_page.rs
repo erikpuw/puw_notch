@@ -64,13 +64,8 @@ pub(super) fn buttons(
     out
 }
 
-fn queued_label(count: usize, english: bool) -> String {
-    let noun = match (english, count) {
-        (false, _) => "tệp",
-        (true, 1) => "item",
-        (true, _) => "items",
-    };
-    format!("{count} {noun}")
+fn queued_label(count: usize) -> String {
+    fill(if count == 1 { tr("{0} tệp", "{0} item") } else { tr("{0} tệp", "{0} items") }, &[&count])
 }
 
 impl Renderer {
@@ -195,7 +190,7 @@ impl Renderer {
                     }
                 }
             } else {
-                let title = queued_label(snap.queued.len(), crate::i18n::english());
+                let title = queued_label(snap.queued.len());
                 text(
                     &title,
                     F_LABEL,
@@ -229,7 +224,7 @@ impl Renderer {
                     )?;
                 }
                 let hint = if snap.queued.len() > 2 {
-                    format!("+{} {} · {}", snap.queued.len() - 2, tr("khác", "more"), tr("Chọn máy", "Pick device"))
+                    fill(tr("+{0} khác · Chọn máy", "+{0} more · Pick device"), &[&(snap.queued.len() - 2)])
                 } else {
                     tr("Chọn máy bên phải", "Pick device on right").into()
                 };
@@ -277,7 +272,7 @@ impl Renderer {
                 let desc = if let Some(ref txt) = inc.text_preview {
                     format!("{}: {}", tr("Chữ", "Text"), txt.chars().take(28).collect::<String>())
                 } else {
-                    format!("{} {} ({})", inc.file_count, tr("tệp", "files"), format_bytes(inc.total_bytes))
+                    format!("{} ({})", fill(tr("{0} tệp", "{0} files"), &[&inc.file_count]), format_bytes(inc.total_bytes))
                 };
                 text(
                     &desc,
@@ -432,7 +427,8 @@ mod tests {
 
     #[test]
     fn one_queued_file_is_an_item_and_more_are_items() {
-        assert_eq!([1, 2].map(|n| queued_label(n, true)), ["1 item", "2 items"]);
-        assert_eq!([1, 2].map(|n| queued_label(n, false)), ["1 tệp", "2 tệp"]);
+        assert_eq!([1, 2].map(queued_label), ["1 tệp", "2 tệp"]);
+        crate::i18n::set_lang(crate::i18n::Lang::En);
+        assert_eq!([1, 2].map(queued_label), ["1 item", "2 items"]);
     }
 }

@@ -7,7 +7,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
-use crate::i18n::tr;
+use crate::i18n::{lang, tr, Lang};
 use crate::music::{http_get, url_encode};
 
 pub const WM_WEATHER: u32 = WM_APP + 9;
@@ -426,7 +426,14 @@ fn find_place(typed: &str) -> Option<Place> {
     if name.is_empty() {
         return None;
     }
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language=vi&format=json", url_encode(&name));
+    let (tag, home) = match lang() {
+        Lang::Vi | Lang::En => ("vi", "VN"),
+        Lang::Zh => ("zh", "CN"),
+        Lang::Ja => ("ja", "JP"),
+        Lang::Ko => ("ko", "KR"),
+        Lang::Th => ("th", "TH"),
+    };
+    let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language={tag}&format=json", url_encode(&name));
     let body = JsonObject::Parse(&HSTRING::from(fetch(&url)?)).ok()?;
     let results = body.GetNamedArray(&HSTRING::from("results")).ok()?;
     let places: Vec<(Place, bool)> = (0..results.Size().unwrap_or(0))
@@ -435,10 +442,10 @@ fn find_place(typed: &str) -> Option<Place> {
             let text = |k: &str| o.GetNamedString(&HSTRING::from(k)).ok().map(|s| s.to_string());
             let num = |k: &str| o.GetNamedNumber(&HSTRING::from(k)).ok();
             let place = Place { name: text("name")?, lat: num("latitude")?, lon: num("longitude")? };
-            Some((place, text("country_code").as_deref() == Some("VN")))
+            Some((place, text("country_code").as_deref() == Some(home)))
         })
         .collect();
-    let pick = places.iter().position(|(_, vn)| *vn).unwrap_or(0);
+    let pick = places.iter().position(|(_, at_home)| *at_home).unwrap_or(0);
     places.into_iter().nth(pick).map(|(p, _)| p)
 }
 

@@ -106,7 +106,8 @@ fn parse_date(words: &[&str], today: u32) -> Option<((u32, bool), Vec<String>)> 
                 return Some(((next_day(today), true), rest(&drop)));
             }
             "nay" if i > 0 && lower[i - 1] == "hôm" => return Some(((today, true), rest(&[i - 1, i]))),
-            "today" => return Some(((today, true), rest(&[i]))),
+            "明天" | "明日" | "내일" | "พรุ่งนี้" => return Some(((next_day(today), true), rest(&[i]))),
+            "today" | "今天" | "今日" | "오늘" | "วันนี้" => return Some(((today, true), rest(&[i]))),
             _ => {}
         }
     }
@@ -116,7 +117,8 @@ fn parse_date(words: &[&str], today: u32) -> Option<((u32, bool), Vec<String>)> 
         if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| p.is_empty() || !p.chars().all(|c| c.is_ascii_digit())) {
             continue;
         }
-        let (Ok(d), Ok(m)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) else { continue };
+        let (Ok(a), Ok(b)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>()) else { continue };
+        let (d, m) = if crate::i18n::lang().month_first() { (b, a) } else { (a, b) };
         let (y, given) = match parts.get(2).map(|y| y.parse::<u32>()) {
             Some(Ok(y)) => (if y < 100 { 2000 + y } else { y }, true),
             Some(Err(_)) => continue,
@@ -238,7 +240,7 @@ impl Todo {
                 if day == today {
                     format!("{} {h:02}:{m:02}", it.text)
                 } else {
-                    format!("{} {:02}/{:02} {h:02}:{m:02}", it.text, day % 100, day / 100 % 100)
+                    format!("{} {} {h:02}:{m:02}", it.text, crate::i18n::day_month(day % 100, day / 100 % 100))
                 }
             }
             None => it.text.clone(),
@@ -377,6 +379,18 @@ mod tests {
 
     fn texts(t: &Todo) -> Vec<&str> {
         t.items.iter().map(|i| i.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_date_is_read_in_the_order_it_is_shown_in_each_language() {
+        use crate::i18n::{day_month, set_lang, Lang};
+        for l in Lang::ALL {
+            set_lang(l);
+            assert_eq!(read(&format!("x {} 20:00", day_month(24, 12)), 202611070900), Some(("x".into(), Some(202612242000))), "{l:?}");
+        }
+        for word in ["mai", "tomorrow", "明天", "明日", "내일", "พรุ่งนี้"] {
+            assert_eq!(read(&format!("x 20:00 {word}"), 202611070900), Some(("x".into(), Some(202611082000))), "{word}");
+        }
     }
 
     #[test]

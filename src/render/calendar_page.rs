@@ -17,7 +17,6 @@ impl Renderer {
     ) -> Result<()> {
         let rt = &self.rt;
         let center = DWRITE_TEXT_ALIGNMENT_CENTER;
-        let english = crate::i18n::english();
         let rect_of = |b: Button| btns.iter().find(|(x, _)| *x == b).map(|(_, r)| *r);
         let zone = c.zone.filter(|_| c.lunar_on);
         unsafe {
@@ -27,18 +26,18 @@ impl Renderer {
             let top = CAL_TOP + (CAL_BLOCK_H - total) / 2.0;
             let col_box = |y0: f32, y1: f32| rect(cl, (top + y0) * s, cl + CAL_LEFT_W * s, (top + y1) * s);
             text(&big.to_string(), F_DAY, col_box(0.0, 52.0), center, grey(1.0, a))?;
-            text(cal::weekday_long(cal::weekday(c.year, c.month, sel), english), F_TITLE, col_box(58.0, 76.0), center, grey(1.0, a))?;
+            text(cal::weekday_long(cal::weekday(c.year, c.month, sel)), F_TITLE, col_box(58.0, 76.0), center, grey(1.0, a))?;
             if let Some(z) = c.zone {
                 let other = if c.lunar_on {
-                    if english { format!("Solar {sel}/{}", c.month) } else { format!("{sel}/{} dương lịch", c.month) }
+                    fill(tr("{0}/{1} dương lịch", "Solar {0}/{1}"), &[&sel, &c.month])
                 } else {
                     let l = cal::lunar(c.year, c.month, sel, z);
                     let m = if l.leap {
-                        if english { format!("{} leap", l.month) } else { format!("{} nhuận", l.month) }
+                        fill(tr("{0} nhuận", "{0} leap"), &[&l.month])
                     } else {
                         l.month.to_string()
                     };
-                    if english { format!("Lunar {}/{m}", l.day) } else { format!("{}/{m} âm lịch", l.day) }
+                    fill(tr("{0}/{1} âm lịch", "Lunar {0}/{1}"), &[&l.day, &m])
                 };
                 text(&other, F_LABEL, col_box(79.0, 95.0), center, grey(0.55, a))?;
             }
@@ -62,8 +61,8 @@ impl Renderer {
             let gx = cl + CAL_GRID_X * s;
             let head = rect(gx + CAL_COL_W * s, CAL_TITLE_Y * s, gx + 6.0 * CAL_COL_W * s, (CAL_TITLE_Y + 20.0) * s);
             let title = match zone {
-                Some(z) => cal::lunar_title(c.year, c.month, z, english),
-                None => cal::month_title(c.year, c.month, english),
+                Some(z) => cal::lunar_title(c.year, c.month, z),
+                None => cal::month_title(c.year, c.month),
             };
             text(&title, F_TITLE, head, center, grey(1.0, a))?;
             for (b, glyph) in [(Button::CalPrev, ICON_LEFT), (Button::CalNext, ICON_RIGHT)] {
@@ -74,7 +73,7 @@ impl Renderer {
             }
             for k in 0..7u32 {
                 let x = gx + k as f32 * CAL_COL_W * s;
-                text(cal::weekday_short(k, english), F_LABEL, rect(x, CAL_HEAD_Y * s, x + CAL_COL_W * s, (CAL_HEAD_Y + 15.0) * s), center, grey(0.46, a))?;
+                text(cal::weekday_short(k), F_LABEL, rect(x, CAL_HEAD_Y * s, x + CAL_COL_W * s, (CAL_HEAD_Y + 15.0) * s), center, grey(0.46, a))?;
             }
             for i in 0..42usize {
                 let (cy, cm, day, in_month) = cal::cell_date(c.year, c.month, i);
@@ -83,7 +82,7 @@ impl Renderer {
                 let l = zone.map(|z| cal::lunar(cy, cm, day, z));
                 let is_lunar_first = l.is_some_and(|l| l.day == 1);
                 let label = match l {
-                    Some(l) if l.day == 1 => format!("1/{}", l.month),
+                    Some(l) if l.day == 1 => fill(tr("{0}/{1}", "{0}/{1}"), &[&l.day, &l.month]),
                     Some(l) => l.day.to_string(),
                     None => day.to_string(),
                 };

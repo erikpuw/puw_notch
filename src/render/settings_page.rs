@@ -56,7 +56,7 @@ impl Renderer {
             let text = |t: &str, f: usize, b: D2D_RECT_F, align: DWRITE_TEXT_ALIGNMENT, c: D2D1_COLOR_F| -> Result<()> {
                 let t: Vec<u16> = t.encode_utf16().collect();
                 fonts[f].SetTextAlignment(align)?;
-                rt.DrawText(&t, &fonts[f], &b, &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                rt.DrawText(&t, &fonts[f], &line_box(&fonts[f], b), &self.brush(c)?, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                 Ok(())
             };
             let fill = |b: D2D_RECT_F, radius: f32, c: D2D1_COLOR_F| -> Result<()> {
@@ -293,12 +293,14 @@ impl Renderer {
                         }
                         let (first, last) = (scaled(p.targets[0].0, s), scaled(p.targets[p.targets.len() - 1].0, s));
                         let holder = rect(first.left - 2.0 * s, first.top - 2.0 * s, last.right + 2.0 * s, last.bottom + 2.0 * s);
+                        let below = holder.top > q.top + 46.0 * s;
+                        let words_right = if below { q.right - 14.0 * s } else { holder.left - 12.0 * s };
                         match note {
                             Some(n) => {
-                                text(label, F_BODY, rect(q.left + 14.0 * s, q.top + 7.0 * s, holder.left - 12.0 * s, q.top + 27.0 * s), lead, grey(1.0, 1.0))?;
-                                text(n, F_LABEL, rect(q.left + 14.0 * s, q.top + 27.0 * s, holder.left - 12.0 * s, q.top + 46.0 * s), lead, grey(0.6, 1.0))?;
+                                text(label, F_BODY, rect(q.left + 14.0 * s, q.top + 7.0 * s, words_right, q.top + 27.0 * s), lead, grey(1.0, 1.0))?;
+                                text(n, F_LABEL, rect(q.left + 14.0 * s, q.top + 27.0 * s, words_right, q.top + 46.0 * s), lead, grey(0.6, 1.0))?;
                             }
-                            None => text(label, F_BODY, rect(q.left + 14.0 * s, q.top, holder.left - 12.0 * s, q.bottom), lead, grey(1.0, 1.0))?,
+                            None => text(label, F_BODY, rect(q.left + 14.0 * s, q.top, words_right, q.bottom), lead, grey(1.0, 1.0))?,
                         }
                         fill(holder, 9.0 * s, grey(1.0, 0.08))?;
                         for (b, (name, active, action)) in p.targets.iter().zip(options) {
@@ -428,7 +430,8 @@ mod tests {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let (w, h) = (WIDTH as i32, HEIGHT as i32);
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Settings preview"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
-            let model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
+            let lang = crate::i18n::preview_lang();
+            let model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();

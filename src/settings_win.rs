@@ -10,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_EX_NOREDIRECTIONBITMAP, WS_POPUP,
 };
 
-use crate::i18n::{english, tr};
+use crate::i18n::{fill, tr, Lang};
 use crate::hooks::Hook;
 use crate::notch::{GlassStyle, Style, Theme};
 use crate::render::{Page, Renderer, SettingsView, PAGES};
@@ -34,6 +34,7 @@ pub const ROW_H: f32 = 46.0;
 pub const ROW_NOTE_H: f32 = 54.0;
 pub const SEG_W: f32 = 96.0;
 pub const SEG_H: f32 = 30.0;
+const SEG_INLINE_MAX: usize = 3;
 pub const BUTTON_H: f32 = 34.0;
 pub const PRIMARY_W: f32 = 130.0;
 pub const SECONDARY_W: f32 = 150.0;
@@ -135,7 +136,7 @@ pub enum Action {
     VolumeKeys,
     Activity,
     Autostart,
-    English(bool),
+    Lang(Lang),
     OpenRepo,
     Donate,
     Quit,
@@ -163,7 +164,7 @@ pub struct Model {
     pub volume_keys: bool,
     pub activity: bool,
     pub autostart: bool,
-    pub english: bool,
+    pub lang: Lang,
     pub hooks: [bool; 3],
     pub hook_error: Option<String>,
 }
@@ -261,7 +262,7 @@ fn glass_note(m: &Model) -> String {
 }
 
 fn count_text(shown: usize) -> String {
-    if english() { format!("{shown} of {}", PAGES.len()) } else { format!("{shown} trên {}", PAGES.len()) }
+    fill(tr("{0} trên {1}", "{0} of {1}"), &[&shown, &PAGES.len()])
 }
 
 fn quick(m: &Model, notes: bool) -> Vec<Item> {
@@ -278,7 +279,7 @@ fn home(m: &Model) -> Vec<Item> {
     let mut items = vec![
         Item::Hero { title: tr("Giao diện", "Look"), value: style_name(m.style).into(), note: glass_note(m), go: Section::Look },
         Item::Stat { title: tr("Trang hiển thị", "Pages shown"), value: count_text(shown), go: Section::Pages },
-        Item::Stat { title: tr("Ngôn ngữ", "Language"), value: if m.english { "English".into() } else { "Tiếng Việt".into() }, go: Section::System },
+        Item::Stat { title: tr("Ngôn ngữ", "Language"), value: m.lang.name().into(), go: Section::System },
         Item::Heading { text: tr("Bật nhanh", "Quick switches"), aside: None },
     ];
     items.extend(quick(m, false));
@@ -358,7 +359,7 @@ fn system(m: &Model) -> Vec<Item> {
         Item::Choice {
             label: tr("Ngôn ngữ", "Language"),
             note: Some(tr("Áp dụng ngay cho toàn bộ giao diện", "Applies to the whole interface right away")),
-            options: vec![("Tiếng Việt", !m.english, Action::English(false)), ("English", m.english, Action::English(true))],
+            options: Lang::ALL.map(|l| (l.name(), m.lang == l, Action::Lang(l))).to_vec(),
         },
     ]
 }
@@ -393,6 +394,7 @@ fn height(item: &Item) -> f32 {
         Item::Tile { .. } => TILE_H,
         Item::Hero { .. } => HERO_H,
         Item::Stat { .. } => STAT_H,
+        Item::Choice { options, .. } if options.len() > SEG_INLINE_MAX => ROW_NOTE_H + SEG_H + GAP,
         Item::Switch { note: Some(_), .. } | Item::Choice { note: Some(_), .. } => ROW_NOTE_H,
         Item::Switch { .. } | Item::Choice { .. } | Item::Slider { .. } => ROW_H,
         Item::Notice { error: true, .. } => NOTICE_H,
@@ -445,6 +447,11 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
             Item::Hero { go, .. } | Item::Stat { go, .. } => vec![(rect, Action::Go(*go))],
             Item::Option { action, .. } | Item::Tile { action, .. } | Item::Switch { action, .. } => vec![(rect, *action)],
             Item::Heading { .. } | Item::Stage { .. } | Item::Notice { .. } => Vec::new(),
+            Item::Choice { options, .. } if options.len() > SEG_INLINE_MAX => {
+                let w = (rect.w - 28.0 - 4.0) / options.len() as f32;
+                let top = rect.y + ROW_NOTE_H - 2.0;
+                options.iter().enumerate().map(|(i, (_, _, a))| (Rect { x: rect.x + 16.0 + i as f32 * w, y: top, w, h: SEG_H - 4.0 }, *a)).collect()
+            }
             Item::Choice { options, .. } => {
                 let total = options.len() as f32 * SEG_W + 4.0;
                 let left = rect.x + rect.w - 14.0 - total + 2.0;
@@ -682,7 +689,7 @@ mod tests {
     use super::*;
 
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, english: false, hooks: [false; 3], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang: Lang::Vi, hooks: [false; 3], hook_error: None }
     }
 
     #[test]
@@ -713,14 +720,23 @@ mod tests {
         assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0), Some(Action::GlassStyle(GlassStyle::Liquid)));
         let language = place(section_items(Section::System, &m));
         let seg = language.iter().find_map(|p| matches!(&p.item, Item::Choice { .. }).then(|| p.targets[1])).unwrap();
-        assert_eq!(seg.1, Action::English(true));
-        assert_eq!(hit_at(Section::System, &m, seg.0.x + 5.0, seg.0.y + 5.0, 0.0), Some(Action::English(true)));
+        assert_eq!(seg.1, Action::Lang(Lang::En));
+        assert_eq!(hit_at(Section::System, &m, seg.0.x + 5.0, seg.0.y + 5.0, 0.0), Some(Action::Lang(Lang::En)));
         let slider = placed.iter().find(|p| matches!(&p.item, Item::Slider { .. })).expect("Look has dark veil slider");
         let track = slider_track(slider.rect);
         assert_eq!(slider_value_at(track, track.x - 10.0), 0);
         assert_eq!(slider_value_at(track, track.x + track.w / 2.0), 50);
         assert_eq!(slider_value_at(track, track.x + track.w + 10.0), 100);
         assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0), None, "empty corner");
+    }
+
+    #[test]
+    fn all_six_languages_sit_in_one_row_under_the_label() {
+        let m = model();
+        let placed = place(section_items(Section::System, &m));
+        let row = placed.iter().find(|p| matches!(p.item, Item::Choice { .. })).unwrap();
+        assert_eq!(row.targets.iter().map(|t| t.1).collect::<Vec<_>>(), Lang::ALL.map(Action::Lang));
+        assert!(row.targets.iter().all(|(r, _)| r.x >= row.rect.x && r.x + r.w <= row.rect.x + row.rect.w && r.y >= row.rect.y + 46.0 && r.y + r.h <= row.rect.y + row.rect.h));
     }
 
     #[test]

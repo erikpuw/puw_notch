@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::i18n::{english, tr};
+use crate::i18n::{fill, tr};
 use crate::task::{self, Status, Tasks};
 
 pub const LOCK: Duration = Duration::from_secs(1);
@@ -71,17 +71,16 @@ pub fn alert_rows(tasks: &Tasks, shown: &[usize], now: u64) -> Vec<AlertRow> {
             let status = tasks.status(i, now);
             let date = task::date_of(t.due);
             let (y, m, d) = ((date / 10_000) as i32, date / 100 % 100, date % 100);
-            let wd = crate::calendar::weekday_short(crate::calendar::weekday(y, m, d), english());
-            let when = format!("{wd} {d}/{m}, {:02}:{:02}", t.due / 100 % 100, t.due % 100);
+            let when = format!("{}, {:02}:{:02}", crate::calendar::day_label(y, m, d), t.due / 100 % 100, t.due % 100);
             let due = format!("{} {when}", tr("Hạn:", "Due"));
             let again = task::later(now, t.snooze);
             let next = format!("{:02}:{:02}", again / 100 % 100, again % 100);
             let left = task::days_left(t.due, now);
             let (kind, big) = match status {
                 Status::Late(0) => (tr("trễ hạn", "late"), tr("Đã quá giờ hạn", "Past due time").to_string()),
-                Status::Late(n) => (tr("trễ hạn", "late"), if english() { format!("{n} day{} late", if n == 1 { "" } else { "s" }) } else { format!("Trễ {n} ngày") }),
+                Status::Late(n) => (tr("trễ hạn", "late"), fill(if n == 1 { tr("Trễ {0} ngày", "{0} day late") } else { tr("Trễ {0} ngày", "{0} days late") }, &[&n])),
                 Status::Today => (tr("đến hạn", "due"), tr("Đến hạn hôm nay", "Due today").to_string()),
-                _ => (tr("sắp đến hạn", "coming up"), if english() { format!("{left} day{} left", if left == 1 { "" } else { "s" }) } else { format!("Còn {left} ngày") }),
+                _ => (tr("sắp đến hạn", "coming up"), fill(if left == 1 { tr("Còn {0} ngày", "{0} day left") } else { tr("Còn {0} ngày", "{0} days left") }, &[&left])),
             };
             AlertRow { task: i, title: t.title.clone(), kind, due, when, next, big, status, told: t.told, snooze: t.snooze }
         })
