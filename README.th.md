@@ -177,6 +177,8 @@ powershell -ExecutionPolicy Bypass -File tools/build-dist.ps1
 
 ข้อมูลสภาพอากาศมาจาก [Open-Meteo](https://open-meteo.com) (CC BY 4.0) และ [wttr.in](https://wttr.in) ไอคอนสภาพอากาศและแบตเตอรี่มาจาก [Lucide](https://lucide.dev) (ISC) ไอคอนแบนเนอร์มาจาก [Tabler Icons](https://tabler.io/icons) (MIT) PUW Notch เผยแพร่ภายใต้[สัญญาอนุญาต MIT](LICENSE)
 
+ขอบคุณ [@Astyyym](https://github.com/Astyyym) ที่ช่วยตรวจและปรับปรุงข้อความภาษาจีน
+
 ภาพในหน้านี้สร้างจากเลย์เอาต์จริงของแอปโดยใช้ข้อมูลตัวอย่าง
 
 ## สนับสนุน

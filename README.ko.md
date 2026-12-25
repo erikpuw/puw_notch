@@ -177,6 +177,8 @@ powershell -ExecutionPolicy Bypass -File tools/build-dist.ps1
 
 날씨 데이터는 [Open-Meteo](https://open-meteo.com)(CC BY 4.0)와 [wttr.in](https://wttr.in)에서 가져옵니다. 날씨와 배터리 아이콘은 [Lucide](https://lucide.dev)(ISC), 배너 아이콘은 [Tabler Icons](https://tabler.io/icons)(MIT)입니다. PUW Notch는 [MIT 라이선스](LICENSE)로 배포됩니다.
 
+중국어 표현을 검토하고 다듬어 주신 [@Astyyym](https://github.com/Astyyym) 님께 감사드립니다.
+
 이 페이지의 이미지는 앱의 실제 화면 구성을 예시 데이터로 그린 것입니다.
 
 ## 후원

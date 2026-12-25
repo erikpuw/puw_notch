@@ -177,6 +177,8 @@ Notifications come from the Windows notification center, so Windows notification
 
 Weather data comes from [Open-Meteo](https://open-meteo.com) (CC BY 4.0) and [wttr.in](https://wttr.in). Weather and battery icons are from [Lucide](https://lucide.dev) (ISC), and banner icons are from [Tabler Icons](https://tabler.io/icons) (MIT). PUW Notch is released under the [MIT License](LICENSE).
 
+Thanks to [@Astyyym](https://github.com/Astyyym) for reviewing and improving the Chinese wording.
+
 The images on this page are rendered from the app's actual layout using sample data.
 
 ## Support
