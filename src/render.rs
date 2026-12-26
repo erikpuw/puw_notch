@@ -408,6 +408,7 @@ fn dots_zone(cx: f32, scale: f32, ph: f32) -> D2D_RECT_F {
 }
 
 const CLOSED_MARGIN_BELOW: f32 = 2.0;
+const RIM_SHADOW: f32 = 2.0;
 
 /// The window over the region, kept inside the canvas, and how far its left edge is from the canvas's.
 fn window_over(canvas: (i32, i32, i32, i32), region: (i32, i32, i32, i32)) -> (i32, (i32, i32, i32, i32)) {
@@ -2872,10 +2873,12 @@ impl Renderer {
             }
             shown.ok()?;
             let reach = if open > 0.0 { (SHADOW_STEPS as f32 * SHADOW_STEP + SHADOW_DY) * s } else { 0.0 };
+            let rim = if liquid_rendered { RIM_SHADOW * s } else { 0.0 };
+            let reach = reach.max(rim);
             let reach_below = if open > 0.0 { reach } else { CLOSED_MARGIN_BELOW * s };
             let nh_hit = if nav_open() && v.mode == Mode::Expanded { nh.max((panel_size(v.page)[1] + NAV_EXTRA) * s) } else { nh };
             let (right, bottom) = match bubble_c {
-                Some((bx, by, rx, ry)) => ((r + ear + reach).max(bx + rx + 1.0), (gy + nh_hit + reach_below).max(gy + by + ry + 1.0)),
+                Some((bx, by, rx, ry)) => ((r + ear + reach).max(bx + rx + rim.max(1.0)), (gy + nh_hit + reach_below).max(gy + by + ry + rim.max(1.0))),
                 None => (r + ear + reach, gy + nh_hit + reach_below),
             };
             let region = (((l - ear - reach).floor() as i32).max(0), 0, (right.ceil() as i32).min(w), (bottom.ceil() as i32).min(h));
@@ -3491,6 +3494,47 @@ mod tests {
             r.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
             assert!(r.grabbed == glass_only, "a glass-only frame looks the same as a full frame");
             DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_thin_shadow_around_closed_liquid_glass_is_never_cut_by_the_window() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (w, h) = (640i32, 120i32);
+            let white = vec![255u8; (w * h * 4) as usize];
+            let (wx, health, focus) = (weather::State::default(), Health::default(), Focus::default());
+            for (style, s) in [(notch::Style::Ears, 1.0f32), (notch::Style::Ears, 1.5), (notch::Style::Pill, 1.0), (notch::Style::Pill, 1.5)] {
+                for bubble in [None, Some(Bubble { kind: BubbleKind::Focus, t: 1.0, size: 1.0, age: 9.0 })] {
+                    let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Rim shadow"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
+                    let mut r = Renderer::new().unwrap();
+                    r.grab = true;
+                    r.style = style;
+                    r.theme = notch::Theme::Light;
+                    r.glass_style = notch::GlassStyle::Liquid;
+                    let mut pass = liquid::LiquidPass::new(&r.d3d).unwrap();
+                    pass.hold_backdrop(&r.d3d, w as u32, h as u32, &white).unwrap();
+                    r.liquid = Some(pass);
+                    let v = View { mode: Mode::Collapsed, size: target(Mode::Collapsed, false), time: "14:00", date: "T5, 05/11",
+                        battery: None, banner: None, music: None, live: false, robot: None, phase: 0.0, banner_age: 9.0, lyrics: false, hovered: None, page: Page::Todo,
+                        morph: None, todos: &[], notes: &[], weather: &wx, page_age: 9.0, chart_age: 9.0, unit: weather::Unit::C, sun_view: false, cal: Default::default(), task: Default::default(), bubble,
+                        list: ListView { counts: (0, 0), remind_before: 15, now: 0, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
+                        focus: &focus, health: HealthView { h: &health, now: 0, minute_of_day: 0, settings: None } };
+                    for _ in 0..3 {
+                        r.present(hwnd, 0, 0, w, h, s, &v).unwrap();
+                    }
+                    assert!(r.liquid_drawn);
+                    let lit: Vec<(i32, i32, u8)> = (0..w * h).map(|i| (i % w, i / w, r.grabbed[i as usize * 4 + 3])).filter(|p| p.2 > 0).collect();
+                    let (left, _, right, bottom) = r.region;
+                    let cut = lit.iter().find(|p| p.0 < left || p.0 >= right || p.1 >= bottom);
+                    let what = format!("{style:?} at {s}, bubble {}", bubble.is_some());
+                    assert!(cut.is_none(), "{what}: {cut:?} is drawn outside {:?}", r.region);
+                    let below: Vec<u8> = lit.iter().filter(|p| p.0 == w / 2 && p.2 < 200).map(|p| p.2).collect();
+                    assert!(below.iter().any(|a| (20..=66).contains(a)), "{what}: a faint shadow lies under the notch: {below:?}");
+                    drop(r);
+                    DestroyWindow(hwnd).unwrap();
+                }
+            }
         }
     }
 
