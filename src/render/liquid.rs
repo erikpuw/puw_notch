@@ -41,6 +41,9 @@ cbuffer Params : register(b0) {
     float2 blur_dir;
     float reveal;
     float4 bubble;
+    float goo;
+    float thick;
+    float2 unused;
 };
 
 struct VSOut {
@@ -77,17 +80,15 @@ float sdBody(float2 lp) {
         float2 q = abs(pos) - half_sz + r;
         return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
     } else {
+        if (ear > 0.5 && lp.y < ear) {
+            float ax = abs(pos.x);
+            float tip = half_sz.x + ear;
+            float d_side = ear - length(float2(ax - tip, lp.y - ear));
+            return max(d_side, max(-lp.y, ax - tip));
+        }
         float r_y = (lp.y > half_sz.y) ? min(radius, min(half_sz.x, half_sz.y)) : 0.0;
         float2 q = abs(pos) - half_sz + r_y;
-        float d_body = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r_y;
-        if (ear > 0.5) {
-            float ax = abs(pos.x);
-            float2 c = float2(half_sz.x + ear, ear);
-            float d_arc = ear - length(float2(ax - c.x, lp.y - c.y));
-            float d_ear = max(d_arc, max(-lp.y, max(lp.y - ear, ax - (half_sz.x + ear))));
-            return min(d_body, d_ear);
-        }
-        return d_body;
+        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r_y;
     }
 }
 
@@ -102,7 +103,10 @@ float sdNotch(float2 lp) {
         return d;
     }
     float bub = sdBubble(lp);
-    float k = 8.0 * scale;
+    float k = 8.0 * scale * goo;
+    if (k <= 0.01) {
+        return min(d, bub);
+    }
     float h = max(k - abs(d - bub), 0.0) / k;
     return min(d, bub) - h * h * k * 0.25;
 }
@@ -111,7 +115,7 @@ float bubbleSide(float2 lp) {
     if (bubble.z <= 0.05) {
         return 0.0;
     }
-    return saturate((sdBody(lp) - sdBubble(lp)) / (4.0 * scale));
+    return saturate((sdBody(lp) - sdBubble(lp)) / (lerp(4.0, 8.0, goo) * scale));
 }
 
 float3 saturateColor(float3 c, float sat) {
@@ -158,13 +162,16 @@ float4 glass_px(VSOut inp) {
 
     float top_mask = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 16.0 * scale, lp.y), bubbleSide(lp));
     float drop = bubbleSide(lp);
-    float meniscus = saturate(max(-sdf, 0.0) / (lerp(22.0, 9.0, drop) * scale));
+    float meniscus = saturate(max(-sdf, 0.0) / (lerp(lerp(22.0, 28.0, thick), 9.0, drop) * scale));
     float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
     float rim_f = 1.0 - height;
-    float bend = pow(rim_f, 1.85) * top_mask;
-    float2 q = p - nrm * bend * lerp(24.0, 7.0, drop) * scale;
+    float flow = lerp(1.0, saturate(glen / (2.0 * eps)), goo);
+    float ear_ease = (ear > 0.5) ? lerp(1.0, max(smoothstep(0.35 * ear, 1.35 * ear, lp.y), drop), abs(nrm.x)) : 1.0;
+    flow *= ear_ease;
+    float bend = pow(rim_f, 1.85) * top_mask * flow;
+    float2 q = p - nrm * bend * lerp(lerp(24.0, 32.0, thick), 7.0, drop) * scale;
 
-    float2 prism = nrm * lerp(3.0, 1.5, drop) * scale * smoothstep(-lerp(6.0, 2.0, drop) * scale, 0.0, sdf);
+    float2 prism = nrm * flow * lerp(3.0, 1.5, drop) * scale * smoothstep(-lerp(6.0, 2.0, drop) * scale, 0.0, sdf);
     float sharp_mix = pow(rim_f, 0.8);
     float3 col = float3(
         lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
@@ -220,6 +227,9 @@ struct ShaderParams {
     blur_dir: [f32; 2],
     reveal: f32,
     bubble: [f32; 4],
+    goo: f32,
+    thick: f32,
+    unused: [f32; 2],
 }
 
 const GLASS_REVEAL: Duration = Duration::from_millis(220);
@@ -383,6 +393,8 @@ pub(super) struct LiquidParams {
     pub is_pill: bool,
     pub open: f32,
     pub bubble: [f32; 4],
+    pub goo: f32,
+    pub thick: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1001,6 +1013,9 @@ impl LiquidPass {
                 blur_dir: [0.0, 0.0],
                 reveal,
                 bubble: p.bubble,
+                goo: p.goo,
+                thick: p.thick,
+                unused: [0.0; 2],
             };
 
             ctx.RSSetState(&self.raster);

@@ -65,6 +65,23 @@ pub use settings_page::SettingsView;
 
 pub const WM_ICONS: u32 = WM_APP + 10;
 
+const THICK_FROM: f32 = 60.0;
+
+fn glass_thickness(owner: Owner, height: f32) -> f32 {
+    if owner != Owner::Panel {
+        return 0.0;
+    }
+    ((height - THICK_FROM) / (target(Mode::Expanded, false)[1] - THICK_FROM)).clamp(0.0, 1.0)
+}
+
+const PAGE_FADE_FROM: f32 = 110.0;
+const PAGE_FADE_SPAN: f32 = 50.0;
+
+fn drawn_page(v: &View, owner: Owner) -> Option<Page> {
+    let fading_out = owner == Owner::Panel && v.mode != Mode::Alert && v.size[1] > PAGE_FADE_FROM;
+    visible_page(v.mode, false, v.page).or(fading_out.then_some(v.page))
+}
+
 pub fn visible_page(mode: Mode, hidden: bool, page: Page) -> Option<Page> {
     (mode == Mode::Expanded && !hidden).then_some(page)
 }
@@ -2329,6 +2346,7 @@ impl Renderer {
 
     fn present_frame(&mut self, hwnd: HWND, x: i32, y: i32, w: i32, h: i32, scale: f32, v: &View) -> Result<bool> {
         let page = visible_page(v.mode, false, v.page);
+        let drawn = drawn_page(v, self.owner);
         self.set_page_open(page == Some(Page::Notify));
         self.icon_loader.hwnd.store(hwnd.0 as isize, Ordering::Relaxed);
         self.ensure_surface(hwnd, w, h)?;
@@ -2388,7 +2406,7 @@ impl Renderer {
             let geoms = ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>()?;
             Some((ic, geoms))
         })();
-        let hour_lines: Vec<_> = if page == Some(Page::Weather) {
+        let hour_lines: Vec<_> = if drawn == Some(Page::Weather) {
             v.weather.hours.iter().step_by(3).filter_map(|h| {
                 let ic = icons::weather(h.sky, h.day);
                 let geoms = ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>()?;
@@ -2400,27 +2418,27 @@ impl Renderer {
             let geoms = ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>()?;
             Some((ic, geoms))
         })();
-        let player_icons: Vec<(&'static icons::Icon, Vec<ID2D1PathGeometry>)> = if page == Some(Page::Music) {
+        let player_icons: Vec<(&'static icons::Icon, Vec<ID2D1PathGeometry>)> = if drawn == Some(Page::Music) {
             [&icons::PLAYER_SHUFFLE, &icons::PLAYER_PREV, &icons::PLAYER_NEXT, &icons::PLAYER_REPEAT, &icons::PLAYER_REPEAT_ONE].into_iter()
                 .filter_map(|ic| Some((ic, ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>()?))).collect()
         } else { Vec::new() };
-        if !(page == Some(Page::Weather) && v.sun_view) {
+        if !(drawn == Some(Page::Weather) && v.sun_view) {
             self.sun_seen.set(None);
         }
-        let moon_line = if page == Some(Page::Weather) && v.sun_view {
+        let moon_line = if drawn == Some(Page::Weather) && v.sun_view {
             let ic = icons::weather(weather::Sky::Clear, false);
             ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>().map(|geoms| (ic, geoms))
         } else { None };
-        let figure_icons: Vec<(&'static icons::Icon, Vec<ID2D1PathGeometry>)> = if page == Some(Page::Weather) && v.weather.now.is_some() {
+        let figure_icons: Vec<(&'static icons::Icon, Vec<ID2D1PathGeometry>)> = if drawn == Some(Page::Weather) && v.weather.now.is_some() {
             [&icons::FIG_PIN, &icons::FIG_THERMO, &icons::FIG_DROP, &icons::FIG_WIND, &icons::FIG_UP].into_iter()
                 .filter_map(|ic| Some((ic, ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>()?))).collect()
         } else { Vec::new() };
-        let focus_icons: Vec<(&'static icons::Icon, Vec<ID2D1PathGeometry>)> = if page == Some(Page::Focus) || v.morph.is_some_and(|m| m.shows(Page::Focus)) {
+        let focus_icons: Vec<(&'static icons::Icon, Vec<ID2D1PathGeometry>)> = if drawn == Some(Page::Focus) || v.morph.is_some_and(|m| m.shows(Page::Focus)) {
             [&icons::FOCUS_RESET, &icons::PLAYER_NEXT].into_iter()
                 .filter_map(|ic| Some((ic, ic.parts.iter().map(|part| self.line_geometry(part.d)).collect::<Option<Vec<_>>>()?))).collect()
         } else { Vec::new() };
         let lyric_heights: Vec<f32> = match v.music {
-            Some(t) if page == Some(Page::Music) && v.size[0] > notch::target(Mode::Expanded, false)[0] + 1.0 && !t.lyrics.is_empty() =>
+            Some(t) if drawn == Some(Page::Music) && v.size[0] > notch::target(Mode::Expanded, false)[0] + 1.0 && !t.lyrics.is_empty() =>
                 self.lyric_heights(&t.lyrics, LYRIC_W * scale, 20.0 * scale, &fonts),
             _ => Vec::new(),
         };
@@ -2437,7 +2455,7 @@ impl Renderer {
                 false
             }
         };
-        let note_icons: Vec<Option<ID2D1Bitmap>> = if page.is_some() { v.notes.iter().map(|n| self.app_icon(&n.id)).collect() } else { Vec::new() };
+        let note_icons: Vec<Option<ID2D1Bitmap>> = if drawn.is_some() { v.notes.iter().map(|n| self.app_icon(&n.id)).collect() } else { Vec::new() };
         let banner_image: Option<ID2D1Bitmap> = v.banner.filter(|_| v.mode == Mode::Alert).and_then(|b| b.image.as_deref()).and_then(|p| self.app_icon(&format!("img:{p}")));
         let banner_app: Option<ID2D1Bitmap> = v.banner.filter(|b| v.mode == Mode::Alert && b.kind() == BannerKind::Notification)
             .and_then(|b| b.app_id.clone()).and_then(|id| self.banner_icon(&id));
@@ -2521,6 +2539,8 @@ impl Renderer {
                     is_pill,
                     open,
                     bubble: bubble_c.map_or([0.0; 4], |(bx, by, rx, ry)| [bx - l, by, rx, ry]),
+                    thick: glass_thickness(self.owner, v.size[1]),
+                    goo: bubble_c.map_or(0.0, |b| bubble::goo_hold(is_pill, r, nh, s, b)),
                 };
                 self.liquid_lp = Some(lp);
                 match pass.render(&self.d3d, &layer, lp) {
@@ -2645,7 +2665,7 @@ impl Renderer {
             self.halos.borrow_mut().clear();
             *self.ring.borrow_mut() = None;
             self.ring_later.set(!self.moving);
-            let later = v.morph.is_none() && page == Some(Page::Weather);
+            let later = v.morph.is_none() && drawn == Some(Page::Weather);
             #[cfg(test)]
             let later = later && !self.inline_halos;
             self.halo_later.set(later);
@@ -2811,12 +2831,14 @@ impl Renderer {
                 icon_busy |= self.draw_banner(&ctx, t, &banner_line, &banner_image, &banner_app, &banner_prev_app)?;
             }
 
-            let a = fade(110.0, 50.0);
+            let a = fade(PAGE_FADE_FROM, PAGE_FADE_SPAN);
             if a > 0.0 && panel_ok {
-                self.draw_header(&ctx, a)?;
-                self.draw_pages(&ctx, &prep, a)?;
-                let ph = panel_size(v.page)[1];
-                self.draw_nav(&ctx, &weather_empty, a, ph)?;
+                rt.PushAxisAlignedClip(&rect(l, 0.0, r, nh), D2D1_ANTIALIAS_MODE_ALIASED);
+                let drawn = self.draw_header(&ctx, a)
+                    .and_then(|_| self.draw_pages(&ctx, &prep, a))
+                    .and_then(|_| self.draw_nav(&ctx, &weather_empty, a, panel_size(v.page)[1]));
+                rt.PopAxisAlignedClip();
+                drawn?;
             }
             self.ink_now.set(1.0);
             if let Err(e) = rt.EndDraw(None, None) {
@@ -3469,6 +3491,50 @@ mod tests {
             r.present(hwnd, 0, 0, w, h, 1.0, &view).unwrap();
             assert!(r.grabbed == glass_only, "a glass-only frame looks the same as a full frame");
             DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_glass_thickens_with_an_open_page_only() {
+        let open = target(Mode::Expanded, false)[1];
+        assert_eq!(glass_thickness(Owner::Panel, open), 1.0, "a fully open page has the thickest glass");
+        assert_eq!(glass_thickness(Owner::Panel, open + 15.0), 1.0, "no thicker when the page grows for the page bar");
+        assert_eq!(glass_thickness(Owner::Panel, target(Mode::Collapsed, false)[1]), 0.0, "back to the notch's own glass once closed");
+        assert_eq!(glass_thickness(Owner::Pill, 34.0), 0.0);
+        assert_eq!(glass_thickness(Owner::Banner, 139.0), 0.0, "banners keep the notch's glass");
+        assert!((60..186).all(|h| glass_thickness(Owner::Panel, h as f32) <= glass_thickness(Owner::Panel, h as f32 + 1.0)));
+    }
+
+    #[test]
+    fn a_page_stays_inside_the_notch_while_it_opens_and_keeps_its_chart_while_it_closes() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let (w, h) = (530i32, 210i32);
+            let (health, focus) = (Health::default(), Focus::default());
+            let hours: Vec<weather::Hour> = (0..24).map(|i| weather::Hour { hour: ((12 + i) % 24) as u8, temp: 20.0 + (i % 5) as f32, rain: 0, wind: 5.0, sky: weather::Sky::Clear, day: true }).collect();
+            let wx = weather::State { place: Some(weather::Place { name: "Hà Nội".into(), lat: 21.0, lon: 105.8 }),
+                now: Some(weather::Now { temp: 29.0, feels: 31.0, humidity: 77.0, wind: 6.0, sky: weather::Sky::Clear, day: true }), hours, ..weather::State::default() };
+            let view = |mode: Mode, height: f32| View { mode, size: [480.0, height, 28.0], time: "14:00", date: "T5, 05/11",
+                battery: None, banner: None, music: None, live: false, robot: None, phase: 0.0, banner_age: 9.0, lyrics: false, hovered: None, page: Page::Weather,
+                morph: None, todos: &[], notes: &[], weather: &wx, page_age: 9.0, chart_age: 9.0, unit: weather::Unit::C, sun_view: false, cal: Default::default(), task: Default::default(), bubble: None,
+                list: ListView { counts: (0, 0), remind_before: 15, now: 0, draft: "", editing: false, edit_item: None, caret: false, scroll: 0, note_pos: 0.0 },
+                focus: &focus, health: HealthView { h: &health, now: 0, minute_of_day: 14 * 60, settings: None } };
+            for style in [notch::Style::Ears, notch::Style::Pill] {
+                let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Page edge"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
+                let mut r = Renderer::new().unwrap();
+                r.grab = true;
+                r.glass = false;
+                r.style = style;
+                r.inline_halos = true;
+                r.present(hwnd, 0, 0, w, h, 1.0, &view(Mode::Expanded, 140.0)).unwrap();
+                let edge = (style.gap_at(140.0).round() as usize + 141) * w as usize * 4;
+                assert!(r.grabbed[edge..].chunks(4).all(|p| p[0].max(p[1]).max(p[2]) == 0), "{style:?}: no text below the notch while it opens");
+                let opening = r.grabbed.clone();
+                r.present(hwnd, 0, 0, w, h, 1.0, &view(Mode::Collapsed, 140.0)).unwrap();
+                assert!(r.grabbed == opening, "{style:?}: the closing page shows all it showed while open");
+                drop(r);
+                DestroyWindow(hwnd).unwrap();
+            }
         }
     }
 

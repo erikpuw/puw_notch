@@ -63,16 +63,24 @@ fn toward(x: f32, y: f32, r: f32, a: f32) -> (f32, f32) {
     (x + r * a.cos(), y + r * a.sin())
 }
 
-pub(super) fn goo_bridge(pill: bool, right: f32, nh: f32, s: f32, (x2, y2, r2, _): (f32, f32, f32, f32)) -> Option<[(f32, f32); 8]> {
+fn goo_gap(pill: bool, right: f32, nh: f32, s: f32, (x2, y2): (f32, f32)) -> f32 {
     let (x1, y1, r1) = body_end(pill, right, nh, s);
     let radius = if pill { PILL_RADIUS } else { EARS_RADIUS } * s;
+    ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt() - r1 - radius
+}
+
+pub(super) fn goo_hold(pill: bool, right: f32, nh: f32, s: f32, (x, y, ..): (f32, f32, f32, f32)) -> f32 {
+    (1.0 - goo_gap(pill, right, nh, s, (x, y)).max(0.0) / (GOO_REACH * s)).max(0.0)
+}
+
+pub(super) fn goo_bridge(pill: bool, right: f32, nh: f32, s: f32, (x2, y2, r2, _): (f32, f32, f32, f32)) -> Option<[(f32, f32); 8]> {
+    let (x1, y1, r1) = body_end(pill, right, nh, s);
     let d = ((x2 - x1).powi(2) + (y2 - y1).powi(2)).sqrt();
-    let gap = d - r1 - radius;
-    let reach = GOO_REACH * s;
-    if gap >= reach || d <= (r1 - r2).abs() || r2 <= 0.0 {
+    let hold = goo_hold(pill, right, nh, s, (x2, y2, r2, r2));
+    if hold <= 0.0 || d <= (r1 - r2).abs() || r2 <= 0.0 {
         return None;
     }
-    let v = GOO_SPREAD * (1.0 - gap.max(0.0) / reach);
+    let v = GOO_SPREAD * hold;
     let touching = d < r1 + r2;
     let u1 = if touching { ((r1 * r1 + d * d - r2 * r2) / (2.0 * r1 * d)).clamp(-1.0, 1.0).acos() } else { 0.0 };
     let u2 = if touching { ((r2 * r2 + d * d - r1 * r1) / (2.0 * r2 * d)).clamp(-1.0, 1.0).acos() } else { 0.0 };
@@ -335,6 +343,18 @@ mod tests {
         let (wide, thin) = (width(0.5).unwrap(), width(GOO_REACH - 0.1).unwrap());
         assert!(thin < wide * 0.1, "{wide} -> {thin}");
         assert!(width(GOO_REACH + 0.1).is_none());
+    }
+
+    #[test]
+    fn the_glass_lets_go_of_the_drop_once_and_does_not_grab_it_again_while_it_pops() {
+        for pill in [true, false] {
+            let hold = |t: f32, size: f32| goo_hold(pill, 300.0, 30.0, 1.0, bubble_shape(pill, 300.0, 30.0, 1.0, &at(t, size)).unwrap());
+            assert_eq!(hold(0.3, 0.75), 1.0, "pill {pill}: fully joined inside the body");
+            assert_eq!(hold(1.0, 1.0), 0.0, "pill {pill}: apart at rest, so nothing pulls it out of round");
+            assert_eq!(hold(0.9, 0.75), hold(0.9, 1.1), "pill {pill}: popping does not bring the hold back");
+            let steps: Vec<f32> = (0..=20).map(|i| hold(i as f32 / 20.0, 0.75)).collect();
+            assert!(steps.windows(2).all(|w| w[1] <= w[0]), "pill {pill}: it only weakens on the way out: {steps:?}");
+        }
     }
 
     #[test]
