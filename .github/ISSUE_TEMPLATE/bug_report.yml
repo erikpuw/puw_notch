@@ -1,0 +1,63 @@
+name: Bug report
+description: Something does not work the way it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check that the bug still happens in the [latest release](https://github.com/erikpuw/puw_notch/releases/latest). English and Vietnamese are both fine.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Say what you saw and what you expected. A screenshot or short recording helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Weather page
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PUW Notch version
+      description: Right-click the tray icon and choose About.
+      placeholder: 1.0.65
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win + R and run winver.
+      placeholder: Windows 11 25H2, build 26200
+    validations:
+      required: true
+  - type: dropdown
+    id: look
+    attributes:
+      label: Glass style
+      description: Settings > Look
+      options:
+        - Raised (default)
+        - Flat
+        - Liquid Glass
+        - Glass turned off
+        - Not sure
+  - type: textarea
+    id: setup
+    attributes:
+      label: Display setup
+      description: For a visual problem, give the number of screens, their scale (100%, 150%...) and the graphics card.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Paste the last lines of %APPDATA%\PuwNotch\notch.log. Remove anything private first.
+      render: text
