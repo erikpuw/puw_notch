@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust version
+        run: rustc -Vv
+      - name: Test the app and the installer
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Test the approval script
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/puw-notch-approve.tests.ps1
+      - name: Build the app and the installer
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/build-dist.ps1
