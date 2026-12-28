@@ -68,23 +68,43 @@ pub fn minutes(t: u64) -> i64 {
     days * 1440 + (hm / 100) as i64 * 60 + (hm % 100) as i64
 }
 
+const PUNCTUATION: [char; 4] = [',', '.', ';', '!'];
+
+fn clock_time(token: &str) -> Option<(u32, u32)> {
+    let (h, m) = if let Some((h, m)) = token.split_once(':') {
+        (h, if m.len() == 2 { m.parse().ok()? } else { return None })
+    } else {
+        let (h, m) = token.split_once(['h', 'H'])?;
+        (h, if m.is_empty() { 0 } else if m.len() == 2 { m.parse().ok()? } else { return None })
+    };
+    let hour = h.parse().ok()?;
+    ((1..=2).contains(&h.len()) && hour <= 23 && m <= 59).then_some((hour, m))
+}
+
+fn twelve_hour_time(word: &str, next: Option<&&str>) -> Option<(u32, u32, usize)> {
+    let split = |w: &str| {
+        let w = w.trim_end_matches(PUNCTUATION).to_ascii_lowercase();
+        let (clock, pm) = w.strip_suffix("am").map(|c| (c, false)).or_else(|| w.strip_suffix("pm").map(|c| (c, true)))?;
+        Some((clock.to_string(), pm))
+    };
+    let (clock, pm, used) = match split(word) {
+        Some((clock, pm)) => (clock, pm, 1),
+        None => {
+            let (before, pm) = split(next?)?;
+            before.is_empty().then(|| (word.to_ascii_lowercase(), pm, 2))?
+        }
+    };
+    let bare_hour = (1..=2).contains(&clock.len()) && clock.chars().all(|c| c.is_ascii_digit());
+    let (h, m) = if bare_hour { (clock.parse().ok()?, 0) } else { clock_time(&clock)? };
+    (1..=12).contains(&h).then_some((h % 12 + if pm { 12 } else { 0 }, m, used))
+}
+
 pub fn parse_time(text: &str) -> Option<(u32, u32, String)> {
     let words: Vec<&str> = text.split_whitespace().collect();
     for (i, w) in words.iter().enumerate() {
-        let token = w.trim_end_matches([',', '.', ';', '!']);
-        let parsed = if let Some((h, m)) = token.split_once(':') {
-            (m.len() == 2).then(|| (h.parse::<u32>().ok(), m.parse::<u32>().ok())).and_then(|(h, m)| Some((h?, m?)))
-        } else if let Some((h, m)) = token.split_once(['h', 'H']) {
-            let minute = if m.is_empty() { Some(0) } else if m.len() == 2 { m.parse().ok() } else { None };
-            h.parse::<u32>().ok().zip(minute)
-        } else {
-            None
-        };
-        let Some((h, m)) = parsed else { continue };
-        if !(1..=2).contains(&token.split([':', 'h', 'H']).next().unwrap_or("").len()) || h > 23 || m > 59 {
-            continue;
-        }
-        let rest: Vec<&str> = words.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, w)| *w).collect();
+        let parsed = twelve_hour_time(w, words.get(i + 1)).or_else(|| clock_time(w.trim_end_matches(PUNCTUATION)).map(|(h, m)| (h, m, 1)));
+        let Some((h, m, used)) = parsed else { continue };
+        let rest: Vec<&str> = words.iter().enumerate().filter(|(j, _)| !(i..i + used).contains(j)).map(|(_, w)| *w).collect();
         let mut rest = rest.join(" ");
         for tail in [" lúc", " vào", " at"] {
             if rest.to_lowercase().ends_with(tail) {
@@ -426,6 +446,22 @@ mod tests {
         assert_eq!(next_day(20280228), 20280229);
         assert_eq!(minutes(202610260005) - minutes(202610252355), 10);
         assert_eq!(minutes(202701010000) - minutes(202612312359), 1);
+    }
+
+    #[test]
+    fn times_12h() {
+        for text in ["Call 3:00 PM", "Call 3:00pm", "Call 3pm", "Call 3 pm", "Call at 3 PM.", "3pm Call"] {
+            assert_eq!(parse_time(text), Some((15, 0, "Call".into())), "{text}");
+        }
+        assert_eq!(parse_time("Call 9:05 AM"), Some((9, 5, "Call".into())));
+        assert_eq!(parse_time("Call 12 AM"), Some((0, 0, "Call".into())));
+        assert_eq!(parse_time("Call 12:30am"), Some((0, 30, "Call".into())));
+        assert_eq!(parse_time("Call 12 PM"), Some((12, 0, "Call".into())));
+        assert_eq!(parse_time("Call 3 pm Anna"), Some((15, 0, "Call Anna".into())));
+        for text in ["Call 13 PM", "Call 0 am", "Call 3:5 PM", "Call 3:60 PM", "Call 3 people", "Room 3, PM desk", "Ask the PM", "Việt Nam", "3 Nam"] {
+            assert_eq!(parse_time(text), None, "{text}");
+        }
+        assert_eq!(read("Call tomorrow 3pm", NOW), Some(("Call".into(), Some(202610261500))));
     }
 
     #[test]
