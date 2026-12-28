@@ -19,7 +19,7 @@
 
 > Chỉ tải PUW Notch từ kho chính thức tại [github.com/erikpuw/puw_notch](https://github.com/erikpuw/puw_notch), mục [Releases](https://github.com/erikpuw/puw_notch/releases). Các bản tải từ nguồn khác có thể đã bị chỉnh sửa.
 
-[Cài đặt](#cài-đặt) · [Hiệu ứng kính](#hiệu-ứng-kính) · [Làm được gì](#làm-được-gì) · [Mười trang](#mười-trang) · [RAM và CPU](#ram-và-cpu) · [Kết nối app AI](#kết-nối-app-ai-tuỳ-chọn) · [Build](#build)
+[Cài đặt](#cài-đặt) · [Hiệu ứng kính](#hiệu-ứng-kính) · [Làm được gì](#làm-được-gì) · [Mười trang](#mười-trang) · [RAM và CPU](#ram-và-cpu) · [Kết nối app AI](#kết-nối-app-ai-tùy-chọn) · [Build](#build)
 
 Ảnh minh họa trên trang này dùng giao diện tiếng Anh. App có tiếng Việt, Anh, Trung (giản thể), Nhật, Hàn và Thái, đổi ở Cài đặt > Hệ thống > Ngôn ngữ. Bộ cài cũng có đủ sáu ngôn ngữ, chọn ở góc trên bên phải.
 
@@ -65,7 +65,7 @@ Cột trái bật kính, cột phải tắt kính. Mọi tính năng hoạt đ�
 <tr><th>Bật kính (mặc định)</th><th>Tắt kính</th></tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/readme/banners.gif" alt="Banner tin nhắn, thiết bị Bluetooth và Wi-Fi"><br><b>Banner</b><br>Hiện thông báo Windows, âm lượng, độ sáng, mic, Caps/Num Lock, pin, USB, Wi-Fi, Bluetooth và chế độ máy bay. Nếu nhiều thông báo đến cùng lúc, chúng sẽ hiện lần lượt.</td>
-<td width="50%" valign="top"><img src="assets/readme/approve.gif" alt="Một yêu cầu được trả lời bằng nút Allow"><br><b>Duyệt trên notch</b><br>Hiện yêu cầu cấp quyền từ Claude, Codex và Antigravity để bấm Đồng ý hoặc Không ngay trên notch. Cần <a href="#kết-nối-app-ai-tuỳ-chọn">thiết lập một lần</a>.</td>
+<td width="50%" valign="top"><img src="assets/readme/approve.gif" alt="Một yêu cầu được trả lời bằng nút Allow"><br><b>Duyệt trên notch</b><br>Hiện yêu cầu cấp quyền từ Claude, Codex và Antigravity để bấm Đồng ý hoặc Không ngay trên notch. Cần <a href="#kết-nối-app-ai-tùy-chọn">thiết lập một lần</a>.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/readme/bubble.gif" alt="Bong bóng hiện số phút tập trung, giọt nước, rồi người đi bộ"><br><b>Bong bóng</b><br>Tách ra bên cạnh notch để báo số phút Tập trung còn lại, nhắc uống nước hoặc nhắc đứng dậy. Bấm vào bong bóng để mở thẳng trang tương ứng.</td>
@@ -131,7 +131,7 @@ Bật ở Cài đặt > Tính năng > Tác vụ nền trực tiếp (mặc đị
 - Tải file: theo dõi thư mục Downloads của Windows cùng Edge, Chrome và Brave. Tải xong bấm vào banner để mở thư mục.
 - Build: theo dõi các lệnh build chạy trong terminal và báo thành công hay lỗi khi kết thúc.
 
-## Kết nối app AI (tuỳ chọn)
+## Kết nối app AI (tùy chọn)
 
 Mở Cài đặt > Tính năng > Kết nối với app AI rồi bật công tắc cho Claude Code / Desktop, Codex hoặc Antigravity.
 

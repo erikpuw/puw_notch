@@ -63,7 +63,7 @@
 <tr><th>ガラスあり（既定）</th><th>ガラスなし</th></tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/readme/banners.gif" alt="メッセージ、Bluetooth 機器、Wi-Fi のバナー"><br><b>バナー</b><br>Windows の通知、音量、明るさ、マイク、Caps/Num Lock、バッテリー、USB、Wi-Fi、Bluetooth、機内モードを表示します。重なったときは順番に1件ずつ出ます。</td>
-<td width="50%" valign="top"><img src="assets/readme/approve.gif" alt="承認の確認に「許可」をクリックして答える様子"><br><b>ノッチで承認</b><br>Claude、Codex、Antigravity の許可の確認に、その場で「許可」か「拒否」で答えられます。最初に<a href="#aiアプリとの接続任意">一度だけ設定</a>が必要です。</td>
+<td width="50%" valign="top"><img src="assets/readme/approve.gif" alt="承認の確認に「許可」をクリックして答える様子"><br><b>ノッチ上で承認</b><br>Claude、Codex、Antigravity の許可の確認に、その場で「許可」か「拒否」で答えられます。最初に<a href="#aiアプリとの接続任意">一度だけ設定</a>が必要です。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/readme/bubble.gif" alt="集中の残り分数、水滴、歩く人の順に変わるバブル"><br><b>バブル</b><br>ノッチの横に分かれて、集中の残り時間、水分補給、立ち上がる時間を知らせます。クリックするとそのページが開きます。</td>

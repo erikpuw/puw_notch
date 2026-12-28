@@ -63,7 +63,7 @@
 <tr><th>开启玻璃（默认）</th><th>关闭玻璃</th></tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/readme/banners.gif" alt="消息、蓝牙设备和 Wi-Fi 的横幅"><br><b>横幅</b><br>显示 Windows 通知、音量、亮度、麦克风、大写/数字锁定、电池、USB、Wi-Fi、蓝牙和飞行模式。多条提醒会排队，逐条出现。</td>
-<td width="50%" valign="top"><img src="assets/readme/approve.gif" alt="点击“允许”回应批准请求"><br><b>在刘海上批准</b><br>Claude、Codex 和 Antigravity 请求权限时，直接点“允许”或“拒绝”。需要先做<a href="#连接-ai-应用可选">一次设置</a>。</td>
+<td width="50%" valign="top"><img src="assets/readme/approve.gif" alt="点击“允许”回应批准请求"><br><b>在刘海上审批</b><br>Claude、Codex 和 Antigravity 请求权限时，直接点“允许”或“拒绝”。需要先做<a href="#连接-ai-应用可选">一次设置</a>。</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/readme/bubble.gif" alt="气泡依次显示专注剩余分钟、水滴和行走的小人"><br><b>气泡</b><br>从刘海旁边分出来，显示专注剩余分钟、喝水提醒或起身提醒。点击即可跳到对应页面。</td>
