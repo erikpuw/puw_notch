@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use windows::core::{Interface, Result, PCSTR};
+use windows::core::{Interface, Result, HRESULT, PCSTR};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
@@ -18,8 +18,8 @@ use windows::Win32::Graphics::Direct3D11::{
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    IDXGIDevice, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource, IDXGISwapChain1,
-    DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIDevice, IDXGIFactory1, IDXGIFactory4, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource, IDXGISwapChain1,
+    DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
 };
 
 const HLSL_SRC: &str = r#"
@@ -242,6 +242,8 @@ const WCA_EXCLUDED_FROM_DDA: u32 = 24;
 const LUMA_PATCH: u32 = 16;
 const LUMA_GRID: u32 = 4;
 const LUMA_NOTICED: f32 = 0.01;
+const RETRY_MS: [u64; 3] = [1200, 3000, 5000];
+const ACCESS_LOST_WAIT: Duration = Duration::from_millis(500);
 
 type LumaKey = (u64, (i32, i32, i32, i32));
 
@@ -444,6 +446,40 @@ struct OutputDup {
     rect: (i32, i32, i32, i32),
 }
 
+fn point_in_rect(cx: i32, cy: i32, r: (i32, i32, i32, i32)) -> bool {
+    cx >= r.0 && cx < r.2 && cy >= r.1 && cy < r.3
+}
+
+fn output_index_at(rects: &[(i32, i32, i32, i32)], cx: i32, cy: i32) -> Option<usize> {
+    rects.iter().position(|r| point_in_rect(cx, cy, *r))
+}
+
+fn retry_delay(failures: u8) -> Duration {
+    Duration::from_millis(RETRY_MS[(failures as usize).min(RETRY_MS.len() - 1)])
+}
+
+fn open_duplication(d3d: &ID3D11Device, cx: i32, cy: i32) -> Result<OutputDup> {
+    let adapter = unsafe {
+        let own = d3d.cast::<IDXGIDevice>()?.GetAdapter()?;
+        let stale = own.GetParent::<IDXGIFactory1>().is_ok_and(|parent| !parent.IsCurrent().as_bool());
+        let fresh = || -> Result<IDXGIAdapter> { CreateDXGIFactory1::<IDXGIFactory4>()?.EnumAdapterByLuid(own.GetDesc()?.AdapterLuid) };
+        stale.then(fresh).and_then(Result::ok).unwrap_or(own)
+    };
+    let (mut outputs, mut rects) = (Vec::new(), Vec::new());
+    let mut i = 0;
+    while let Ok(output) = unsafe { adapter.EnumOutputs(i) } {
+        i += 1;
+        if let Some(desc) = unsafe { output.GetDesc() }.ok().filter(|d| d.AttachedToDesktop.as_bool()) {
+            let rc = desc.DesktopCoordinates;
+            outputs.push(output);
+            rects.push((rc.left, rc.top, rc.right, rc.bottom));
+        }
+    }
+    let at = output_index_at(&rects, cx, cy).ok_or(DXGI_ERROR_NOT_FOUND)?;
+    let dup = unsafe { outputs[at].cast::<IDXGIOutput1>()?.DuplicateOutput(d3d)? };
+    Ok(OutputDup { dup, rect: rects[at] })
+}
+
 struct BlurTarget {
     _tex: ID3D11Texture2D,
     rtv: ID3D11RenderTargetView,
@@ -466,6 +502,7 @@ pub(super) struct LiquidPass {
     blur_b: Option<BlurTarget>,
     blur_size: (u32, u32),
     dup: Option<OutputDup>,
+    dup_rect: Option<(i32, i32, i32, i32)>,
     dirty_buf: Vec<RECT>,
     has_frame: bool,
     last_rect: (i32, i32, i32, i32),
@@ -476,6 +513,9 @@ pub(super) struct LiquidPass {
     unshown: bool,
     settling: bool,
     retry_after: Option<Instant>,
+    retry_count: u8,
+    #[cfg(test)]
+    held: bool,
     bubble_luma: LumaProbe,
     body_luma: LumaProbe,
     frame_no: u64,
@@ -630,6 +670,7 @@ impl LiquidPass {
                 blur_b: None,
                 blur_size: (0, 0),
                 dup: None,
+                dup_rect: None,
                 dirty_buf: Vec::new(),
                 has_frame: false,
                 last_rect: (0, 0, 0, 0),
@@ -640,6 +681,9 @@ impl LiquidPass {
                 unshown: false,
                 settling: false,
                 retry_after: None,
+                retry_count: 0,
+                #[cfg(test)]
+                held: false,
                 bubble_luma: LumaProbe::default(),
                 body_luma: LumaProbe::default(),
                 frame_no: 0,
@@ -683,55 +727,70 @@ impl LiquidPass {
         Ok(())
     }
 
+    fn forget_frame(&mut self) {
+        self.has_frame = false;
+        self.dup_rect = None;
+        self.bubble_luma.forget();
+        self.body_luma.forget();
+    }
+
+    pub(super) fn reset_capture(&mut self) {
+        self.forget_frame();
+        self.dup = None;
+        self.retry_after = None;
+        self.retry_count = 0;
+        self.last_rect = (0, 0, 0, 0);
+        self.reveal_start = None;
+        self.missed = false;
+        self.unshown = false;
+        self.settling = false;
+        #[cfg(test)]
+        {
+            self.held = false;
+        }
+    }
+
+    pub(super) fn wait_ms(&self, now: Instant, default_ms: u32) -> u32 {
+        match self.retry_after {
+            Some(at) if self.dup.is_none() && !self.has_frame => (at.saturating_duration_since(now).as_millis() as u32).max(default_ms),
+            _ => default_ms,
+        }
+    }
+
+    fn has_frame_at(&self, cx: i32, cy: i32) -> bool {
+        #[cfg(test)]
+        if self.held {
+            return self.has_frame;
+        }
+        self.has_frame && self.dup_rect.is_some_and(|r| point_in_rect(cx, cy, r))
+    }
+
     fn ensure_duplication(&mut self, d3d: &ID3D11Device, cx: i32, cy: i32) -> bool {
-        if let Some(d) = &self.dup {
-            let (l, t, r, b) = d.rect;
-            if cx >= l && cx < r && cy >= t && cy < b {
-                return true;
-            }
-            self.dup = None;
-            self.has_frame = false;
+        if self.dup.as_ref().is_some_and(|d| point_in_rect(cx, cy, d.rect)) {
+            return true;
+        }
+        if self.dup.is_some() || self.dup_rect.is_some_and(|r| !point_in_rect(cx, cy, r)) {
+            self.reset_capture();
         }
         if self.retry_after.is_some_and(|t| Instant::now() < t) {
             return false;
         }
-        let created = unsafe {
-            (|| -> Result<OutputDup> {
-                let dxgi: IDXGIDevice = d3d.cast()?;
-                let adapter = dxgi.GetAdapter()?;
-                let mut fallback = None;
-                let mut i = 0u32;
-                while let Ok(out) = adapter.EnumOutputs(i) {
-                    if let Ok(desc) = out.GetDesc() {
-                        let rc = desc.DesktopCoordinates;
-                        let r = (rc.left, rc.top, rc.right, rc.bottom);
-                        if cx >= r.0 && cx < r.2 && cy >= r.1 && cy < r.3 {
-                            let out1: IDXGIOutput1 = out.cast()?;
-                            let dup = out1.DuplicateOutput(d3d)?;
-                            return Ok(OutputDup { dup, rect: r });
-                        }
-                        if fallback.is_none() {
-                            fallback = Some((out, r));
-                        }
-                    }
-                    i += 1;
-                }
-                let (out, r) = fallback.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-                let out1: IDXGIOutput1 = out.cast()?;
-                let dup = out1.DuplicateOutput(d3d)?;
-                Ok(OutputDup { dup, rect: r })
-            })()
-        };
-        match created {
+        match open_duplication(d3d, cx, cy) {
             Ok(d) => {
                 crate::system::log("liquid: desktop duplication ready");
+                self.dup_rect = Some(d.rect);
                 self.dup = Some(d);
                 self.retry_after = None;
                 true
             }
             Err(e) => {
-                crate::system::log(&format!("liquid: desktop duplication refused ({:?}), retry in 1200 ms", e.code()));
-                self.retry_after = Some(Instant::now() + Duration::from_millis(1200));
+                let wait = retry_delay(self.retry_count);
+                if (self.retry_count as usize) < RETRY_MS.len() {
+                    crate::system::log(&format!("liquid: desktop duplication refused ({:?}), retry in {} ms", e.code(), wait.as_millis()));
+                }
+                self.forget_frame();
+                self.retry_count = self.retry_count.saturating_add(1);
+                self.retry_after = Some(Instant::now() + wait);
                 false
             }
         }
@@ -795,6 +854,24 @@ impl LiquidPass {
         }
     }
 
+    fn lose_duplication(&mut self, hwnd: HWND, code: HRESULT) -> CaptureStatus {
+        let wait = if code == DXGI_ERROR_ACCESS_LOST {
+            ACCESS_LOST_WAIT
+        } else {
+            let wait = retry_delay(self.retry_count);
+            self.retry_count = self.retry_count.saturating_add(1);
+            wait
+        };
+        crate::system::log(&format!("liquid: desktop duplication lost ({code:?}), retry in {} ms", wait.as_millis()));
+        self.dup = None;
+        self.retry_after = Some(Instant::now() + wait);
+        if self.has_frame {
+            return CaptureStatus::Reused;
+        }
+        self.restore_affinity(hwnd);
+        CaptureStatus::Unavailable
+    }
+
     /// The window stays hidden from capture while Liquid Glass is on, so every desktop frame is a clean backdrop.
     /// A frame counts when it changed pixels under the canvas outside our own window (our redraws never loop back);
     /// a frame that changed pixels only under the notch is handled by `under_notch_frame`.
@@ -811,11 +888,12 @@ impl LiquidPass {
         if w <= 0 || h <= 0 || self.ensure_textures(d3d, w as u32, h as u32).is_err() {
             return CaptureStatus::Unavailable;
         }
-        let cached = if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Pending };
-        if !self.ensure_duplication(d3d, screen_x + w / 2, screen_y + h / 2) {
+        let (cx, cy) = (screen_x + w / 2, screen_y + h / 2);
+        if !self.ensure_duplication(d3d, cx, cy) {
             self.restore_affinity(hwnd);
-            return if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
+            return if self.has_frame_at(cx, cy) { CaptureStatus::Reused } else { CaptureStatus::Unavailable };
         }
+        let cached = if self.has_frame { CaptureStatus::Reused } else { CaptureStatus::Pending };
         if self.excluded_since.is_none() {
             self.set_affinity(hwnd, true);
         }
@@ -886,20 +964,18 @@ impl LiquidPass {
             }
         }
         self.dirty_buf = dirty;
-        if let Some(code) = lost {
-            let wait = if code == DXGI_ERROR_ACCESS_LOST { 500 } else { 1500 };
-            crate::system::log(&format!("liquid: desktop duplication lost ({code:?}), retry in {wait} ms"));
-            self.dup = None;
-            self.retry_after = Some(Instant::now() + Duration::from_millis(wait));
+        if copied {
+            self.frame_no += 1;
+            if !self.has_frame {
+                self.reveal_start = Some(now);
+            }
+            self.has_frame = true;
+            self.retry_count = 0;
         }
+        let kept = lost.map_or(cached, |code| self.lose_duplication(hwnd, code));
         if !copied {
-            return cached;
+            return kept;
         }
-        self.frame_no += 1;
-        if !self.has_frame {
-            self.reveal_start = Some(Instant::now());
-        }
-        self.has_frame = true;
         self.last_rect = (screen_x, screen_y, w, h);
         if wanted || show { CaptureStatus::Updated } else { CaptureStatus::Reused }
     }
@@ -926,6 +1002,7 @@ impl LiquidPass {
         self.frame_no += 1;
         self.reveal_start = None;
         self.retry_after = Some(Instant::now() + Duration::from_secs(3600));
+        self.held = true;
         Ok(())
     }
 
@@ -1127,6 +1204,9 @@ mod tests {
     }
 
     use super::*;
+    use windows::Win32::Foundation::{E_FAIL, HMODULE};
+    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+    use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
 
     #[test]
     fn backdrop_luma_averages_only_the_measured_pixels_of_each_row() {
@@ -1153,6 +1233,76 @@ mod tests {
     #[test]
     fn shader_params_fill_whole_constant_registers() {
         assert_eq!(std::mem::size_of::<ShaderParams>() % 16, 0);
+    }
+
+    const MAIN: (i32, i32, i32, i32) = (0, 0, 3840, 2160);
+    const SIDE: (i32, i32, i32, i32) = (-2560, 313, 0, 1753);
+
+    #[test]
+    fn the_backdrop_comes_from_the_output_under_the_notch_and_never_from_another() {
+        let outputs = [MAIN, SIDE];
+        assert_eq!(output_index_at(&outputs, 1920, 100), Some(0));
+        assert_eq!(output_index_at(&outputs, -1280, 400), Some(1));
+        assert_eq!(output_index_at(&outputs, -2560, 313), Some(1), "the top left pixel belongs to it");
+        assert_eq!(output_index_at(&outputs, -1, 1752), Some(1), "so does the bottom right one");
+        assert_eq!(output_index_at(&outputs, 0, 400), Some(0), "the shared edge belongs to the right one");
+        for (x, y) in [(-1280, 312), (-1280, 1753), (-2561, 400), (3840, 10), (10, 2160)] {
+            assert_eq!(output_index_at(&outputs, x, y), None, "{x},{y} is on no output");
+        }
+        assert_eq!(output_index_at(&[MAIN], -1280, 400), None, "another GPU's output is not replaced by the first one");
+        assert_eq!(output_index_at(&[], 0, 0), None);
+    }
+
+    fn test_pass() -> LiquidPass {
+        let mut d3d = None;
+        unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None) }.unwrap();
+        LiquidPass::new(&d3d.unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_refused_capture_is_asked_again_less_and_less_often_and_sleeps_until_then() {
+        assert_eq!([0, 1, 2, 3, u8::MAX].map(|n| retry_delay(n).as_millis()), [1200, 3000, 5000, 5000, 5000]);
+        let mut pass = test_pass();
+        let now = Instant::now();
+        assert_eq!(pass.wait_ms(now, 160), 160);
+        pass.retry_after = Some(now + Duration::from_millis(3000));
+        assert_eq!(pass.wait_ms(now, 160), 3000, "nothing to poll while the plain glass is shown");
+        assert_eq!(pass.wait_ms(now + Duration::from_millis(2990), 160), 160);
+        pass.has_frame = true;
+        assert_eq!(pass.wait_ms(now, 16), 16, "a frame is still shown");
+    }
+
+    #[test]
+    fn a_frame_is_reused_only_on_its_own_monitor_and_forgotten_on_a_switch() {
+        let mut pass = test_pass();
+        (pass.has_frame, pass.dup_rect) = (true, Some(MAIN));
+        assert!(pass.has_frame_at(1920, 165));
+        assert!(!pass.has_frame_at(-1280, 478), "never the other monitor's picture");
+        pass.retry_after = Some(Instant::now() + Duration::from_secs(60));
+        (pass.retry_count, pass.missed, pass.unshown, pass.settling) = (2, true, true, true);
+        pass.reset_capture();
+        assert!(!pass.has_frame && pass.dup_rect.is_none() && pass.retry_after.is_none() && pass.retry_count == 0);
+        assert!(!pass.missed && !pass.unshown && !pass.settling && pass.reveal_start.is_none());
+    }
+
+    #[test]
+    fn a_capture_lost_before_the_first_frame_falls_back_to_the_plain_glass() {
+        let mut pass = test_pass();
+        let left = |pass: &LiquidPass| pass.retry_after.unwrap().saturating_duration_since(Instant::now());
+        for (count, wait) in [(1, 1200), (2, 3000), (3, 5000), (4, 5000)] {
+            pass.excluded_since = Some(Instant::now());
+            assert!(pass.lose_duplication(HWND::default(), E_FAIL) == CaptureStatus::Unavailable);
+            assert!(pass.excluded_since.is_none(), "the notch is shown to capture again");
+            assert_eq!(pass.retry_count, count);
+            assert!(left(&pass) <= Duration::from_millis(wait) && left(&pass) > Duration::from_millis(wait - 200));
+        }
+        assert!(pass.lose_duplication(HWND::default(), DXGI_ERROR_ACCESS_LOST) == CaptureStatus::Unavailable);
+        assert!(left(&pass) <= ACCESS_LOST_WAIT);
+        assert_eq!(pass.retry_count, 4, "a display change is not a failure");
+        pass.has_frame = true;
+        pass.excluded_since = Some(Instant::now());
+        assert!(pass.lose_duplication(HWND::default(), DXGI_ERROR_ACCESS_LOST) == CaptureStatus::Reused, "the last frame stays on screen");
+        assert!(pass.excluded_since.is_some());
     }
 
     #[test]

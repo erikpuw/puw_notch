@@ -290,6 +290,37 @@ impl Renderer {
                         disc(track.left + (12.0 + 16.0 * t) * s, (track.top + track.bottom) / 2.0, 10.0 * s, grey(1.0, 1.0))?;
                         first_row = false;
                     }
+                    Item::Pick { label, note, glyph, on, action } => {
+                        if hot(*action) {
+                            fill(rect(q.left + 3.0 * s, q.top + 2.0 * s, q.right - 3.0 * s, q.bottom - 2.0 * s), 8.0 * s, grey(1.0, 0.045))?;
+                        }
+                        if !first_row {
+                            line(q.left + 14.0 * s, q.right, q.top, grey(1.0, 0.08))?;
+                        }
+                        let cy = (q.top + q.bottom) / 2.0;
+                        let mut x = q.left + 14.0 * s;
+                        if let Some(g) = glyph {
+                            let badge = rect(x, cy - 15.0 * s, x + 30.0 * s, cy + 15.0 * s);
+                            fill(badge, 8.0 * s, grey(1.0, 0.08))?;
+                            text(g, F_ICON, badge, center, grey(0.62, 1.0))?;
+                            x += 42.0 * s;
+                        }
+                        let mark = rect(q.right - 34.0 * s, cy - 10.0 * s, q.right - 14.0 * s, cy + 10.0 * s);
+                        match note {
+                            Some(n) => {
+                                text(label, F_BODY, rect(x, q.top + 7.0 * s, mark.left - 12.0 * s, q.top + 27.0 * s), lead, grey(1.0, 1.0))?;
+                                text(n, F_LABEL, rect(x, q.top + 27.0 * s, mark.left - 12.0 * s, q.top + 46.0 * s), lead, grey(0.6, 1.0))?;
+                            }
+                            None => text(label, F_BODY, rect(x, q.top, mark.left - 12.0 * s, q.bottom), lead, grey(1.0, 1.0))?,
+                        }
+                        if *on {
+                            fill(mark, 10.0 * s, green(1.0))?;
+                            text(ICON_CHECK_MARK, F_TINY_ICON, mark, center, color(0.02, 0.18, 0.05, 1.0))?;
+                        } else {
+                            outline(mark, 10.0 * s, 1.5 * s, grey(1.0, 0.25))?;
+                        }
+                        first_row = false;
+                    }
                     Item::Choice { label, options } => {
                         if !first_row {
                             line(q.left + 14.0 * s, q.right, q.top, grey(1.0, 0.08))?;
@@ -446,7 +477,7 @@ mod tests {
     use super::*;
     use crate::notch::Style;
     use crate::render::Page;
-    use crate::settings_win::{lang_menu, view_parts, Model, HEIGHT, SECTIONS, WIDTH};
+    use crate::settings_win::{lang_menu, view_parts, Model, MonitorItem, HEIGHT, SECTIONS, WIDTH};
 
     #[test]
     #[ignore = "writes target/settings-<n>.bmp: every section of the settings window, the Look page also scrolled"]
@@ -457,15 +488,22 @@ mod tests {
             let (w, h) = (WIDTH as i32, HEIGHT as i32);
             let hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, w!("STATIC"), w!("Settings preview"), WS_POPUP, 0, 0, w, h, None, None, None, None).unwrap();
             let lang = crate::i18n::preview_lang();
-            let model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()) };
+            let monitors = vec![
+                MonitorItem { id: "main".into(), label: format!("AW3225QF · 3840×2160 ({})", crate::i18n::tr("chính", "primary")), note: Some("150%".into()) },
+                MonitorItem { id: "side".into(), label: "XF273U W2 · 2560×1440".into(), note: Some("100%".into()) },
+            ];
+            let mut model = Model { minimal: false, robot: true, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x1FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang, hooks: [true, false, true], hook_error: Some("Codex: chưa cài trên máy này (không thấy thư mục cấu hình)".into()), monitor: crate::monitor::Choice::Id("side".into()), monitors, monitor_missing: false };
             let mut renderer = Renderer::new().unwrap();
             renderer.grab = true;
             let mut shots: Vec<(Section, f32)> = SECTIONS.into_iter().map(|s| (s, 0.0)).collect();
             shots.push((Section::Look, f32::MAX));
             shots.push((Section::Features, f32::MAX));
             shots.push((Section::System, 0.0));
+            shots.push((Section::System, 0.0));
+            let missing = shots.len() - 2;
             let last = shots.len() - 1;
             for (i, (section, scroll)) in shots.into_iter().enumerate() {
+                model.monitor_missing = i == missing;
                 let (placed, max) = view_parts(section, &model);
                 let hovered = placed.iter().flat_map(|p| p.targets.iter()).nth(1).map(|(_, a)| *a);
                 let hint = section.hint();

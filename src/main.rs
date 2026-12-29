@@ -15,6 +15,7 @@ mod icons;
 mod itunes;
 mod localsend;
 mod lyrics;
+mod monitor;
 mod notch;
 mod notify;
 mod render;
@@ -40,7 +41,6 @@ use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmGetCompositionTimingInfo, DWM_TIMING_INFO};
-use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
@@ -152,6 +152,9 @@ struct App {
     scale: f32,
     monitor: RECT,
     win: (i32, i32, i32, i32),
+    monitor_choice: monitor::Choice,
+    monitors: Vec<monitor::Monitor>,
+    monitor_missing: bool,
     hidden: bool,
     tracking: bool,
     hover_in: bool,
@@ -260,21 +263,59 @@ thread_local! {
 }
 
 impl App {
+    fn find_monitor(&mut self) -> monitor::Monitor {
+        self.monitors = monitor::enumerate();
+        let found = monitor::resolve(&self.monitors, &self.monitor_choice);
+        self.monitor_missing = found.is_some_and(|f| f.fallback);
+        found.map_or_else(monitor::primary_fallback, |f| f.monitor.clone())
+    }
+
     fn layout(&mut self) {
-        unsafe {
-            let mon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(mon, &mut mi);
-            self.monitor = mi.rcMonitor;
-            let mut dpi_x = 96;
-            let mut dpi_y = 96;
-            let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y);
-            self.scale = dpi_x as f32 / 96.0;
+        let found = self.find_monitor();
+        let (scale, win) = monitor::window_bounds(found.rect, found.dpi, MAX_W, MAX_H);
+        if (self.monitor, self.scale) != (found.rect, scale) {
+            let r = found.rect;
+            let missing = if self.monitor_missing { ", the saved one is disconnected" } else { "" };
+            system::log(&format!("notch on {} {} at {},{} ({}%){missing}", found.device, found.label(), r.left, r.top, found.scale_percent()));
         }
-        let w = (MAX_W * self.scale).ceil() as i32;
-        let h = (MAX_H * self.scale).ceil() as i32;
-        let m = self.monitor;
-        self.win = (m.left + (m.right - m.left - w) / 2, m.top, w, h);
+        (self.monitor, self.scale, self.win) = (found.rect, scale, win);
+    }
+
+    fn relayout(&mut self, reset_liquid: bool) {
+        let (old_monitor, old_scale) = (self.monitor, self.scale);
+        self.renderer.reset_placement();
+        self.layout();
+        let moved = self.monitor != old_monitor || (self.scale - old_scale).abs() > 0.001;
+        if reset_liquid || moved {
+            self.renderer.reset_liquid();
+            self.bump_liquid_poll();
+        }
+        self.last_foreground = None;
+        self.check_screen(self.notch.is_settled_rest());
+        self.redraw();
+        if moved {
+            self.kick();
+        }
+        self.refresh_settings_win();
+    }
+
+    fn refresh_settings_win(&mut self) {
+        if self.settings_win.is_some() {
+            let model = self.settings_model();
+            if let Some(win) = &mut self.settings_win {
+                win.model = model;
+                win.draw();
+            }
+        }
+    }
+
+    fn choose_monitor(&mut self, choice: monitor::Choice) {
+        if self.monitor_choice.same(&choice) {
+            return;
+        }
+        self.monitor_choice = choice;
+        system::save_settings(self.settings());
+        self.relayout(false);
     }
 
     fn liquid_active(&self) -> bool {
@@ -374,7 +415,11 @@ impl App {
 
     fn liquid_poll_left_ms(&self, now: Instant) -> u32 {
         let since = now.saturating_duration_since(self.liquid_polled).as_millis();
-        (liquid_poll_ms(now, self.liquid_fast_until) as u128).saturating_sub(since) as u32
+        (self.liquid_wait_ms(now) as u128).saturating_sub(since) as u32
+    }
+
+    fn liquid_wait_ms(&self, now: Instant) -> u32 {
+        self.renderer.liquid_wait_ms(now, liquid_poll_ms(now, self.liquid_fast_until))
     }
 
     fn wait_mode(&self) -> WaitMode {
@@ -386,7 +431,7 @@ impl App {
             let ms = if self.liquid_active() { halo_ms.min(self.liquid_poll_left_ms(now)) } else { halo_ms };
             if halo_ms == 0 { WaitMode::Animate(self.renderer.frame_waitable()) } else { WaitMode::Timed(ms) }
         } else if self.liquid_active() {
-            WaitMode::Timed(liquid_poll_ms(now, self.liquid_fast_until))
+            WaitMode::Timed(self.liquid_wait_ms(now))
         } else {
             WaitMode::Idle
         }
@@ -481,7 +526,7 @@ impl App {
     }
 
     fn settings(&self) -> system::Settings {
-        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, lang: i18n::lang(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.cleared(), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur }
+        system::Settings { pages: render::pages_on(), minimal: self.notch.minimal, lang: i18n::lang(), robot: self.robot_on, volume_keys: status::taking_volume_keys(), style: self.style, approve: self.approve.is_enabled(), place: self.wx.place.clone(), unit: self.unit_chosen.then_some(self.unit), sun_view: self.sun_view, notes_cleared: self.notifications.cleared(), activity: self.activity.enabled, glass: self.renderer.glass, glass_style: self.renderer.glass_style, theme: self.renderer.theme, glass_tint: self.renderer.glass_tint, glass_blur: self.renderer.glass_blur, monitor: self.monitor_choice.clone() }
     }
 
     fn refresh_robot(&mut self) {
@@ -1800,6 +1845,13 @@ impl App {
                     let _ = PostMessageW(Some(HWND(target as _)), WM_AUTOSTART_DONE, WPARAM(0), LPARAM(0));
                 });
             }
+            Action::MonitorPrimary => self.choose_monitor(monitor::Choice::Primary),
+            Action::Monitor(index) => {
+                let listed = self.settings_win.as_ref().and_then(|win| win.model.monitors.get(index)).map(|m| m.id.clone());
+                if let Some(id) = listed.or_else(|| self.monitors.get(index).map(|m| m.id.clone())).filter(|id| !id.is_empty()) {
+                    self.choose_monitor(monitor::Choice::Id(id));
+                }
+            }
             Action::Robot => {
                 self.robot_on = !self.robot_on;
                 system::save_settings(self.settings());
@@ -1849,10 +1901,15 @@ impl App {
             lang: i18n::lang(),
             hooks: hooks::Env::real().map_or([false; 3], |env| hooks::ALL.map(|h| hooks::is_on(&env, h))),
             hook_error: self.hook_error.clone(),
+            monitor: self.monitor_choice.clone(),
+            monitors: self.monitors.iter().map(|m| settings_win::MonitorItem { id: m.id.clone(), label: m.label(), note: Some(format!("{}%", m.scale_percent())) }).collect(),
+            monitor_missing: self.monitor_missing,
         }
     }
 
     fn open_settings(&mut self) {
+        self.find_monitor();
+        self.refresh_settings_win();
         if let Some(win) = &self.settings_win {
             unsafe {
                 if IsWindow(Some(win.hwnd)).as_bool() {
@@ -1886,7 +1943,8 @@ impl App {
             other => {
                 self.hook_error = None;
                 self.apply_setting(other);
-                if self.hook_error.is_none() && other != settings_win::Action::Autostart {
+                let flips = !matches!(other, settings_win::Action::Autostart | settings_win::Action::MonitorPrimary | settings_win::Action::Monitor(_));
+                if self.hook_error.is_none() && flips {
                     if let Some(win) = &mut self.settings_win {
                         win.flipped(other);
                     }
@@ -2472,9 +2530,7 @@ impl App {
             }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
                 self.renderer.system_light = system::windows_light();
-                self.renderer.reset_placement();
-                self.layout();
-                self.redraw();
+                self.relayout(msg != WM_SETTINGCHANGE);
             }
             m if m == self.taskbar_created && m != 0 => self.tray(NIM_ADD),
             _ => return None,
@@ -3193,6 +3249,9 @@ fn run() -> windows::core::Result<()> {
             scale: 1.0,
             monitor: RECT::default(),
             win: (0, 0, 1, 1),
+            monitor_choice: settings.monitor.clone(),
+            monitors: Vec::new(),
+            monitor_missing: false,
             hidden: false,
             tracking: false,
             hover_in: false,

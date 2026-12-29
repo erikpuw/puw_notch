@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use crate::weather::Place;
 use windows::core::{s, w, GUID, PCWSTR};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
@@ -223,11 +223,12 @@ pub struct Settings {
     pub theme: crate::notch::Theme,
     pub glass_tint: u8,
     pub glass_blur: u8,
+    pub monitor: crate::monitor::Choice,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { minimal: false, lang: crate::i18n::Lang::Vi, robot: true, volume_keys: false, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: ALL_PAGES, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR }
+        Settings { minimal: false, lang: crate::i18n::Lang::Vi, robot: true, volume_keys: false, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: ALL_PAGES, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR, monitor: crate::monitor::Choice::Primary }
     }
 }
 
@@ -280,6 +281,8 @@ fn parse_settings(text: &str) -> Settings {
                     s.pages = mask.parse().ok().filter(|m: &u16| *m != 0).map_or(s.pages, |m| if m == 0b11_1111 || m == 0b111_1111 { 0b1111_1111 } else { m });
                 } else if let Some(id) = other.strip_prefix("notes_cleared=") {
                     s.notes_cleared = id.parse().unwrap_or(0);
+                } else if let Some(id) = other.strip_prefix("monitor=") {
+                    s.monitor = crate::monitor::Choice::parse(id);
                 }
             }
         }
@@ -294,26 +297,39 @@ fn parse_settings(text: &str) -> Settings {
     s
 }
 
+fn load_settings_from(path: &Path) -> Settings {
+    std::fs::read_to_string(path).map_or_else(|_| Settings::default(), |t| parse_settings(&t))
+}
+
 pub fn load_settings() -> Settings {
-    settings_path().and_then(|p| std::fs::read_to_string(p).ok()).map_or_else(Settings::default, |t| parse_settings(&t))
+    settings_path().map_or_else(Settings::default, |p| load_settings_from(&p))
+}
+
+fn format_settings(s: &Settings) -> String {
+    let city = s.place.as_ref().map_or(String::new(), |p| format!("city={}\n", crate::weather::place_line(p)));
+    let unit = s.unit.map_or(String::new(), |u| format!("unit={}\n", u.tag()));
+    let sun = if s.sun_view { "sunview=1\n" } else { "" };
+    let act = if s.activity { "activity=1\n" } else { "" };
+    let theme = if s.theme == crate::notch::Theme::System { String::new() } else { format!("theme={}\n", s.theme.tag()) };
+    let tint = if s.glass_tint == crate::render::DEFAULT_GLASS_TINT { String::new() } else { format!("glasstint={}\n", s.glass_tint.min(100)) };
+    let blur = if s.glass_blur == crate::render::DEFAULT_GLASS_BLUR { String::new() } else { format!("glassblur={}\n", s.glass_blur.min(100)) };
+    let gstyle = if s.glass_style == crate::notch::GlassStyle::Raised { String::new() } else { format!("glassstyle={}\n", s.glass_style.tag()) };
+    let glass = format!("{}{gstyle}{theme}{tint}{blur}", if s.glass { "" } else { "glass=0\n" });
+    let cleared = if s.notes_cleared > 0 { format!("notes_cleared={}\n", s.notes_cleared) } else { String::new() };
+    let monitor = s.monitor.as_setting().map_or(String::new(), |id| format!("monitor={}\n", id.replace(['\r', '\n'], "")));
+    format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\npages10=1\n{city}{unit}{sun}{act}{glass}{cleared}{monitor}", s.minimal as u8, s.lang.tag(), s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages)
+}
+
+fn save_settings_to(path: &Path, s: &Settings) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, format_settings(s));
 }
 
 pub fn save_settings(s: Settings) {
     if let Some(p) = settings_path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let city = s.place.as_ref().map_or(String::new(), |p| format!("city={}\n", crate::weather::place_line(p)));
-        let unit = s.unit.map_or(String::new(), |u| format!("unit={}\n", u.tag()));
-        let sun = if s.sun_view { "sunview=1\n" } else { "" };
-        let act = if s.activity { "activity=1\n" } else { "" };
-        let theme = if s.theme == crate::notch::Theme::System { String::new() } else { format!("theme={}\n", s.theme.tag()) };
-        let tint = if s.glass_tint == crate::render::DEFAULT_GLASS_TINT { String::new() } else { format!("glasstint={}\n", s.glass_tint.min(100)) };
-        let blur = if s.glass_blur == crate::render::DEFAULT_GLASS_BLUR { String::new() } else { format!("glassblur={}\n", s.glass_blur.min(100)) };
-        let gstyle = if s.glass_style == crate::notch::GlassStyle::Raised { String::new() } else { format!("glassstyle={}\n", s.glass_style.tag()) };
-        let glass = format!("{}{gstyle}{theme}{tint}{blur}", if s.glass { "" } else { "glass=0\n" });
-        let cleared = if s.notes_cleared > 0 { format!("notes_cleared={}\n", s.notes_cleared) } else { String::new() };
-        let _ = std::fs::write(p, format!("minimal={}\nlang={}\nrobot={}\nvolkeys={}\nstyle={}\napprove={}\npages={}\npages9=1\npages10=1\n{city}{unit}{sun}{act}{glass}{cleared}", s.minimal as u8, s.lang.tag(), s.robot as u8, s.volume_keys as u8, s.style.tag(), s.approve as u8, s.pages));
+        save_settings_to(&p, &s);
     }
 }
 
@@ -539,7 +555,7 @@ mod tests {
 
     #[test]
     fn settings_file() {
-        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, lang: crate::i18n::Lang::En, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x3FF, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR });
+        assert_eq!(parse_settings("minimal=1\nlang=en\nrobot=0\nvolkeys=1\n"), Settings { minimal: true, lang: crate::i18n::Lang::En, robot: false, volume_keys: true, style: crate::notch::Style::Ears, approve: true, place: None, unit: None, notes_cleared: 0, pages: 0x3FF, sun_view: false, activity: false, glass: true, glass_style: crate::notch::GlassStyle::Raised, theme: crate::notch::Theme::System, glass_tint: crate::render::DEFAULT_GLASS_TINT, glass_blur: crate::render::DEFAULT_GLASS_BLUR, monitor: crate::monitor::Choice::Primary });
         assert!(!parse_settings("glass=0\n").glass && parse_settings("minimal=0\n").glass, "glass on unless turned off");
         assert_eq!(parse_settings("theme=light\n").theme, crate::notch::Theme::Light);
         assert_eq!(parse_settings("theme=nonsense\n").theme, crate::notch::Theme::System, "an unknown tone falls back to following Windows");
@@ -576,6 +592,62 @@ mod tests {
         assert_eq!(parse_settings("lang=xx\n").lang, crate::i18n::Lang::Vi);
         assert_eq!(parse_settings("minimal=0\n"), Settings::default(), "old files: Vietnamese, idle robot on, volume keys left to Windows");
         assert!(Settings::default().robot && !Settings::default().volume_keys);
+    }
+
+    const SIDE_MONITOR: &str = r"\\?\DISPLAY#ACR0B0E#5&1a2b3c&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+
+    fn changed_settings() -> Settings {
+        Settings {
+            minimal: true,
+            lang: crate::i18n::Lang::Ja,
+            robot: false,
+            volume_keys: true,
+            style: crate::notch::Style::Pill,
+            approve: false,
+            place: Some(crate::weather::Place { name: "Huế".into(), lat: 16.4619, lon: 107.59546 }),
+            unit: Some(crate::weather::Unit::F),
+            notes_cleared: 42,
+            pages: 5,
+            sun_view: true,
+            activity: true,
+            glass: false,
+            glass_style: crate::notch::GlassStyle::Liquid,
+            theme: crate::notch::Theme::Dark,
+            glass_tint: 80,
+            glass_blur: 75,
+            monitor: crate::monitor::Choice::Id(SIDE_MONITOR.into()),
+        }
+    }
+
+    #[test]
+    fn the_chosen_monitor_is_read_and_an_old_file_follows_the_primary() {
+        use crate::monitor::Choice;
+        for text in ["", "minimal=1\nlang=en\n", "monitor=\n", "monitor=primary\n", "monitor= Primary \n"] {
+            assert_eq!(parse_settings(text).monitor, Choice::Primary, "{text:?}");
+        }
+        assert_eq!(parse_settings(&format!("robot=1\r\nmonitor={SIDE_MONITOR}\r\nglass=0\r\n")).monitor, Choice::Id(SIDE_MONITOR.into()));
+    }
+
+    #[test]
+    fn written_settings_read_back_the_same() {
+        for s in [Settings::default(), changed_settings()] {
+            assert_eq!(parse_settings(&format_settings(&s)), s);
+        }
+        assert!(!format_settings(&Settings::default()).contains("monitor="), "following the primary writes nothing");
+        assert!(format_settings(&changed_settings()).ends_with(&format!("monitor={SIDE_MONITOR}\n")));
+        let sneaky = Settings { monitor: crate::monitor::Choice::Id("a\r\nglass=0".into()), ..Settings::default() };
+        assert!(format_settings(&sneaky).ends_with("monitor=aglass=0\n"), "an id never starts a line of its own");
+    }
+
+    #[test]
+    fn settings_survive_a_trip_through_a_file() {
+        let dir = std::env::temp_dir().join(format!("puw_notch_settings_{}", std::process::id()));
+        let path = dir.join("nested").join("settings.txt");
+        assert_eq!(load_settings_from(&path), Settings::default(), "no file yet");
+        save_settings_to(&path, &changed_settings());
+        let read = load_settings_from(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read, changed_settings());
     }
 
     #[test]

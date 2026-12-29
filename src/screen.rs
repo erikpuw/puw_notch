@@ -155,50 +155,65 @@ fn shell_says_fullscreen() -> bool {
     SHELL_FULLSCREEN.load(Ordering::Relaxed)
 }
 
-pub fn check(own: HWND, center_x: i32, monitor: RECT, scale: f32, pill_w: f32, sample: bool, last: &mut Option<(isize, RECT)>) -> Check {
-    if shell_says_fullscreen() {
-        return Check::Fullscreen;
+fn covers_monitor(r: RECT, monitor: RECT) -> bool {
+    r.left <= monitor.left + 1 && r.top <= monitor.top + 1 && r.right >= monitor.right - 1 && r.bottom >= monitor.bottom - 1
+}
+
+fn overhangs_monitor(r: RECT, monitor: RECT) -> bool {
+    r.left < monitor.left - 1 || r.top < monitor.top - 1 || r.right > monitor.right + 1 || r.bottom > monitor.bottom + 1
+}
+
+fn fullscreen_for_monitor(shell_fullscreen: bool, fg_rect: Option<RECT>, monitor: RECT) -> bool {
+    match fg_rect.filter(|r| r.right > r.left && r.bottom > r.top) {
+        Some(r) => covers_monitor(r, monitor),
+        None => shell_fullscreen,
     }
+}
+
+fn foreground_app(own: HWND) -> Option<(HWND, RECT)> {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.is_invalid() || fg == own || !IsWindowVisible(fg).as_bool() || IsIconic(fg).as_bool() {
-            return Check::Busy(false);
+            return None;
         }
         if SHELL_CLASSES.contains(&class_name(fg).as_str()) {
-            return Check::Busy(false);
+            return None;
         }
         let mut r = RECT::default();
-        if GetWindowRect(fg, &mut r).is_err() {
-            return Check::Busy(false);
-        }
-        let near = |a: i32, b: i32| (a - b).abs() <= 1;
-        if near(r.left, monitor.left) && near(r.top, monitor.top) && near(r.right, monitor.right) && near(r.bottom, monitor.bottom) {
-            return Check::Fullscreen;
-        }
-        let seen = Some((fg.0 as isize, r));
-        let still = *last == seen;
-        *last = seen;
-        if !sample {
-            return Check::Busy(false);
-        }
-        if !still {
-            return Check::Settling;
-        }
-        if !reaches_pill(r, center_x, monitor.top, scale, pill_w) {
-            return Check::Busy(false);
-        }
-        let half = (body_half(pill_w) * scale) as i32;
-        let y = monitor.top + (PILL_H * scale / 2.0) as i32;
-        let asked = std::time::Instant::now();
-        let answer = covers_something(fg, center_x, half, y);
-        static SAID: AtomicIsize = AtomicIsize::new(0);
-        let now = crate::unix_ms() as isize;
-        if asked.elapsed().as_millis() > 15 && now - SAID.load(Ordering::Relaxed) > 10_000 {
-            SAID.store(now, Ordering::Relaxed);
-            crate::system::log(&format!("slow hit test: {} ms, {} ({})", asked.elapsed().as_millis(), class_name(fg), if answer.is_some() { "answered" } else { "timed out" }));
-        }
-        answer.map_or(Check::Unknown, Check::Busy)
+        GetWindowRect(fg, &mut r).ok().map(|_| (fg, r))
     }
+}
+
+pub fn check(own: HWND, center_x: i32, monitor: RECT, scale: f32, pill_w: f32, sample: bool, last: &mut Option<(isize, RECT)>) -> Check {
+    let front = foreground_app(own);
+    let overhangs = front.is_some_and(|(fg, r)| unsafe { IsZoomed(fg) }.as_bool() && overhangs_monitor(r, monitor));
+    if !overhangs && fullscreen_for_monitor(shell_says_fullscreen(), front.map(|(_, r)| r), monitor) {
+        return Check::Fullscreen;
+    }
+    let Some((fg, r)) = front else { return Check::Busy(false) };
+    let seen = Some((fg.0 as isize, r));
+    let still = *last == seen;
+    *last = seen;
+    if !sample {
+        return Check::Busy(false);
+    }
+    if !still {
+        return Check::Settling;
+    }
+    if !reaches_pill(r, center_x, monitor.top, scale, pill_w) {
+        return Check::Busy(false);
+    }
+    let half = (body_half(pill_w) * scale) as i32;
+    let y = monitor.top + (PILL_H * scale / 2.0) as i32;
+    let asked = std::time::Instant::now();
+    let answer = covers_something(fg, center_x, half, y);
+    static SAID: AtomicIsize = AtomicIsize::new(0);
+    let now = crate::unix_ms() as isize;
+    if asked.elapsed().as_millis() > 15 && now - SAID.load(Ordering::Relaxed) > 10_000 {
+        SAID.store(now, Ordering::Relaxed);
+        crate::system::log(&format!("slow hit test: {} ms, {} ({})", asked.elapsed().as_millis(), class_name(fg), if answer.is_some() { "answered" } else { "timed out" }));
+    }
+    answer.map_or(Check::Unknown, Check::Busy)
 }
 
 fn reaches_pill(r: RECT, center_x: i32, top: i32, scale: f32, pill_w: f32) -> bool {
@@ -209,7 +224,7 @@ fn reaches_pill(r: RECT, center_x: i32, top: i32, scale: f32, pill_w: f32) -> bo
 
 #[cfg(test)]
 mod tests {
-    use super::{always_busy, body_half, clip_span, is_empty_title, reaches_pill, HTCAPTION};
+    use super::{always_busy, body_half, clip_span, covers_monitor, fullscreen_for_monitor, is_empty_title, overhangs_monitor, reaches_pill, HTCAPTION};
     use windows::Win32::Foundation::RECT;
 
     #[test]
@@ -245,6 +260,44 @@ mod tests {
         assert!(!on(rect(100, 120, 900, 700)), "a window below the pill");
         assert!(!on(rect(0, 0, 500, 700)), "a window beside the pill");
         assert!(!on(rect(0, -800, 1920, 2)), "a window that ends at the very top edge");
+    }
+
+    #[test]
+    fn a_window_reaches_the_pill_on_a_monitor_left_of_or_above_the_primary() {
+        let left = |r: RECT| reaches_pill(r, -1280, 313, 1.0, 150.0);
+        assert!(left(rect(-2560, 313, 0, 1753)), "maximized");
+        assert!(left(rect(-1300, 330, -500, 900)), "a window whose top edge is inside the pill's height");
+        assert!(!left(rect(-2560, 500, 0, 1753)), "a window below the pill");
+        assert!(!left(rect(0, 0, 3840, 2160)), "a window on the primary");
+        let above = |r: RECT| reaches_pill(r, 960, -1080, 1.5, 150.0);
+        assert!(above(rect(0, -1080, 1920, 0)));
+        assert!(!above(rect(0, 0, 1920, 1080)), "a window on the monitor below");
+    }
+
+    #[test]
+    fn only_a_fullscreen_window_on_the_chosen_monitor_hides_the_notch() {
+        let (main, side) = (rect(0, 0, 3840, 2160), rect(-2560, 313, 0, 1753));
+        for shell in [false, true] {
+            for (chosen, other) in [(main, side), (side, main)] {
+                assert!(fullscreen_for_monitor(shell, Some(chosen), chosen), "fullscreen on the chosen monitor, shell {shell}");
+                assert!(!fullscreen_for_monitor(shell, Some(other), chosen), "fullscreen on the other monitor, shell {shell}");
+            }
+            assert!(!fullscreen_for_monitor(shell, Some(rect(-2000, 400, -800, 1200)), side), "a normal window, shell {shell}");
+            assert!(fullscreen_for_monitor(shell, Some(rect(-2560, 0, 3840, 2160)), side), "a window over both monitors, shell {shell}");
+        }
+        for unknown in [None, Some(RECT::default()), Some(rect(10, 10, 10, 500))] {
+            assert!(fullscreen_for_monitor(true, unknown, side), "no window to judge by: the shell is believed");
+            assert!(!fullscreen_for_monitor(false, unknown, side));
+        }
+    }
+
+    #[test]
+    fn a_maximized_window_on_a_monitor_without_a_taskbar_sticks_out_and_a_fullscreen_one_does_not() {
+        let side = rect(-2560, 313, 0, 1753);
+        let maximized = rect(-2568, 305, 8, 1761);
+        assert!(covers_monitor(maximized, side) && overhangs_monitor(maximized, side));
+        assert!(!overhangs_monitor(side, side));
+        assert!(!overhangs_monitor(rect(-2561, 312, 1, 1754), side), "a pixel of rounding is no frame");
     }
 
     #[test]

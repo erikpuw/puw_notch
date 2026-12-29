@@ -1595,9 +1595,11 @@ impl Renderer {
         let (Some(pass), Some(hwnd)) = (self.liquid.as_mut(), self.surface.as_ref().map(|s| s.hwnd)) else {
             return false;
         };
-        let updated = pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h) == liquid::CaptureStatus::Updated;
+        let status = pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h);
+        let updated = status == liquid::CaptureStatus::Updated;
+        let backdrop_gone = status == liquid::CaptureStatus::Unavailable && self.liquid_drawn;
         let read = pass.collect_luma(&self.d3d);
-        updated || read || pass.transitioning() || pass.settle_due(Instant::now())
+        updated || backdrop_gone || read || pass.transitioning() || pass.settle_due(Instant::now())
     }
 
     pub fn set_moving(&mut self, moving: bool) {
@@ -1615,6 +1617,22 @@ impl Renderer {
     pub fn reset_placement(&mut self) {
         self.placed = (0, 0, 0, 0);
         self.region = (0, 0, 0, 0);
+        self.notch_area = (0, 0, 0, 0);
+    }
+
+    pub fn reset_liquid(&mut self) {
+        if let Some(pass) = self.liquid.as_mut() {
+            pass.reset_capture();
+        }
+        if let Some(surface) = self.surface.as_mut() {
+            surface.drop_liquid_layer();
+        }
+        self.liquid_drawn = false;
+        self.liquid_lp = None;
+    }
+
+    pub fn liquid_wait_ms(&self, now: Instant, default_ms: u32) -> u32 {
+        self.liquid.as_ref().map_or(default_ms, |pass| pass.wait_ms(now, default_ms))
     }
 
     /// The window hugs the notch, page or banner on every frame and stays centred at the top of the screen, so window
@@ -4454,9 +4472,11 @@ mod tests {
         let mut renderer = Renderer::new().unwrap();
         renderer.placed = (100, 0, 800, 40);
         renderer.region = (300, 0, 500, 40);
+        renderer.notch_area = (400, 0, 200, 40);
         renderer.reset_placement();
         assert_eq!(renderer.placed(), (0, 0, 0, 0));
         assert_eq!(renderer.region, (0, 0, 0, 0));
+        assert_eq!(renderer.notch_area, (0, 0, 0, 0));
     }
 
     #[test]
