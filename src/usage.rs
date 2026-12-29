@@ -19,6 +19,8 @@ pub const WM_USAGE: u32 = WM_APP + 12;
 
 const POLL: Duration = Duration::from_secs(60);
 const POLL_OPEN: Duration = Duration::from_secs(5);
+const AGY_CLI_POLL: Duration = Duration::from_secs(60);
+const AGY_CLI_RETRY: Duration = Duration::from_secs(120);
 const CODEX_TAIL: u64 = 512 * 1024;
 const CODEX_FILES: usize = 6;
 
@@ -178,23 +180,40 @@ pub fn parse_codex_line(line: &str) -> Vec<Bar> {
         .collect()
 }
 
-pub fn parse_antigravity(text: &str) -> Vec<Bar> {
+fn parse_antigravity_groups(groups: &JsonArray, name_key: &str, rem_key: &str, reset_key: &str) -> Vec<Bar> {
     let mut out = Vec::new();
-    let Some(groups) = JsonObject::Parse(&key(text)).ok().and_then(|r| obj(&r, "response")).and_then(|r| r.GetNamedArray(&key("groups")).ok()) else { return out };
     let each = |a: &JsonArray| (0..a.Size().unwrap_or(0)).filter_map(|i| a.GetObjectAt(i).ok()).collect::<Vec<_>>();
-    for g in each(&groups) {
-        let name = g.GetNamedString(&key("displayName")).map(|s| s.to_string()).unwrap_or_default();
+    for g in each(groups) {
+        let name = g.GetNamedString(&key(name_key)).map(|s| s.to_string()).unwrap_or_default();
         let lower = name.to_lowercase();
         let group = if lower.contains("argon") { "Argon".to_string() } else if lower.contains("claude") { "Claude · GPT".to_string() } else if lower.contains("gemini") { "Gemini".to_string() } else { name };
         let Ok(buckets) = g.GetNamedArray(&key("buckets")) else { continue };
         for b in each(&buckets) {
-            let Some(remaining) = num(&b, "remainingFraction") else { continue };
+            let Some(remaining) = num(&b, rem_key) else { continue };
             let weekly = b.GetNamedString(&key("window")).is_ok_and(|s| s.to_string() == "weekly");
             let win = if weekly { tr("Tuần", "Week") } else { tr("5 giờ", "5 h") };
-            out.push(Bar { label: format!("{group} · {win}"), weekly, used: ((1.0 - remaining) * 100.0).clamp(0.0, 100.0) as f32, resets_at: when(&b, "resetTime").unwrap_or(0) });
+            out.push(Bar { label: format!("{group} · {win}"), weekly, used: ((1.0 - remaining) * 100.0).clamp(0.0, 100.0) as f32, resets_at: when(&b, reset_key).unwrap_or(0) });
         }
     }
     out
+}
+
+pub fn parse_antigravity(text: &str) -> Vec<Bar> {
+    let Some(groups) = JsonObject::Parse(&key(text)).ok().and_then(|r| obj(&r, "response")).and_then(|r| r.GetNamedArray(&key("groups")).ok()) else { return Vec::new() };
+    parse_antigravity_groups(&groups, "displayName", "remainingFraction", "resetTime")
+}
+
+pub fn parse_antigravity_cli(text: &str) -> Vec<Bar> {
+    let Some(json) = text.find('{').map(|i| &text[i..]) else { return Vec::new() };
+    let Some(groups) = JsonObject::Parse(&key(json))
+        .ok()
+        .and_then(|r| obj(&r, "command"))
+        .and_then(|c| obj(&c, "data"))
+        .and_then(|d| d.GetNamedArray(&key("groups")).ok())
+    else {
+        return Vec::new();
+    };
+    parse_antigravity_groups(&groups, "name", "remaining_fraction", "reset_time")
 }
 
 pub fn parse_claude_history(text: &str) -> Option<(i64, Vec<Bar>)> {
@@ -414,17 +433,73 @@ pub fn antigravity_server() -> Option<LocalServer> {
     }
 }
 
-fn read_antigravity() -> Option<Vec<Bar>> {
-    let server = antigravity_server()?;
-    let Some(raw) = server.call("RetrieveUserQuotaSummary", "{}") else {
-        log_ag_err(&format!("RetrieveUserQuotaSummary failed on port {}", server.port));
-        return None;
-    };
-    let bars = some(parse_antigravity(&raw));
-    if bars.is_none() {
-        log_ag_err("quota response parsed 0 bars");
+fn agy_cli_path() -> Option<PathBuf> {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let default = PathBuf::from(local).join("agy").join("bin").join("agy.exe");
+        if default.is_file() {
+            return Some(default);
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path) {
+        for name in ["agy.exe", "agy.cmd"] {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn read_antigravity_cli() -> Option<Vec<Bar>> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    static CACHE: Mutex<Option<(Instant, Option<Vec<Bar>>)>> = Mutex::new(None);
+    if let Ok(cache) = CACHE.lock() {
+        if let Some((at, ref bars)) = *cache {
+            let ttl = if bars.is_some() { AGY_CLI_POLL } else { AGY_CLI_RETRY };
+            if at.elapsed() < ttl {
+                return bars.clone();
+            }
+        }
+    }
+
+    let bars = agy_cli_path().and_then(|exe| {
+        let out = Command::new(exe)
+            .args(["-p", "/usage", "--output-format", "json", "--print-timeout", "15s"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        some(parse_antigravity_cli(&String::from_utf8_lossy(&out.stdout)))
+    });
+    if let Ok(mut cache) = CACHE.lock() {
+        *cache = Some((Instant::now(), bars.clone()));
     }
     bars
+}
+
+fn read_antigravity() -> Option<Vec<Bar>> {
+    if let Some(server) = antigravity_server() {
+        if let Some(raw) = server.call("RetrieveUserQuotaSummary", "{}") {
+            let bars = some(parse_antigravity(&raw));
+            if bars.is_some() {
+                return bars;
+            }
+            log_ag_err("quota response parsed 0 bars");
+        } else {
+            log_ag_err(&format!("RetrieveUserQuotaSummary failed on port {}", server.port));
+        }
+    }
+    read_antigravity_cli()
 }
 
 fn post_local(port: u16, path: &str, token: &str, body: &str) -> Option<String> {
@@ -483,7 +558,12 @@ pub fn installed(app: App) -> bool {
     match app {
         App::Claude => claude_data_dirs().iter().any(|d| d.is_dir()) || home.is_some_and(|h| h.join(".claude").is_dir()),
         App::Codex => home.is_some_and(|h| h.join(".codex").is_dir()),
-        App::Antigravity => local.is_some_and(|l| l.join("Programs").join("antigravity").is_dir()) || roaming.is_some_and(|r| r.join("Antigravity").is_dir()),
+        App::Antigravity => {
+            local.is_some_and(|l| l.join("Programs").join("antigravity").is_dir())
+                || roaming.is_some_and(|r| r.join("Antigravity").is_dir())
+                || home.is_some_and(|h| h.join(".gemini").join("antigravity-cli").is_dir())
+                || agy_cli_path().is_some()
+        }
     }
 }
 
@@ -749,6 +829,22 @@ mod tests {
         next.apps[App::Codex as usize].as_mut().unwrap()[0].resets_at = 2_000_000;
         assert!(watch.check(&next, 2).is_empty());
         assert_eq!(watch.check(&weekly(85.0), 2)[0].reason, Reason::Warn);
+    }
+
+    #[test]
+    fn parse_antigravity_cli_output() {
+        let raw = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.95,"reset_time":"2027-01-04T12:53:44Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.85,"reset_time":"2026-12-29T11:07:39Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}"#;
+        let bars = parse_antigravity_cli(raw);
+        assert_eq!(bars.len(), 3);
+        assert!(bars[0].weekly && bars[0].label.starts_with("Gemini") && (bars[0].used - 5.0).abs() < 1e-2);
+        assert!(!bars[1].weekly && bars[1].label.starts_with("Gemini") && (bars[1].used - 15.0).abs() < 1e-2);
+        assert!(bars[2].weekly && bars[2].label.starts_with("Claude · GPT") && bars[2].used == 0.0);
+        assert_eq!(bars[2].resets_at, 0);
+
+        let with_prefix = format!("Fetching usage...\n{raw}");
+        assert_eq!(parse_antigravity_cli(&with_prefix).len(), 3);
+        assert!(parse_antigravity_cli("no json here").is_empty());
+        assert!(parse_antigravity_cli(r#"{"status":"ERROR"}"#).is_empty());
     }
 
     #[test]
