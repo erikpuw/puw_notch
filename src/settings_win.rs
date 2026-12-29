@@ -385,13 +385,15 @@ fn system(m: &Model) -> Vec<Item> {
             action: Action::MonitorPrimary,
         },
     ];
-    items.extend(m.monitors.iter().enumerate().map(|(i, mon)| Item::Pick {
-        label: mon.label.clone(),
-        note: mon.note.clone(),
-        glyph: Some(ICON_DISPLAY),
-        on: m.monitor.matches(&mon.id),
-        action: Action::Monitor(i),
-    }));
+    if m.monitors.len() > 1 || m.monitor != monitor::Choice::Primary || m.monitor_missing {
+        items.extend(m.monitors.iter().enumerate().map(|(i, mon)| Item::Pick {
+            label: mon.label.clone(),
+            note: mon.note.clone(),
+            glyph: Some(ICON_DISPLAY),
+            on: m.monitor.matches(&mon.id),
+            action: Action::Monitor(i),
+        }));
+    }
     if m.monitor_missing {
         items.push(Item::Notice { text: tr("Màn hình đã chọn đang ngắt kết nối. Tạm hiện ở màn hình chính cho đến khi kết nối lại.", "Saved monitor is disconnected. Showing on the primary display until it returns.").into(), error: false });
     }
@@ -793,6 +795,16 @@ mod tests {
         assert!(picks(&m).iter().all(|p| !p.1), "the choice is still the missing one");
         let items = section_items(Section::System, &m);
         assert!(matches!(items.last(), Some(Item::Notice { text, error: false }) if text.contains("ngắt kết nối")));
+    }
+
+    #[test]
+    fn a_single_monitor_shows_only_primary_until_another_is_connected() {
+        let mut m = model();
+        m.monitors = vec![two_monitors()[0].clone()];
+        assert_eq!(picks(&m), [("Màn hình chính".to_string(), true, Action::MonitorPrimary)]);
+        m.monitor = monitor::Choice::Id("gone".into());
+        m.monitor_missing = true;
+        assert_eq!(picks(&m).len(), 2);
     }
 
     #[test]
