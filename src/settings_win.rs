@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::i18n::{fill, tr, Lang};
 use crate::hooks::Hook;
+use crate::monitor;
 use crate::notch::{GlassStyle, Style, Theme};
 use crate::render::{Page, Renderer, SettingsView, PAGES};
 
@@ -138,6 +139,8 @@ pub enum Action {
     VolumeKeys,
     Activity,
     Autostart,
+    MonitorPrimary,
+    Monitor(usize),
     LangMenu,
     Lang(Lang),
     OpenRepo,
@@ -149,6 +152,13 @@ pub enum Action {
 pub enum SliderKind {
     Tint,
     Blur,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorItem {
+    pub id: String,
+    pub label: String,
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,6 +180,9 @@ pub struct Model {
     pub lang: Lang,
     pub hooks: [bool; 3],
     pub hook_error: Option<String>,
+    pub monitor: monitor::Choice,
+    pub monitors: Vec<MonitorItem>,
+    pub monitor_missing: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -187,6 +200,7 @@ pub enum Item {
     Hero { title: &'static str, value: String, note: String, go: Section },
     Stat { title: &'static str, value: String, go: Section },
     Switch { label: &'static str, note: Option<&'static str>, glyph: Option<&'static str>, on: bool, action: Action },
+    Pick { label: String, note: Option<String>, glyph: Option<&'static str>, on: bool, action: Action },
     Choice { label: &'static str, options: Vec<(&'static str, bool, Action)> },
     Menu { label: &'static str, note: &'static str, value: &'static str },
     Slider { kind: SliderKind, label: &'static str, value: u8 },
@@ -196,7 +210,7 @@ pub enum Item {
 
 impl Item {
     pub fn is_row(&self) -> bool {
-        matches!(self, Item::Switch { .. } | Item::Choice { .. } | Item::Menu { .. } | Item::Slider { .. })
+        matches!(self, Item::Switch { .. } | Item::Pick { .. } | Item::Choice { .. } | Item::Menu { .. } | Item::Slider { .. })
     }
 }
 
@@ -356,11 +370,32 @@ fn connect(m: &Model, hook: Hook, label: &'static str, note: &'static str) -> It
     Item::Switch { label, note: Some(note), glyph: None, on: m.hooks[index], action: Action::Connect(hook) }
 }
 
+const ICON_DISPLAY: &str = "\u{E7F4}";
+
 fn system(m: &Model) -> Vec<Item> {
-    vec![
+    let mut items = vec![
         Item::Switch { label: tr("Khởi động cùng Windows", "Start with Windows"), note: Some(tr("Tự mở khi đăng nhập", "Opens when you sign in")), glyph: None, on: m.autostart, action: Action::Autostart },
         Item::Menu { label: tr("Ngôn ngữ", "Language"), note: tr("Áp dụng ngay cho toàn bộ giao diện", "Applies to the whole interface right away"), value: m.lang.name() },
-    ]
+        Item::Heading { text: tr("Màn hình", "Display"), aside: None },
+        Item::Pick {
+            label: tr("Màn hình chính", "Primary").into(),
+            note: Some(tr("Luôn theo màn hình chính của Windows", "Follows the Windows primary display").into()),
+            glyph: Some(ICON_DISPLAY),
+            on: m.monitor == monitor::Choice::Primary,
+            action: Action::MonitorPrimary,
+        },
+    ];
+    items.extend(m.monitors.iter().enumerate().map(|(i, mon)| Item::Pick {
+        label: mon.label.clone(),
+        note: mon.note.clone(),
+        glyph: Some(ICON_DISPLAY),
+        on: m.monitor.matches(&mon.id),
+        action: Action::Monitor(i),
+    }));
+    if m.monitor_missing {
+        items.push(Item::Notice { text: tr("Màn hình đã chọn đang ngắt kết nối. Tạm hiện ở màn hình chính cho đến khi kết nối lại.", "Saved monitor is disconnected. Showing on the primary display until it returns.").into(), error: false });
+    }
+    items
 }
 
 pub fn about_lines() -> [&'static str; 6] {
@@ -393,8 +428,8 @@ fn height(item: &Item) -> f32 {
         Item::Tile { .. } => TILE_H,
         Item::Hero { .. } => HERO_H,
         Item::Stat { .. } => STAT_H,
-        Item::Switch { note: Some(_), .. } | Item::Menu { .. } => ROW_NOTE_H,
-        Item::Switch { .. } | Item::Choice { .. } | Item::Slider { .. } => ROW_H,
+        Item::Switch { note: Some(_), .. } | Item::Pick { note: Some(_), .. } | Item::Menu { .. } => ROW_NOTE_H,
+        Item::Switch { .. } | Item::Pick { .. } | Item::Choice { .. } | Item::Slider { .. } => ROW_H,
         Item::Notice { error: true, .. } => NOTICE_H,
         Item::Notice { .. } => HINT_H,
         Item::About { .. } => ABOUT_H,
@@ -443,7 +478,7 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
         };
         let targets = match &item {
             Item::Hero { go, .. } | Item::Stat { go, .. } => vec![(rect, Action::Go(*go))],
-            Item::Option { action, .. } | Item::Tile { action, .. } | Item::Switch { action, .. } => vec![(rect, *action)],
+            Item::Option { action, .. } | Item::Tile { action, .. } | Item::Switch { action, .. } | Item::Pick { action, .. } => vec![(rect, *action)],
             Item::Heading { .. } | Item::Stage { .. } | Item::Notice { .. } => Vec::new(),
             Item::Choice { options, .. } => {
                 let total = options.len() as f32 * SEG_W + 4.0;
@@ -707,8 +742,57 @@ impl Drop for SettingsWin {
 mod tests {
     use super::*;
 
+    const MAIN_ID: &str = r"\\?\DISPLAY#DELA1B2#5&9f8e7d&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+    const SIDE_ID: &str = r"\\?\DISPLAY#ACR0B0E#5&1a2b3c&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+
     fn model() -> Model {
-        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang: Lang::Vi, hooks: [false; 3], hook_error: None }
+        Model { minimal: false, robot: true, glass: true, glass_style: GlassStyle::Raised, theme: Theme::System, glass_tint: 50, glass_blur: 50, glass_alpha: 0.41, style: Style::Ears, pages: 0x3FF & !Page::Usage.bit(), approve: true, volume_keys: false, activity: false, autostart: true, lang: Lang::Vi, hooks: [false; 3], hook_error: None, monitor: monitor::Choice::Primary, monitors: two_monitors(), monitor_missing: false }
+    }
+
+    fn two_monitors() -> Vec<MonitorItem> {
+        vec![
+            MonitorItem { id: MAIN_ID.into(), label: "AW3225QF · 3840×2160 (chính)".into(), note: Some("150%".into()) },
+            MonitorItem { id: SIDE_ID.into(), label: "XF273U W2 · 2560×1440".into(), note: None },
+        ]
+    }
+
+    fn picks(m: &Model) -> Vec<(String, bool, Action)> {
+        section_items(Section::System, m).into_iter().filter_map(|i| match i { Item::Pick { label, on, action, .. } => Some((label, on, action)), _ => None }).collect()
+    }
+
+    #[test]
+    fn the_system_page_offers_the_primary_and_every_connected_monitor() {
+        let mut m = model();
+        assert_eq!(picks(&m), [
+            ("Màn hình chính".to_string(), true, Action::MonitorPrimary),
+            ("AW3225QF · 3840×2160 (chính)".to_string(), false, Action::Monitor(0)),
+            ("XF273U W2 · 2560×1440".to_string(), false, Action::Monitor(1)),
+        ]);
+        m.monitor = monitor::Choice::Id(SIDE_ID.to_ascii_lowercase());
+        assert_eq!(picks(&m).iter().map(|p| p.1).collect::<Vec<_>>(), [false, false, true]);
+        assert!(!section_items(Section::System, &m).iter().any(|i| matches!(i, Item::Notice { .. })));
+    }
+
+    #[test]
+    fn a_click_on_a_monitor_row_picks_that_monitor() {
+        let m = model();
+        let placed = place(section_items(Section::System, &m));
+        let rows: Vec<&Placed> = placed.iter().filter(|p| matches!(p.item, Item::Pick { .. })).collect();
+        assert_eq!(rows.iter().map(|p| p.rect.h).collect::<Vec<_>>(), [ROW_NOTE_H, ROW_NOTE_H, ROW_H]);
+        for (row, action) in rows.iter().zip([Action::MonitorPrimary, Action::Monitor(0), Action::Monitor(1)]) {
+            assert!(row.item.is_row());
+            assert_eq!(hit_at(Section::System, &m, row.rect.x + 20.0, row.rect.y + 10.0, 0.0, false), Some(action));
+        }
+    }
+
+    #[test]
+    fn a_disconnected_saved_monitor_is_told_and_primary_is_not_ticked_for_it() {
+        let mut m = model();
+        m.monitor = monitor::Choice::Id("gone".into());
+        m.monitor_missing = true;
+        assert!(picks(&m).iter().all(|p| !p.1), "the choice is still the missing one");
+        let items = section_items(Section::System, &m);
+        assert!(matches!(items.last(), Some(Item::Notice { text, error: false }) if text.contains("ngắt kết nối")));
     }
 
     #[test]
@@ -754,7 +838,8 @@ mod tests {
         let hit = |r: Rect, open: bool| hit_at(Section::System, &m, r.x + 5.0, r.y + 5.0, 0.0, open);
         assert_eq!((hit(button, false), hit(button, true)), (Some(Action::LangMenu), Some(Action::LangMenu)));
         for (r, l) in menu.rows {
-            assert_eq!((hit(r, false), hit(r, true)), (None, Some(Action::Lang(l))), "{}", l.tag());
+            assert_eq!(hit(r, true), Some(Action::Lang(l)), "{}", l.tag());
+            assert!(!matches!(hit(r, false), Some(Action::Lang(_))), "{}: a closed menu takes no click", l.tag());
         }
         assert!(menu.frame.y >= button.y + button.h && menu.frame.y + menu.frame.h <= HEIGHT - BOTTOM_PAD);
         assert_eq!(hit(placed[0].rect, true), None, "the row behind an open menu does not react");
