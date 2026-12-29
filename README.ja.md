@@ -177,9 +177,15 @@ powershell -ExecutionPolicy Bypass -File tools/build-dist.ps1
 
 天気のデータは [Open-Meteo](https://open-meteo.com)（CC BY 4.0）と [wttr.in](https://wttr.in)、天気とバッテリーのアイコンは [Lucide](https://lucide.dev)（ISC）、バナーのアイコンは [Tabler Icons](https://tabler.io/icons)（MIT）のものです。PUW Notch は [MIT ライセンス](LICENSE)で公開しています。
 
-PUW Notch の改善に協力してくれた皆さんに感謝します。一覧は [Contributors](https://github.com/erikpuw/puw_notch/graphs/contributors) で見られます。
-
 このページの画像は、アプリの実際のレイアウトをサンプルデータで描画したものです。
+
+## コントリビューター
+
+PUW Notch の改善に協力してくれた皆さんに感謝します。
+
+<a href="https://github.com/erikpuw/puw_notch/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=erikpuw/puw_notch" alt="Contributors" />
+</a>
 
 ## 支援
 

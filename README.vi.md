@@ -178,9 +178,15 @@ Thông báo được lấy từ trung tâm thông báo Windows, nên bạn cần
 
 Dữ liệu thời tiết lấy từ [Open-Meteo](https://open-meteo.com) (CC BY 4.0) và [wttr.in](https://wttr.in). Bộ icon thời tiết và pin dùng từ [Lucide](https://lucide.dev) (ISC), icon banner từ [Tabler Icons](https://tabler.io/icons) (MIT). PUW Notch phát hành theo [giấy phép MIT](LICENSE).
 
-Cảm ơn tất cả mọi người đã góp sức cho PUW Notch. Xem danh sách tại [Contributors](https://github.com/erikpuw/puw_notch/graphs/contributors).
-
 Các hình ảnh trên trang này được dựng từ đúng bố cục của app với dữ liệu mẫu.
+
+## Đóng góp
+
+Cảm ơn tất cả mọi người đã góp sức cho PUW Notch.
+
+<a href="https://github.com/erikpuw/puw_notch/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=erikpuw/puw_notch" alt="Contributors" />
+</a>
 
 ## Ủng hộ
 
