@@ -80,7 +80,7 @@ const CHECK_MS: u32 = 500;
 const CHECK_IDLE_MS: u32 = 2000;
 static ACTIVITY_SHOWN: AtomicBool = AtomicBool::new(true);
 const TRIM_TICKS: u32 = 10;
-const RETRIM_TICKS: u32 = 60;
+const RETRIM_TICKS: u32 = 120;
 const PAGE_TRIM_TICKS: u32 = 4;
 
 fn trim_due(still: u32, after: u32) -> bool {
