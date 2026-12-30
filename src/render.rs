@@ -1127,6 +1127,8 @@ pub struct Renderer {
     liquid: Option<liquid::LiquidPass>,
     liquid_failed: bool,
     liquid_drawn: bool,
+    liquid_fallback: bool,
+    liquid_compact: bool,
     liquid_lp: Option<liquid::LiquidParams>,
     ink_settled: bool,
     last_canvas: (i32, i32, i32, i32),
@@ -1236,19 +1238,53 @@ enum CompTarget {
     Classic {
         dcomp: IDCompositionDevice,
         _target: IDCompositionTarget,
-        visual: IDCompositionVisual,
+        root: IDCompositionVisual,
+        content: IDCompositionVisual,
     },
+}
+
+struct LiquidLayer {
+    swap: IDXGISwapChain1,
+    visual: LayerVisual,
+    size: (i32, i32),
+    at: (i32, i32),
 }
 
 struct Surface {
     hwnd: HWND,
     swap: IDXGISwapChain1,
     comp: CompTarget,
-    built_for_glass: bool,
+    built_for_winrt_glass: bool,
     waitable: Option<HANDLE>,
-    liquid_layer: Option<(IDXGISwapChain1, windows::UI::Composition::SpriteVisual)>,
+    liquid_layer: Option<LiquidLayer>,
     halo_layer: Option<TopLayer>,
     ring_layer: Option<TopLayer>,
+}
+
+fn want_winrt_glass(glass: bool, glass_style: notch::GlassStyle, liquid_fallback: bool) -> bool {
+    glass && (glass_style != notch::GlassStyle::Liquid || liquid_fallback)
+}
+
+fn liquid_box(compact: bool, canvas: (i32, i32), l: f32, r: f32, gy: f32, nh: f32, ear: f32, s: f32, bubble: Option<(f32, f32, f32, f32)>) -> (i32, i32, i32, i32) {
+    if !compact || canvas.0 <= 0 || canvas.1 <= 0 {
+        return (0, 0, canvas.0, canvas.1);
+    }
+    let pad = (16.0 * s).ceil();
+    let mut min_x = l - ear - pad;
+    let mut max_x = r + ear + pad;
+    let mut max_y = gy + nh + pad;
+    if let Some((bx, by, rx, ry)) = bubble {
+        min_x = min_x.min(bx - rx - pad);
+        max_x = max_x.max(bx + rx + pad);
+        max_y = max_y.max(gy + by + ry + pad);
+    }
+    let mut x0 = ((min_x.floor() as i32).max(0)) & !15;
+    let x1 = (((max_x.ceil() as i32) + 15) & !15).min(canvas.0);
+    let y1 = (((max_y.ceil() as i32) + 15) & !15).min(canvas.1);
+    let lw = (x1 - x0).max(16).min(canvas.0);
+    let lh = y1.max(16).min(canvas.1);
+    x0 = x0.min((canvas.0 - lw).max(0));
+    (x0, 0, lw, lh)
 }
 
 #[derive(Clone, Copy)]
@@ -1291,8 +1327,8 @@ impl Surface {
     fn set_shift(&self, shift: i32) {
         match &self.comp {
             CompTarget::Glass(g) => { let _ = g.set_shift(shift); }
-            CompTarget::Classic { dcomp, visual, .. } => unsafe {
-                let _ = visual.SetOffsetX2(-(shift as f32));
+            CompTarget::Classic { dcomp, root, .. } => unsafe {
+                let _ = root.SetOffsetX2(-(shift as f32));
                 let _ = dcomp.Commit();
             },
         }
@@ -1302,17 +1338,41 @@ impl Surface {
         matches!(self.comp, CompTarget::Glass(_))
     }
 
-    fn liquid_swap(&mut self, d3d: &ID3D11Device, w: i32, h: i32) -> Result<IDXGISwapChain1> {
-        if let Some((swap, _)) = &self.liquid_layer {
-            return Ok(swap.clone());
+    fn liquid_swap(&mut self, d3d: &ID3D11Device, (lx, ly, lw, lh): (i32, i32, i32, i32)) -> Result<(IDXGISwapChain1, bool)> {
+        let mut created = false;
+        if self.liquid_layer.as_ref().is_some_and(|l| l.size != (lw, lh)) {
+            self.drop_liquid_layer();
         }
-        let CompTarget::Glass(g) = &self.comp else {
-            return Err(windows::core::Error::from(windows::Win32::Foundation::E_FAIL));
-        };
-        let swap = layer_swap(d3d, w, h)?;
-        let visual = g.layer(&swap, w, h, true)?;
-        self.liquid_layer = Some((swap.clone(), visual));
-        Ok(swap)
+        if self.liquid_layer.is_none() {
+            created = true;
+            let swap = layer_swap(d3d, lw, lh)?;
+            let visual = match &self.comp {
+                CompTarget::Glass(g) => LayerVisual::Glass(g.layer(&swap, lw, lh, true)?),
+                CompTarget::Classic { dcomp, root, content, .. } => unsafe {
+                    let child = dcomp.CreateVisual()?;
+                    child.SetContent(&swap)?;
+                    root.AddVisual(&child, false, Some(content))?;
+                    dcomp.Commit()?;
+                    LayerVisual::Classic(child)
+                },
+            };
+            self.liquid_layer = Some(LiquidLayer { swap, visual, size: (lw, lh), at: (i32::MIN, i32::MIN) });
+        }
+        let layer = self.liquid_layer.as_mut().ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
+        if layer.at != (lx, ly) {
+            layer.at = (lx, ly);
+            match &layer.visual {
+                LayerVisual::Glass(v) => v.SetOffset(windows_numerics::Vector3 { X: lx as f32, Y: ly as f32, Z: 0.0 })?,
+                LayerVisual::Classic(v) => unsafe {
+                    v.SetOffsetX2(lx as f32)?;
+                    v.SetOffsetY2(ly as f32)?;
+                },
+            }
+            if let CompTarget::Classic { dcomp, .. } = &self.comp {
+                unsafe { dcomp.Commit()? };
+            }
+        }
+        Ok((layer.swap.clone(), created))
     }
 
     fn top(&mut self, which: Top) -> (&CompTarget, &mut Option<TopLayer>) {
@@ -1332,10 +1392,10 @@ impl Surface {
             let swap = layer_swap(d3d, size.0, size.1)?;
             let visual = match comp {
                 CompTarget::Glass(g) => LayerVisual::Glass(g.layer(&swap, size.0, size.1, false)?),
-                CompTarget::Classic { dcomp, visual, .. } => unsafe {
+                CompTarget::Classic { dcomp, root, .. } => unsafe {
                     let child = dcomp.CreateVisual()?;
                     child.SetContent(&swap)?;
-                    visual.AddVisual(&child, true, None::<&IDCompositionVisual>)?;
+                    root.AddVisual(&child, false, None::<&IDCompositionVisual>)?;
                     LayerVisual::Classic(child)
                 },
             };
@@ -1409,8 +1469,8 @@ impl Surface {
         let Some(layer) = slot.take() else { return };
         match (&layer.visual, comp) {
             (LayerVisual::Glass(v), CompTarget::Glass(g)) => g.drop_layer(v),
-            (LayerVisual::Classic(v), CompTarget::Classic { dcomp, visual, .. }) => unsafe {
-                let _ = visual.RemoveVisual(v);
+            (LayerVisual::Classic(v), CompTarget::Classic { dcomp, root, .. }) => unsafe {
+                let _ = root.RemoveVisual(v);
                 let _ = dcomp.Commit();
             },
             _ => {}
@@ -1418,8 +1478,14 @@ impl Surface {
     }
 
     fn drop_liquid_layer(&mut self) {
-        if let (Some((_, visual)), CompTarget::Glass(g)) = (self.liquid_layer.take(), &self.comp) {
-            g.drop_layer(&visual);
+        let Some(layer) = self.liquid_layer.take() else { return };
+        match (&layer.visual, &self.comp) {
+            (LayerVisual::Glass(v), CompTarget::Glass(g)) => g.drop_layer(v),
+            (LayerVisual::Classic(v), CompTarget::Classic { dcomp, root, .. }) => unsafe {
+                let _ = root.RemoveVisual(v);
+                let _ = dcomp.Commit();
+            },
+            _ => {}
         }
     }
 
@@ -1489,7 +1555,7 @@ impl Renderer {
                 startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND,
                 lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 1.0, dashStyle: D2D1_DASH_STYLE_SOLID, dashOffset: 0.0,
             }, None)?;
-            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, liquid_lp: None, ink_settled: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
+            Ok(Renderer { factory, d3d, ctx, rt, dw, wic, surface: None, liquid: None, liquid_failed: false, liquid_drawn: false, liquid_fallback: false, liquid_compact: false, liquid_lp: None, ink_settled: false, last_canvas: (0, 0, 0, 0), w: 0, h: 0, placed: (0, 0, 0, 0), notch_area: (0, 0, 0, 0), shift: 0, region: (0, 0, 0, 0), bubble_at: None, bubble_ink: 1.0, bubble_white: true, body_ink: 1.0, body_white: true, ink_at: Instant::now(), ink_now: std::cell::Cell::new(1.0), moving: false, usage: Default::default(), localsend: Default::default(), usage_tab: 0, close_hot: false, banner_prev: None, banner_swap: 1.0, banner_queued: 0, style: notch::Style::Ears, glass: true, glass_style: notch::GlassStyle::Raised, theme: notch::Theme::System, glass_tint: glass::DEFAULT_GLASS_TINT, glass_blur: glass::DEFAULT_GLASS_BLUR, system_light: false,
                 owner: Owner::Pill,
                 #[cfg(test)] grab: false, #[cfg(test)] grabbed: Vec::new(), #[cfg(test)] inline_halos: false,
                 fonts: None, cover: None, cover_fade: None, cover_shadow: None, aurora_rts: RefCell::new(None), glow: (GLOW_NEUTRAL, 0.0, Instant::now()), bars: 0.0, task_switch: None, slow_frames: false, line_geoms: HashMap::new(), lyric_heights: None, lyric_motion: lyrics::Motion::default(), app_icons: HashMap::new(), img_order: VecDeque::new(), icon_loader: IconLoader::start(), morphs: RefCell::new(HashMap::new()), sun_seen: std::cell::Cell::new(None), halos: RefCell::new(Vec::new()), halo_later: std::cell::Cell::new(false), halo_lit: false, halo_shown: Instant::now(), ring: RefCell::new(None), ring_later: std::cell::Cell::new(false), halo_pass: None, halo_box: (0, 0, 0, 0), round })
@@ -1513,8 +1579,13 @@ impl Renderer {
         Ok(())
     }
 
+    fn want_winrt_glass(&self) -> bool {
+        want_winrt_glass(self.glass, self.glass_style, self.liquid_fallback)
+    }
+
     fn ensure_surface(&mut self, hwnd: HWND, w: i32, h: i32) -> Result<()> {
-        let same_window = self.surface.as_ref().is_some_and(|s| s.hwnd == hwnd && s.built_for_glass == self.glass);
+        let want_glass = self.want_winrt_glass();
+        let same_window = self.surface.as_ref().is_some_and(|s| s.hwnd == hwnd && s.built_for_winrt_glass == want_glass);
         if same_window && (w, h) == (self.w, self.h) {
             return Ok(());
         }
@@ -1532,20 +1603,22 @@ impl Renderer {
                 let h = s2.GetFrameLatencyWaitableObject();
                 (!h.is_invalid()).then_some(h)
             });
-            let glass = if self.glass { glass::GlassSurface::new(hwnd, &swap, w, h).map_err(|e| crate::system::log(&format!("glass init failed: {e}"))).ok() } else { None };
+            let glass = if want_glass { glass::GlassSurface::new(hwnd, &swap, w, h).map_err(|e| crate::system::log(&format!("glass init failed: {e}"))).ok() } else { None };
             let comp = match glass {
                 Some(g) => CompTarget::Glass(g),
                 None => {
                     let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
                     let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
-                    let visual = dcomp.CreateVisual()?;
-                    visual.SetContent(&swap)?;
-                    target.SetRoot(&visual)?;
+                    let root = dcomp.CreateVisual()?;
+                    let content = dcomp.CreateVisual()?;
+                    content.SetContent(&swap)?;
+                    root.AddVisual(&content, false, None::<&IDCompositionVisual>)?;
+                    target.SetRoot(&root)?;
                     dcomp.Commit()?;
-                    CompTarget::Classic { dcomp, _target: target, visual }
+                    CompTarget::Classic { dcomp, _target: target, root, content }
                 }
             };
-            self.surface = Some(Surface { hwnd, swap, comp, built_for_glass: self.glass, waitable, liquid_layer: None, halo_layer: None, ring_layer: None });
+            self.surface = Some(Surface { hwnd, swap, comp, built_for_winrt_glass: want_glass, waitable, liquid_layer: None, halo_layer: None, ring_layer: None });
             let buffer: IDXGISurface = self.surface.as_ref().unwrap().swap.GetBuffer(0)?;
             let props = D2D1_BITMAP_PROPERTIES1 {
                 pixelFormat: PIXELS,
@@ -1588,14 +1661,16 @@ impl Renderer {
         if !self.glass || self.glass_style != notch::GlassStyle::Liquid {
             return false;
         }
-        let (x, y, w, h) = self.last_canvas;
-        if w <= 0 || h <= 0 {
+        let Some(lp) = self.liquid_lp else {
+            return false;
+        };
+        if lp.canvas_w <= 0 || lp.canvas_h <= 0 {
             return false;
         }
         let (Some(pass), Some(hwnd)) = (self.liquid.as_mut(), self.surface.as_ref().map(|s| s.hwnd)) else {
             return false;
         };
-        let status = pass.capture_region(&self.d3d, hwnd, self.notch_area, x, y, w, h);
+        let status = pass.capture_region(&self.d3d, hwnd, self.notch_area, lp.screen_x, lp.screen_y, lp.canvas_w, lp.canvas_h);
         let updated = status == liquid::CaptureStatus::Updated;
         let backdrop_gone = status == liquid::CaptureStatus::Unavailable && self.liquid_drawn;
         let read = pass.collect_luma(&self.d3d);
@@ -1628,6 +1703,8 @@ impl Renderer {
             surface.drop_liquid_layer();
         }
         self.liquid_drawn = false;
+        self.liquid_fallback = false;
+        self.liquid_compact = false;
         self.liquid_lp = None;
     }
 
@@ -1676,12 +1753,25 @@ impl Renderer {
         let surface = self.surface.as_ref().unwrap();
         let content = self.read_back(&surface.swap)?;
         self.grabbed = match surface.liquid_layer.as_ref().filter(|_| self.liquid_drawn) {
-            Some((glass, _)) => {
-                let under = self.read_back(glass)?;
-                content.chunks(4).zip(under.chunks(4)).flat_map(|(c, g)| {
-                    let keep = 255 - c[3] as u32;
-                    std::array::from_fn::<u8, 4, _>(|i| (c[i] as u32 + (g[i] as u32 * keep + 127) / 255).min(255) as u8)
-                }).collect()
+            Some(layer) => {
+                let under = self.read_back(&layer.swap)?;
+                let mut out = content;
+                let full_w = (out.len() / 4) / self.h.max(1) as usize;
+                let (lw, lh) = (layer.size.0 as usize, layer.size.1 as usize);
+                for y in 0..lh {
+                    for x in 0..lw {
+                        let (gx, gy) = (layer.at.0 as usize + x, layer.at.1 as usize + y);
+                        if gx >= full_w || gy >= self.h as usize {
+                            continue;
+                        }
+                        let (u, o) = ((y * lw + x) * 4, (gy * full_w + gx) * 4);
+                        let keep = 255 - out[o + 3] as u32;
+                        for i in 0..4 {
+                            out[o + i] = (out[o + i] as u32 + (under[u + i] as u32 * keep + 127) / 255).min(255) as u8;
+                        }
+                    }
+                }
+                out
             }
             None => content,
         };
@@ -1745,12 +1835,12 @@ impl Renderer {
 
     pub fn glass_frame(&mut self) -> Result<bool> {
         let (Some(lp), true) = (self.liquid_lp, self.ink_settled) else { return Ok(false) };
-        let Some(layer) = self.surface.as_ref().and_then(|s| s.liquid_layer.as_ref()).map(|(swap, _)| swap.clone()) else { return Ok(false) };
+        let Some(layer) = self.surface.as_ref().and_then(|s| s.liquid_layer.as_ref()).map(|l| l.swap.clone()) else { return Ok(false) };
         let light = self.light();
         let Some(pass) = self.liquid.as_mut() else { return Ok(false) };
-        if pass.render(&self.d3d, &layer, lp)?.is_none() {
+        let Some((_, drew)) = pass.render(&self.d3d, &layer, lp, true)? else {
             return Ok(false);
-        }
+        };
         let (body, bubble) = (pass.body_luma(), pass.bubble_luma());
         let same_ink = glass::ink_white(self.body_white, body, lp.tint_alpha, light) == self.body_white
             && glass::ink_white(self.bubble_white, bubble, lp.tint_alpha, light) == self.bubble_white;
@@ -1761,7 +1851,7 @@ impl Renderer {
         if self.grab {
             self.grab_frame()?;
         }
-        if self.show_liquid_layer(&layer)? {
+        if drew && self.show_liquid_layer(&layer)? {
             return Ok(false);
         }
         Ok(true)
@@ -2495,7 +2585,7 @@ impl Renderer {
         let [nw, nh, nr] = v.size.map(|d| d * s);
         let cx = w as f32 / 2.0;
         let (l, r) = (cx - nw / 2.0, cx + nw / 2.0);
-        let glass_active = self.glass && self.surface.as_ref().is_some_and(|s| s.has_glass());
+        let glass_active = self.glass && (self.glass_style == notch::GlassStyle::Liquid || self.surface.as_ref().is_some_and(|s| s.has_glass()));
 
         let open = ((nh - 39.0 * s) / (20.0 * s)).clamp(0.0, 1.0);
         let on_glass = glass_active;
@@ -2507,12 +2597,14 @@ impl Renderer {
         let bubble_c = v.bubble.and_then(|b| bubble::bubble_shape(self.style == notch::Style::Pill, r, nh, s, &b));
         self.bubble_at = bubble_c;
 
-        let use_liquid = glass_active && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
+        let use_liquid = self.glass && self.glass_style == notch::GlassStyle::Liquid && bg_alpha < 0.999;
         if !use_liquid {
             if let Some(surface) = self.surface.as_mut() {
                 surface.drop_liquid_layer();
             }
             self.liquid_lp = None;
+            self.liquid_fallback = false;
+            self.liquid_compact = false;
             if let Some(mut pass) = self.liquid.take() {
                 pass.restore_affinity(hwnd);
                 drop(pass);
@@ -2522,6 +2614,7 @@ impl Renderer {
 
         let mut liquid_reveal = None;
         let mut glass_layer = None;
+        let mut shrunk_liquid = false;
         if use_liquid {
             if self.liquid.is_none() && !self.liquid_failed {
                 match liquid::LiquidPass::new(&self.d3d) {
@@ -2532,22 +2625,26 @@ impl Renderer {
                     }
                 }
             }
+            let compact = !self.moving && open <= 0.001 && !matches!(v.mode, Mode::Expanded | Mode::Alert);
+            #[cfg(test)]
+            let compact = compact && !self.liquid.as_ref().is_some_and(|p| p.is_held());
+            let (lx, ly, lw, lh) = liquid_box(compact, (w, h), l, r, gy, nh, ear, s, bubble_c);
             let layer = match (self.liquid.is_some(), self.surface.as_mut()) {
-                (true, Some(surface)) => surface.liquid_swap(&self.d3d, w, h).map_err(|e| crate::system::log(&format!("liquid layer failed: {e}"))).ok(),
+                (true, Some(surface)) => surface.liquid_swap(&self.d3d, (lx, ly, lw, lh)).map_err(|e| crate::system::log(&format!("liquid layer failed: {e}"))).ok(),
                 _ => None,
             };
-            if let (Some(pass), Some(layer)) = (self.liquid.as_mut(), layer) {
+            if let (Some(pass), Some((layer, created))) = (self.liquid.as_mut(), layer) {
                 let is_pill = self.style == notch::Style::Pill;
                 let shader_rad = if is_pill { (nr * 1.1).min(nh / 2.0).min(nw / 2.0).max(0.0) } else { nr.min(nh - ear).min(nw / 2.0).max(0.0) };
                 let lp = liquid::LiquidParams {
                     hwnd,
                     own_window: self.notch_area,
-                    screen_x: x,
-                    screen_y: y,
-                    canvas_w: w,
-                    canvas_h: h,
-                    notch_l: l,
-                    notch_gy: gy,
+                    screen_x: x + lx,
+                    screen_y: y + ly,
+                    canvas_w: lw,
+                    canvas_h: lh,
+                    notch_l: l - lx as f32,
+                    notch_gy: gy - ly as f32,
                     notch_w: nw,
                     notch_h: nh,
                     radius: shader_rad,
@@ -2562,16 +2659,33 @@ impl Renderer {
                     goo: bubble_c.map_or(0.0, |b| bubble::goo_hold(is_pill, r, nh, s, b)),
                 };
                 self.liquid_lp = Some(lp);
-                match pass.render(&self.d3d, &layer, lp) {
-                    Ok(reveal) => liquid_reveal = reveal,
+                let force = created || cfg!(test);
+                let mut liquid_drew = false;
+                match pass.render(&self.d3d, &layer, lp, force) {
+                    Ok(Some((reveal, drew))) => {
+                        liquid_reveal = Some(reveal);
+                        liquid_drew = drew;
+                    }
+                    Ok(None) => {}
                     Err(e) => crate::system::log(&format!("liquid render failed: {e}")),
                 }
                 if liquid_reveal.is_some() {
-                    glass_layer = Some(layer);
+                    glass_layer = liquid_drew.then_some(layer);
+                    shrunk_liquid = compact && !self.liquid_compact;
                 }
             }
+            self.liquid_compact = compact;
         }
         let liquid_rendered = liquid_reveal.is_some();
+        let mut fallback_switched = false;
+        if use_liquid && !liquid_rendered {
+            if !self.liquid_fallback {
+                self.liquid_fallback = true;
+                fallback_switched = true;
+            }
+        } else if use_liquid && liquid_rendered && self.liquid_fallback {
+            self.liquid_fallback = false;
+        }
         if !liquid_rendered {
             if let Some(surface) = self.surface.as_mut() {
                 surface.drop_liquid_layer();
@@ -2906,7 +3020,10 @@ impl Renderer {
             let sun_moving = v.sun_view && v.weather.sun.is_some() && (v.chart_age < sun_path::WALK_S || self.sun_swapping());
             let curve_moving = v.weather.now.is_some() && !v.sun_view && v.chart_age < anim::CURVE_ENTRY_S;
             let wx_busy = v.page == Page::Weather && v.mode == Mode::Expanded && (v.page_age < anim::ICON_MOTION_S || sun_moving || curve_moving);
-            Ok(morphing.get() || glow_busy || bars_busy || task_switch_busy || icon_busy || wx_busy || lyric_moving || cover_fading)
+            if shrunk_liquid {
+                self.trim_gpu();
+            }
+            Ok(fallback_switched || morphing.get() || glow_busy || bars_busy || task_switch_busy || icon_busy || wx_busy || lyric_moving || cover_fading)
         }
     }
 }
@@ -2914,6 +3031,35 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn winrt_glass_is_used_only_for_raised_flat_or_liquid_fallback() {
+        assert!(!want_winrt_glass(false, notch::GlassStyle::Raised, false));
+        assert!(!want_winrt_glass(false, notch::GlassStyle::Liquid, true));
+        assert!(want_winrt_glass(true, notch::GlassStyle::Raised, false));
+        assert!(want_winrt_glass(true, notch::GlassStyle::Flat, false));
+        assert!(!want_winrt_glass(true, notch::GlassStyle::Liquid, false));
+        assert!(want_winrt_glass(true, notch::GlassStyle::Liquid, true));
+    }
+
+    #[test]
+    fn liquid_box_shrinks_when_compact_and_covers_ears_and_bubble() {
+        let canvas = (820, 330);
+        assert_eq!(liquid_box(false, canvas, 335.0, 485.0, 0.0, 30.0, 10.5, 1.0, None), (0, 0, 820, 330));
+        let (lx, ly, lw, lh) = liquid_box(true, canvas, 335.0, 485.0, 0.0, 30.0, 10.5, 1.0, None);
+        assert_eq!(ly, 0);
+        assert_eq!(lx % 16, 0);
+        assert_eq!(lw % 16, 0);
+        assert_eq!(lh % 16, 0);
+        assert!(lx as f32 <= 335.0 - 10.5 - 16.0);
+        assert!((lx + lw) as f32 >= 485.0 + 10.5 + 16.0);
+        assert!(lh as f32 >= 30.0 + 16.0);
+        assert!(lw < 300 && lh < 80, "compact box should be much smaller than full canvas: {lw}x{lh}");
+        let (bx, by, blw, blh) = liquid_box(true, canvas, 335.0, 485.0, 6.0, 30.0, 0.0, 1.0, Some((520.0, 15.0, 15.0, 15.0)));
+        assert_eq!(by, 0);
+        assert!((bx + blw) as f32 >= 520.0 + 15.0 + 16.0);
+        assert!(blh as f32 >= 6.0 + 30.0 + 16.0);
+    }
 
     #[test]
     fn wide_letters_get_wide_buttons_and_thai_marks_take_no_room() {

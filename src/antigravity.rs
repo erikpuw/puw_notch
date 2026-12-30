@@ -12,7 +12,9 @@ use crate::i18n::tr;
 use crate::usage;
 
 const POLL: Duration = Duration::from_millis(500);
+const POLL_IDLE: Duration = Duration::from_millis(1500);
 const POLL_CLOSED: Duration = Duration::from_secs(5);
+const POLL_DISABLED: Duration = Duration::from_secs(15);
 const POLL_ABSENT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, PartialEq)]
@@ -145,9 +147,14 @@ pub fn watch(queue: Arc<Mutex<VecDeque<Pending>>>, cancelled: Arc<Mutex<HashSet<
         unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
         let seen: Arc<Mutex<HashMap<(String, i64), Option<u64>>>> = Arc::default();
         let mut server: Option<usage::LocalServer> = None;
+        let mut had_waiting = false;
         loop {
             if !enabled.load(Ordering::Relaxed) {
                 server = None;
+                had_waiting = false;
+                if let Ok(mut s) = seen.lock() { s.clear(); }
+                std::thread::sleep(POLL_DISABLED);
+                continue;
             }
             if server.is_none() {
                 if !usage::installed(usage::App::Antigravity) {
@@ -155,18 +162,20 @@ pub fn watch(queue: Arc<Mutex<VecDeque<Pending>>>, cancelled: Arc<Mutex<HashSet<
                     std::thread::sleep(POLL_ABSENT);
                     continue;
                 }
-                server = if enabled.load(Ordering::Relaxed) { usage::antigravity_server() } else { None };
+                server = usage::antigravity_server();
                 if server.is_none() {
                     if let Ok(mut s) = seen.lock() { s.clear(); }
                     std::thread::sleep(POLL_CLOSED);
                     continue;
                 }
             }
-            std::thread::sleep(POLL);
+            std::thread::sleep(if had_waiting { POLL } else { POLL_IDLE });
             let Some(now) = server.as_ref().and_then(waiting_now) else {
                 server = None;
+                had_waiting = false;
                 continue;
             };
+            had_waiting = !now.is_empty();
             if let Ok(mut s) = seen.lock() {
                 for (key, id) in s.iter_mut() {
                     if id.is_some() && !now.iter().any(|w| (&w.cascade, w.step) == (&key.0, key.1)) {

@@ -1,35 +1,7 @@
 use super::*;
 
-const HALO_HLSL: &str = r#"
-Texture2D capTex : register(t0);
-
-cbuffer Halo : register(b0) {
-    float4 disc[4];
-    float4 tint[4];
-    float4 box;
-    float count;
-    float3 pad;
-};
-
-float4 vs_main(uint id : SV_VertexID) : SV_POSITION {
-    float2 uv = float2((id << 1) & 2, id & 2);
-    return float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-}
-
-float4 ps_main(float4 pos : SV_POSITION) : SV_TARGET {
-    float4 c = float4(0.0, 0.0, 0.0, 0.0);
-    float2 at = pos.xy + box.xy;
-    for (int i = 0; i < 4; i++) {
-        if (i < (int)count) {
-            float cover = saturate(disc[i].z - distance(at, disc[i].xy) + 0.5);
-            float4 s = tint[i] * cover;
-            c = s + c * (1.0 - s.a);
-        }
-    }
-    float4 cap = capTex.Load(int3(int2(pos.xy), 0));
-    return cap + c * (1.0 - cap.a);
-}
-"#;
+const HALO_VS_BYTECODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/halo_vs.cso"));
+const HALO_PS_BYTECODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/halo_ps_main.cso"));
 
 pub(super) const MAX_RINGS: usize = 4;
 
@@ -75,14 +47,11 @@ pub(super) struct HaloPass {
 impl HaloPass {
     pub(super) fn new(d3d: &ID3D11Device) -> Result<Self> {
         let fail = || windows::core::Error::from(windows::Win32::Foundation::E_FAIL);
-        let vs_blob = liquid::compile_hlsl(HALO_HLSL, "vs_main", "vs_4_0")?;
-        let ps_blob = liquid::compile_hlsl(HALO_HLSL, "ps_main", "ps_4_0")?;
         unsafe {
-            let bytes = |b: &windows::Win32::Graphics::Direct3D::ID3DBlob| std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize());
             let mut vs = None;
-            d3d.CreateVertexShader(bytes(&vs_blob), None, Some(&mut vs))?;
+            d3d.CreateVertexShader(HALO_VS_BYTECODE, None, Some(&mut vs))?;
             let mut ps = None;
-            d3d.CreatePixelShader(bytes(&ps_blob), None, Some(&mut ps))?;
+            d3d.CreatePixelShader(HALO_PS_BYTECODE, None, Some(&mut ps))?;
             let cbuf_desc = D3D11_BUFFER_DESC {
                 ByteWidth: std::mem::size_of::<RingParams>() as u32,
                 Usage: D3D11_USAGE_DEFAULT,

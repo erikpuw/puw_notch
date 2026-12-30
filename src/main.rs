@@ -77,17 +77,18 @@ const SETTLE_MS: u32 = 120;
 const NOTES_MAX: usize = 30;
 const CARET_MS: u32 = 530;
 const CHECK_MS: u32 = 500;
+const CHECK_IDLE_MS: u32 = 2000;
 static ACTIVITY_SHOWN: AtomicBool = AtomicBool::new(true);
 const TRIM_TICKS: u32 = 10;
-const RETRIM_TICKS: u32 = 120;
+const RETRIM_TICKS: u32 = 60;
 const PAGE_TRIM_TICKS: u32 = 4;
 
 fn trim_due(still: u32, after: u32) -> bool {
     still == after || (still > after && still % RETRIM_TICKS == 0)
 }
 const LIQUID_FAST_MS: u32 = 16;
-const LIQUID_IDLE_MS: u32 = 160;
-const LIQUID_BURST: Duration = Duration::from_millis(800);
+const LIQUID_IDLE_MS: u32 = 250;
+const LIQUID_BURST: Duration = Duration::from_millis(300);
 
 fn liquid_poll_ms(now: Instant, fast_until: Instant) -> u32 {
     if now < fast_until { LIQUID_FAST_MS } else { LIQUID_IDLE_MS }
@@ -104,7 +105,7 @@ fn watchdog() {
     crate::system::spawn("watchdog", || {
         let mut said = false;
         loop {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_secs(4));
             let (beat, here) = (BEAT.load(Ordering::Relaxed), WHERE.load(Ordering::Relaxed));
             if beat == 0 {
                 continue;
@@ -200,6 +201,7 @@ struct App {
     hovered_button: Option<Button>,
     last_foreground: Option<(isize, RECT)>,
     rested: u32,
+    check_ms: u32,
     liquid_fast_until: Instant,
     liquid_polled: Instant,
     focus_mins: u64,
@@ -437,6 +439,21 @@ impl App {
         }
     }
 
+    fn sync_check_timer(&mut self) {
+        let idle = self.notch.is_settled_rest()
+            && !self.animating
+            && !self.focus.running()
+            && self.task_bubble.is_none()
+            && self.conn_queue.is_empty()
+            && !self.bars_active()
+            && self.approval.is_none();
+        let want = if idle { CHECK_IDLE_MS } else { CHECK_MS };
+        if want != self.check_ms {
+            self.check_ms = want;
+            unsafe { SetTimer(Some(self.hwnd), T_CHECK, want, None) };
+        }
+    }
+
     fn on_wait_ready(&mut self) {
         if self.animating {
             self.frame();
@@ -516,6 +533,7 @@ impl App {
             self.animating = true;
             self.last_frame = Instant::now();
         }
+        self.sync_check_timer();
     }
 
     fn bars_active(&self) -> bool {
@@ -636,19 +654,19 @@ impl App {
         };
         self.renderer.set_moving(moving);
         self.redraw();
+        if !moving && self.notch.mode != Mode::Alert && self.banner.is_some() {
+            self.banner = None;
+            self.banner_swap_at = None;
+            self.banner_paused = false;
+            self.renderer.banner_prev = None;
+            self.renderer.banner_swap = 1.0;
+            self.renderer.forget_morph("banner");
+            self.activity.forget();
+        }
         if !(moving || morphing || banner_swapping || self.icons_morphing || self.bars_active() || self.renderer.slow_frames || alert_moving) {
             self.animating = false;
             self.rested = 0;
             self.renderer.release_unseen(render::visible_page(self.notch.mode, self.hidden, self.page));
-            if self.notch.mode != Mode::Alert && self.banner.is_some() {
-                self.banner = None;
-                self.banner_swap_at = None;
-                self.banner_paused = false;
-                self.renderer.banner_prev = None;
-                self.renderer.banner_swap = 1.0;
-                self.renderer.forget_morph("banner");
-                self.activity.forget();
-            }
             if self.notch.is_settled_rest() {
                 self.rested = TRIM_TICKS;
                 self.trim_memory();
@@ -954,15 +972,28 @@ impl App {
         self.refresh_robot();
         mark(2, &mut lap);
         changed |= self.notch.mode == Mode::Expanded && self.page == Page::Music && self.track.as_ref().is_some_and(|t| t.playing);
+        changed |= self.notch.mode == Mode::Alert && self.approval.is_some();
         if self.focus.running() && self.audio_ticks % 2 == 0 {
             changed |= !self.focus_ring_only();
         }
 
         let sample = self.notch.is_settled_rest();
-        let page_still = self.notch.mode == Mode::Expanded && !self.animating && self.notch.is_settled();
-        self.rested = if sample || page_still { self.rested.saturating_add(1) } else { 0 };
-        if trim_due(self.rested, if sample { TRIM_TICKS } else { PAGE_TRIM_TICKS }) {
-            self.trim_memory();
+        let open_still = matches!(self.notch.mode, Mode::Expanded | Mode::Alert) && !self.animating && self.notch.is_settled();
+        if sample || open_still {
+            let target = if sample { TRIM_TICKS } else { PAGE_TRIM_TICKS };
+            let step = (self.check_ms / CHECK_MS).max(1);
+            let mut should_trim = false;
+            for _ in 0..step {
+                self.rested = self.rested.saturating_add(1);
+                if trim_due(self.rested, target) {
+                    should_trim = true;
+                }
+            }
+            if should_trim {
+                self.trim_memory();
+            }
+        } else {
+            self.rested = 0;
         }
         self.check_screen(sample);
 
@@ -994,6 +1025,7 @@ impl App {
         if changed && !self.animating {
             self.redraw();
         }
+        self.sync_check_timer();
     }
 
     fn pause_banner(&mut self) {
@@ -3305,6 +3337,7 @@ fn run() -> windows::core::Result<()> {
             hovered_button: None,
             last_foreground: None,
             rested: 0,
+            check_ms: CHECK_MS,
             liquid_fast_until: Instant::now(),
             liquid_polled: Instant::now(),
             focus_mins: 0,

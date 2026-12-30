@@ -1,10 +1,9 @@
 use std::time::{Duration, Instant};
 
-use windows::core::{Interface, Result, HRESULT, PCSTR};
+use windows::core::{Interface, Result, HRESULT};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
-use windows::Win32::Graphics::Direct3D::{ID3DBlob, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST};
+use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11BlendState, ID3D11Buffer, ID3D11Device, ID3D11DeviceContext, ID3D11PixelShader,
     ID3D11RasterizerState, ID3D11RenderTargetView, ID3D11SamplerState, ID3D11ShaderResourceView,
@@ -22,196 +21,9 @@ use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
 };
 
-const HLSL_SRC: &str = r#"
-Texture2D bgTex : register(t0);
-Texture2D rawTex : register(t1);
-SamplerState bgSamp : register(s0);
-
-cbuffer Params : register(b0) {
-    float2 canvas_size;
-    float2 notch_origin;
-    float2 notch_size;
-    float radius;
-    float ear;
-    float scale;
-    float blur_sigma;
-    float tint_alpha;
-    float is_pill;
-    float open_amt;
-    float2 blur_dir;
-    float reveal;
-    float4 bubble;
-    float goo;
-    float thick;
-    float2 unused;
-};
-
-struct VSOut {
-    float4 pos : SV_POSITION;
-    float2 uv  : TEXCOORD0;
-};
-
-VSOut vs_main(uint id : SV_VertexID) {
-    VSOut o;
-    float2 uv = float2((id << 1) & 2, id & 2);
-    o.pos = float4(uv * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-    o.uv = uv;
-    return o;
-}
-
-float4 ps_blur(VSOut inp) : SV_TARGET {
-    static const float OFF[5] = { 0.0, 1.38461538, 3.23076923, 5.10, 7.0 };
-    static const float W[5]   = { 0.20, 0.25, 0.10, 0.038, 0.012 };
-    float3 acc = bgTex.SampleLevel(bgSamp, clamp(inp.uv, 0.001, 0.999), 0).rgb * W[0];
-    [unroll]
-    for (int i = 1; i < 5; ++i) {
-        float2 d = blur_dir * OFF[i];
-        acc += bgTex.SampleLevel(bgSamp, clamp(inp.uv + d, 0.001, 0.999), 0).rgb * W[i];
-        acc += bgTex.SampleLevel(bgSamp, clamp(inp.uv - d, 0.001, 0.999), 0).rgb * W[i];
-    }
-    return float4(acc, 1.0);
-}
-
-float sdBody(float2 lp) {
-    float2 half_sz = notch_size * 0.5;
-    float2 pos = lp - half_sz;
-    if (is_pill > 0.5) {
-        float r = min(radius, min(half_sz.x, half_sz.y));
-        float2 q = abs(pos) - half_sz + r;
-        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    } else {
-        if (ear > 0.5 && lp.y < ear) {
-            float ax = abs(pos.x);
-            float tip = half_sz.x + ear;
-            float d_side = ear - length(float2(ax - tip, lp.y - ear));
-            return max(d_side, max(-lp.y, ax - tip));
-        }
-        float r_y = (lp.y > half_sz.y) ? min(radius, min(half_sz.x, half_sz.y)) : 0.0;
-        float2 q = abs(pos) - half_sz + r_y;
-        return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r_y;
-    }
-}
-
-float sdBubble(float2 lp) {
-    float r = min(bubble.z, bubble.w);
-    return (length((lp - bubble.xy) / bubble.zw) - 1.0) * r;
-}
-
-float sdNotch(float2 lp) {
-    float d = sdBody(lp);
-    if (bubble.z <= 0.05) {
-        return d;
-    }
-    float bub = sdBubble(lp);
-    float k = 8.0 * scale * goo;
-    if (k <= 0.01) {
-        return min(d, bub);
-    }
-    float h = max(k - abs(d - bub), 0.0) / k;
-    return min(d, bub) - h * h * k * 0.25;
-}
-
-float bubbleSide(float2 lp) {
-    if (bubble.z <= 0.05) {
-        return 0.0;
-    }
-    return saturate((sdBody(lp) - sdBubble(lp)) / (lerp(4.0, 8.0, goo) * scale));
-}
-
-float3 saturateColor(float3 c, float sat) {
-    float luma = dot(c, float3(0.2126, 0.7152, 0.0722));
-    return saturate(lerp(float3(luma, luma, luma), c, sat));
-}
-
-float3 frostAt(float2 px) {
-    return bgTex.SampleLevel(bgSamp, clamp(px / canvas_size, 0.001, 0.999), 0).rgb;
-}
-
-float3 clearAt(float2 px) {
-    return rawTex.SampleLevel(bgSamp, clamp(px / canvas_size, 0.001, 0.999), 0).rgb;
-}
-
-float shadowAlpha(float2 lp, float sh_top) {
-    if (sh_top <= 0.001) {
-        return 0.0;
-    }
-    float d = max(sdNotch(lp), 0.0);
-    float t = saturate(1.0 - d / (8.0 * scale));
-    float soft = t * t * t * 0.10 * open_amt;
-    float u = saturate(1.0 - d / (2.0 * scale));
-    float thin = u * u * 0.26;
-    return (1.0 - (1.0 - soft) * (1.0 - thin)) * sh_top;
-}
-
-float4 glass_px(VSOut inp) {
-    float2 p = inp.uv * canvas_size;
-    float2 lp = p - notch_origin;
-    float sdf = sdNotch(lp);
-    float mask = saturate(0.5 - sdf);
-    float sh_top = (is_pill > 0.5) ? 1.0 : smoothstep(0.0, (ear + 8.0) * scale, lp.y);
-
-    if (mask <= 0.0001) {
-        return float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top));
-    }
-
-    float eps = max(0.75 * scale, 0.75);
-    float2 grad = float2(
-        sdNotch(lp + float2(eps, 0.0)) - sdNotch(lp - float2(eps, 0.0)),
-        sdNotch(lp + float2(0.0, eps)) - sdNotch(lp - float2(0.0, eps))
-    );
-    float glen = length(grad);
-    float2 nrm = (glen > 1e-4) ? (grad / glen) : float2(0.0, 1.0);
-
-    float top_mask = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 16.0 * scale, lp.y), bubbleSide(lp));
-    float drop = bubbleSide(lp);
-    float meniscus = saturate(max(-sdf, 0.0) / (lerp(lerp(22.0, 28.0, thick), 9.0, drop) * scale));
-    float height = sqrt(max(0.0, 1.0 - (1.0 - meniscus) * (1.0 - meniscus)));
-    float rim_f = 1.0 - height;
-    float flow = lerp(1.0, saturate(glen / (2.0 * eps)), goo);
-    float ear_ease = (ear > 0.5) ? lerp(1.0, max(smoothstep(0.35 * ear, 1.35 * ear, lp.y), drop), abs(nrm.x)) : 1.0;
-    flow *= ear_ease;
-    float bend = pow(rim_f, 1.85) * top_mask * flow;
-    float2 q = p - nrm * bend * lerp(lerp(24.0, 32.0, thick), 7.0, drop) * scale;
-
-    float2 prism = nrm * flow * lerp(3.0, 1.5, drop) * scale * smoothstep(-lerp(6.0, 2.0, drop) * scale, 0.0, sdf);
-    float sharp_mix = pow(rim_f, 0.8);
-    float3 col = float3(
-        lerp(frostAt(q + prism).r, clearAt(q + prism).r, sharp_mix),
-        lerp(frostAt(q).g, clearAt(q).g, sharp_mix),
-        lerp(frostAt(q - prism).b, clearAt(q - prism).b, sharp_mix)
-    );
-
-    col = saturateColor(col, 1.35);
-    // Soft luminous glass body lift so the shape floats cleanly instead of looking flat and muddy.
-    float glass_lift = 0.035 * (1.0 - saturate(tint_alpha));
-    col = lerp(col, float3(1.0, 1.0, 1.0), glass_lift);
-    col = lerp(col, float3(0.0, 0.0, 0.0), saturate(tint_alpha));
-
-    // Continuous soft glass rim + inner specular glow driven by backdrop luminance.
-    // Pill gets the full rim; notch fades the top edge out cleanly where it meets the screen top.
-    float fresnel = smoothstep(-2.0 * scale, -0.5 * scale, sdf) * (1.0 - smoothstep(-0.15 * scale, 0.5 * scale, sdf));
-    float3 rim_src = frostAt(p + nrm * 3.0 * scale);
-    float rim_lum = dot(rim_src, float3(0.2126, 0.7152, 0.0722));
-    float3 rim_col = lerp(float3(1.0, 1.0, 1.0), saturateColor(rim_src, 1.65), 0.35);
-    float top_bias = smoothstep(0.2, -0.85, nrm.y);
-    float rim_base = lerp(0.22, lerp(0.78, 1.0, top_bias), smoothstep(0.15, 0.85, abs(nrm.y)));
-    float rim_top_fade = (is_pill > 0.5) ? 1.0 : max(smoothstep(0.0, 4.0 * scale, lp.y), bubbleSide(lp));
-    float rim_on = rim_base * ((nrm.y < 0.0) ? top_mask : rim_top_fade);
-    float halo = smoothstep(-lerp(5.5, 3.0, drop) * scale, -0.5 * scale, sdf);
-    col = lerp(col, rim_col, halo * halo * (1.0 - fresnel) * (0.03 + 0.02 * top_bias + 0.16 * rim_lum) * rim_on);
-    col = lerp(col, rim_col, fresnel * (0.14 + 0.04 * top_bias + 0.52 * rim_lum) * rim_on);
-
-    float4 glass_pm = float4(col * mask, mask);
-    if (mask < 0.999) {
-        return glass_pm + float4(0.0, 0.0, 0.0, shadowAlpha(lp, sh_top)) * (1.0 - mask);
-    }
-    return glass_pm;
-}
-
-float4 ps_main(VSOut inp) : SV_TARGET {
-    return glass_px(inp) * reveal;
-}
-"#;
+const VS_BYTECODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/liquid_vs.cso"));
+const PS_BLUR_BYTECODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/liquid_ps_blur.cso"));
+const PS_MAIN_BYTECODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/liquid_ps_main.cso"));
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -242,6 +54,7 @@ const WCA_EXCLUDED_FROM_DDA: u32 = 24;
 const LUMA_PATCH: u32 = 16;
 const LUMA_GRID: u32 = 4;
 const LUMA_NOTICED: f32 = 0.01;
+const LUMA_MIN_GAP: Duration = Duration::from_millis(200);
 const RETRY_MS: [u64; 3] = [1200, 3000, 5000];
 const ACCESS_LOST_WAIT: Duration = Duration::from_millis(500);
 
@@ -257,6 +70,7 @@ struct LumaProbe {
     staging: Option<ID3D11Texture2D>,
     asked: Option<(LumaKey, LumaLayout)>,
     known: Option<(LumaKey, f32)>,
+    last_asked: Option<Instant>,
 }
 
 impl LumaProbe {
@@ -269,9 +83,19 @@ impl LumaProbe {
         self.known = None;
     }
 
-    /// Queues the copy for `key`; false when that reading is already known or queued, or the area is empty.
+    fn release(&mut self) {
+        self.asked = None;
+        self.known = None;
+        self.last_asked = None;
+        self.staging = None;
+    }
+
+    /// Queues the copy for `key`; false when that reading is already known or queued, throttled, or the area is empty.
     fn ask(&mut self, d3d: &ID3D11Device, ctx: &ID3D11DeviceContext, bg: &ID3D11Texture2D, (bw, bh): (u32, u32), key: LumaKey, (x0, y0, x1, y1): (f32, f32, f32, f32)) -> Result<bool> {
         if self.asked.is_some() || self.known.is_some_and(|(k, _)| k == key) {
+            return Ok(false);
+        }
+        if self.known.is_some() && self.last_asked.is_some_and(|t| t.elapsed() < LUMA_MIN_GAP) {
             return Ok(false);
         }
         let left = x0.max(0.0) as u32;
@@ -313,6 +137,7 @@ impl LumaProbe {
         }
         let layout = (pw.min(right - left) as usize, ph.min(bottom - top) as usize, cols as usize, rows as usize);
         self.asked = Some((key, layout));
+        self.last_asked = Some(Instant::now());
         Ok(true)
     }
 
@@ -399,6 +224,29 @@ pub(super) struct LiquidParams {
     pub bubble: [f32; 4],
     pub goo: f32,
     pub thick: f32,
+}
+
+impl LiquidParams {
+    pub(super) fn same_visual(&self, other: &Self) -> bool {
+        self.screen_x == other.screen_x
+            && self.screen_y == other.screen_y
+            && self.canvas_w == other.canvas_w
+            && self.canvas_h == other.canvas_h
+            && self.notch_l == other.notch_l
+            && self.notch_gy == other.notch_gy
+            && self.notch_w == other.notch_w
+            && self.notch_h == other.notch_h
+            && self.radius == other.radius
+            && self.ear == other.ear
+            && self.scale == other.scale
+            && self.blur_sigma == other.blur_sigma
+            && self.tint_alpha == other.tint_alpha
+            && self.is_pill == other.is_pill
+            && self.open == other.open
+            && self.bubble == other.bubble
+            && self.goo == other.goo
+            && self.thick == other.thick
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -498,6 +346,7 @@ pub(super) struct LiquidPass {
     bg_srv: Option<ID3D11ShaderResourceView>,
     bg_size: (u32, u32),
     reveal_start: Option<Instant>,
+    revealed_once: bool,
     blur_a: Option<BlurTarget>,
     blur_b: Option<BlurTarget>,
     blur_size: (u32, u32),
@@ -506,6 +355,7 @@ pub(super) struct LiquidPass {
     dirty_buf: Vec<RECT>,
     has_frame: bool,
     last_rect: (i32, i32, i32, i32),
+    last_rendered: Option<LiquidParams>,
     excluded_since: Option<Instant>,
     shown_at: Option<Instant>,
     shown_gap: Option<Duration>,
@@ -519,44 +369,6 @@ pub(super) struct LiquidPass {
     bubble_luma: LumaProbe,
     body_luma: LumaProbe,
     frame_no: u64,
-}
-
-fn compile_shader(entry: &str, target: &str) -> Result<ID3DBlob> {
-    compile_hlsl(HLSL_SRC, entry, target)
-}
-
-pub(super) fn compile_hlsl(src: &str, entry: &str, target: &str) -> Result<ID3DBlob> {
-    let entry_c = std::ffi::CString::new(entry).unwrap();
-    let target_c = std::ffi::CString::new(target).unwrap();
-    let mut code: Option<ID3DBlob> = None;
-    let mut errs: Option<ID3DBlob> = None;
-    let res = unsafe {
-        D3DCompile(
-            src.as_ptr() as _,
-            src.len(),
-            None,
-            None,
-            None,
-            PCSTR(entry_c.as_ptr() as *const u8),
-            PCSTR(target_c.as_ptr() as *const u8),
-            0,
-            0,
-            &mut code,
-            Some(&mut errs),
-        )
-    };
-    if let Err(e) = res {
-        if let Some(blob) = errs {
-            let msg = unsafe {
-                let ptr = blob.GetBufferPointer() as *const u8;
-                let len = blob.GetBufferSize();
-                String::from_utf8_lossy(std::slice::from_raw_parts(ptr, len)).into_owned()
-            };
-            crate::system::log(&format!("HLSL {entry} error: {msg}"));
-        }
-        return Err(e);
-    }
-    code.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))
 }
 
 fn make_blur_target(d3d: &ID3D11Device, w: u32, h: u32) -> Result<BlurTarget> {
@@ -591,23 +403,17 @@ fn rects_intersect(a: &RECT, l: i32, t: i32, r: i32, b: i32) -> bool {
 
 impl LiquidPass {
     pub(super) fn new(d3d: &ID3D11Device) -> Result<Self> {
-        let vs_blob = compile_shader("vs_main", "vs_4_0")?;
-        let blur_blob = compile_shader("ps_blur", "ps_4_0")?;
-        let ps_blob = compile_shader("ps_main", "ps_4_0")?;
         unsafe {
-            let blob_bytes = |b: &ID3DBlob| {
-                std::slice::from_raw_parts(b.GetBufferPointer() as *const u8, b.GetBufferSize())
-            };
             let mut vs = None;
-            d3d.CreateVertexShader(blob_bytes(&vs_blob), None, Some(&mut vs))?;
+            d3d.CreateVertexShader(VS_BYTECODE, None, Some(&mut vs))?;
             let vs = vs.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
 
             let mut ps_blur = None;
-            d3d.CreatePixelShader(blob_bytes(&blur_blob), None, Some(&mut ps_blur))?;
+            d3d.CreatePixelShader(PS_BLUR_BYTECODE, None, Some(&mut ps_blur))?;
             let ps_blur = ps_blur.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
 
             let mut ps = None;
-            d3d.CreatePixelShader(blob_bytes(&ps_blob), None, Some(&mut ps))?;
+            d3d.CreatePixelShader(PS_MAIN_BYTECODE, None, Some(&mut ps))?;
             let ps = ps.ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
 
             let cbuf_desc = D3D11_BUFFER_DESC {
@@ -666,6 +472,7 @@ impl LiquidPass {
                 bg_srv: None,
                 bg_size: (0, 0),
                 reveal_start: None,
+                revealed_once: false,
                 blur_a: None,
                 blur_b: None,
                 blur_size: (0, 0),
@@ -674,6 +481,7 @@ impl LiquidPass {
                 dirty_buf: Vec::new(),
                 has_frame: false,
                 last_rect: (0, 0, 0, 0),
+                last_rendered: None,
                 excluded_since: None,
                 shown_at: None,
                 shown_gap: None,
@@ -715,6 +523,7 @@ impl LiquidPass {
                 self.bg_srv = Some(srv);
                 self.bg_size = (w, h);
                 self.has_frame = false;
+                self.last_rendered = None;
             }
         }
         let bw = (w / 2).max(1);
@@ -740,7 +549,9 @@ impl LiquidPass {
         self.retry_after = None;
         self.retry_count = 0;
         self.last_rect = (0, 0, 0, 0);
+        self.last_rendered = None;
         self.reveal_start = None;
+        self.revealed_once = false;
         self.missed = false;
         self.unshown = false;
         self.settling = false;
@@ -966,10 +777,11 @@ impl LiquidPass {
         self.dirty_buf = dirty;
         if copied {
             self.frame_no += 1;
-            if !self.has_frame {
+            if !self.has_frame && !self.revealed_once {
                 self.reveal_start = Some(now);
             }
             self.has_frame = true;
+            self.revealed_once = true;
             self.retry_count = 0;
         }
         let kept = lost.map_or(cached, |code| self.lose_duplication(hwnd, code));
@@ -991,6 +803,11 @@ impl LiquidPass {
     pub(super) fn settle_due(&self, now: Instant) -> bool {
         let since_last = self.shown_at.map(|t| now.saturating_duration_since(t));
         settle_redraw_due(self.missed || self.unshown, redrawing_steadily(self.shown_gap, since_last), since_last)
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_held(&self) -> bool {
+        self.held
     }
 
     #[cfg(test)]
@@ -1051,10 +868,20 @@ impl LiquidPass {
         d3d: &ID3D11Device,
         swap: &IDXGISwapChain1,
         p: LiquidParams,
-    ) -> Result<Option<f32>> {
+        force: bool,
+    ) -> Result<Option<(f32, bool)>> {
         let status = self.capture_region(d3d, p.hwnd, p.own_window, p.screen_x, p.screen_y, p.canvas_w, p.canvas_h);
         if status == CaptureStatus::Unavailable {
             return Ok(None);
+        }
+        if !force
+            && status == CaptureStatus::Reused
+            && self.has_frame
+            && !self.transitioning()
+            && self.last_rendered.is_some_and(|prev| prev.same_visual(&p))
+        {
+            self.note_shown();
+            return Ok(Some((1.0, false)));
         }
         let Some(bg_srv) = self.bg_srv.clone() else {
             return Ok(None);
@@ -1063,7 +890,7 @@ impl LiquidPass {
             let (bx, by, r) = (p.bubble[0] + p.notch_l, p.bubble[1] + p.notch_gy, p.bubble[2]);
             self.probe_luma(d3d, true, (bx - r, by - r, bx + r, by + r));
         } else {
-            self.bubble_luma.forget();
+            self.bubble_luma.release();
         }
         if self.has_frame {
             self.probe_luma(d3d, false, (p.notch_l, p.notch_gy, p.notch_l + p.notch_w, p.notch_gy + p.notch_h));
@@ -1171,11 +998,12 @@ impl LiquidPass {
             ctx.PSSetShaderResources(0, Some(&[None, None]));
             ctx.OMSetRenderTargets(None, None);
         }
+        self.last_rendered = Some(p);
         let now = Instant::now();
         self.shown_gap = self.shown_at.map(|t| now.saturating_duration_since(t));
         self.shown_at = Some(now);
         self.settling = std::mem::take(&mut self.unshown);
-        Ok(Some(reveal))
+        Ok(Some((reveal, true)))
     }
 }
 
@@ -1220,14 +1048,11 @@ mod tests {
 
     #[test]
     fn liquid_hlsl_shaders_compile_cleanly() {
-        let vs = compile_shader("vs_main", "vs_4_0").expect("vs_main should compile");
-        let blur = compile_shader("ps_blur", "ps_4_0").expect("ps_blur should compile");
-        let ps = compile_shader("ps_main", "ps_4_0").expect("ps_main should compile");
-        unsafe {
-            assert!(vs.GetBufferSize() > 0);
-            assert!(blur.GetBufferSize() > 0);
-            assert!(ps.GetBufferSize() > 0);
+        for bytes in [VS_BYTECODE, PS_BLUR_BYTECODE, PS_MAIN_BYTECODE] {
+            assert!(bytes.len() > 4, "shader bytecode should not be empty");
+            assert_eq!(&bytes[..4], b"DXBC", "precompiled shader must be a DXBC container");
         }
+        let _pass = test_pass();
     }
 
     #[test]
@@ -1303,6 +1128,72 @@ mod tests {
         pass.excluded_since = Some(Instant::now());
         assert!(pass.lose_duplication(HWND::default(), DXGI_ERROR_ACCESS_LOST) == CaptureStatus::Reused, "the last frame stays on screen");
         assert!(pass.excluded_since.is_some());
+    }
+
+    #[test]
+    fn luma_probe_throttles_reprobes_and_release_drops_staging() {
+        let mut d3d = None;
+        unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut d3d), None, None) }.unwrap();
+        let d3d = d3d.unwrap();
+        let ctx = unsafe { d3d.GetImmediateContext() }.unwrap();
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: 64,
+            Height: 64,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            ..Default::default()
+        };
+        let mut bg = None;
+        unsafe { d3d.CreateTexture2D(&desc, None, Some(&mut bg)) }.unwrap();
+        let bg = bg.unwrap();
+        let mut probe = LumaProbe::default();
+        assert!(probe.ask(&d3d, &ctx, &bg, (64, 64), (1, (0, 0, 8, 8)), (0.0, 0.0, 64.0, 64.0)).unwrap());
+        assert!(probe.staging.is_some());
+        probe.collect(&ctx, true);
+        assert!(probe.value().is_some());
+        assert!(!probe.ask(&d3d, &ctx, &bg, (64, 64), (2, (0, 0, 8, 8)), (0.0, 0.0, 64.0, 64.0)).unwrap(), "throttled within LUMA_MIN_GAP");
+        probe.last_asked = Some(Instant::now() - LUMA_MIN_GAP);
+        assert!(probe.ask(&d3d, &ctx, &bg, (64, 64), (2, (0, 0, 8, 8)), (0.0, 0.0, 64.0, 64.0)).unwrap(), "allowed once gap elapsed");
+        probe.release();
+        assert!(probe.staging.is_none() && probe.value().is_none() && probe.asked.is_none() && probe.last_asked.is_none());
+    }
+
+    #[test]
+    fn liquid_params_same_visual_ignores_window_bounds_and_detects_visual_changes() {
+        let base = LiquidParams {
+            hwnd: HWND::default(),
+            own_window: (0, 0, 200, 60),
+            screen_x: 100,
+            screen_y: 0,
+            canvas_w: 200,
+            canvas_h: 60,
+            notch_l: 25.0,
+            notch_gy: 0.0,
+            notch_w: 150.0,
+            notch_h: 30.0,
+            radius: 14.0,
+            ear: 10.5,
+            scale: 1.0,
+            blur_sigma: 6.0,
+            tint_alpha: 0.25,
+            is_pill: false,
+            open: 0.0,
+            bubble: [0.0; 4],
+            goo: 0.0,
+            thick: 0.0,
+        };
+        let moved_own = LiquidParams { own_window: (10, 0, 210, 62), ..base };
+        assert!(base.same_visual(&moved_own));
+        let wider = LiquidParams { notch_w: 216.0, ..base };
+        assert!(!base.same_visual(&wider));
+        let blurrier = LiquidParams { blur_sigma: 10.0, ..base };
+        assert!(!base.same_visual(&blurrier));
+        let with_bubble = LiquidParams { bubble: [160.0, 15.0, 15.0, 15.0], ..base };
+        assert!(!base.same_visual(&with_bubble));
     }
 
     #[test]

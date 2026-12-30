@@ -287,7 +287,6 @@ impl Renderer {
                 }
                 BannerKind::Approval => {
                     let left = (1.0 - age / approve::BANNER.as_secs_f32()).clamp(0.0, 1.0);
-                    icon_busy |= left > 0.0;
                     if left > 0.0 {
                         let mix = |p: (f32, f32, f32), q: (f32, f32, f32), k: f32| (p.0 + (q.0 - p.0) * k, p.1 + (q.1 - p.1) * k, p.2 + (q.2 - p.2) * k);
                         let c = if left > 0.45 { GREEN } else if left > 0.25 { mix(YELLOW, GREEN, (left - 0.25) / 0.2) } else { mix((1.0, 0.3, 0.25), YELLOW, (left / 0.25).min(1.0)) };

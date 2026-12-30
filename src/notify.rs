@@ -12,6 +12,8 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 pub const WM_NOTIFY: u32 = WM_APP + 18;
 const POLL_LIMIT: usize = 16;
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
+const POLL_IDLE: Duration = Duration::from_millis(1000);
+const POLL_OFF: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum BannerKind {
@@ -311,8 +313,16 @@ impl Watcher {
             let notify_ui = || unsafe {
                 let _ = PostMessageW(Some(HWND(target as _)), WM_NOTIFY, WPARAM(0), LPARAM(0));
             };
+            let mut last_toast: Option<std::time::Instant> = None;
             loop {
-                match rx.recv_timeout(POLL_INTERVAL) {
+                let wait = if !crate::render::page_shown(crate::render::Page::Notify) {
+                    POLL_OFF
+                } else if last_toast.is_some_and(|t| t.elapsed() < Duration::from_secs(10)) {
+                    POLL_INTERVAL
+                } else {
+                    POLL_IDLE
+                };
+                match rx.recv_timeout(wait) {
                     Ok(WatchCmd::Refresh(limit, utc)) => {
                         if let Some(r) = reader.as_ref() {
                             let notes = r.recent(limit, utc);
@@ -343,6 +353,7 @@ impl Watcher {
                         let new = r.poll();
                         lid.store(r.last_id, Ordering::Relaxed);
                         if !new.is_empty() {
+                            last_toast = Some(std::time::Instant::now());
                             let notes = r.recent(30, crate::system::utc_offset_min());
                             if let Ok(mut g) = sh.lock() {
                                 g.toasts.extend(new);

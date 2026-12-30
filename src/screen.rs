@@ -29,7 +29,7 @@ unsafe extern "system" fn on_window_created(_: HWINEVENTHOOK, _: u32, hwnd: HWND
 
 static SHELL_ASK: AtomicBool = AtomicBool::new(false);
 static SHELL_THREAD: std::sync::OnceLock<std::thread::Thread> = std::sync::OnceLock::new();
-const SHELL_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
+const SHELL_IDLE: std::time::Duration = std::time::Duration::from_secs(10);
 const SHELL_QUICK: std::time::Duration = std::time::Duration::from_millis(500);
 const SHELL_QUICK_ASKS: u32 = 6;
 
