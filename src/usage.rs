@@ -452,7 +452,7 @@ fn agy_cli_path() -> Option<PathBuf> {
     None
 }
 
-fn read_antigravity_cli() -> Option<Vec<Bar>> {
+fn read_antigravity_cli(spawn_ok: bool) -> Option<Vec<Bar>> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -461,10 +461,13 @@ fn read_antigravity_cli() -> Option<Vec<Bar>> {
     if let Ok(cache) = CACHE.lock() {
         if let Some((at, ref bars)) = *cache {
             let ttl = if bars.is_some() { AGY_CLI_POLL } else { AGY_CLI_RETRY };
-            if at.elapsed() < ttl {
+            if !spawn_ok || at.elapsed() < ttl {
                 return bars.clone();
             }
         }
+    }
+    if !spawn_ok {
+        return None;
     }
 
     let bars = agy_cli_path().and_then(|exe| {
@@ -487,7 +490,7 @@ fn read_antigravity_cli() -> Option<Vec<Bar>> {
     bars
 }
 
-fn read_antigravity() -> Option<Vec<Bar>> {
+fn read_antigravity(allow_cli: bool) -> Option<Vec<Bar>> {
     if let Some(server) = antigravity_server() {
         if let Some(raw) = server.call("RetrieveUserQuotaSummary", "{}") {
             let bars = some(parse_antigravity(&raw));
@@ -499,7 +502,7 @@ fn read_antigravity() -> Option<Vec<Bar>> {
             log_ag_err(&format!("RetrieveUserQuotaSummary failed on port {}", server.port));
         }
     }
-    read_antigravity_cli()
+    read_antigravity_cli(allow_cli)
 }
 
 fn post_local(port: u16, path: &str, token: &str, body: &str) -> Option<String> {
@@ -567,13 +570,13 @@ pub fn installed(app: App) -> bool {
     }
 }
 
-fn read_all() -> Snapshot {
+fn read_all(allow_cli: bool) -> Snapshot {
     let now = now_secs();
     let present = APPS.map(installed);
     let codex = if present[App::Codex as usize] { read_codex() } else { None };
     let claude = if present[App::Claude as usize] { read_claude() } else { None };
     Snapshot {
-        apps: [claude.as_ref().map(|(bars, _)| bars.clone()), codex.as_ref().map(|(bars, _, _)| rolled(bars.clone(), now)), if present[App::Antigravity as usize] { read_antigravity() } else { None }],
+        apps: [claude.as_ref().map(|(bars, _)| bars.clone()), codex.as_ref().map(|(bars, _, _)| rolled(bars.clone(), now)), if present[App::Antigravity as usize] { read_antigravity(allow_cli) } else { None }],
         present,
         plans: [None, codex.as_ref().and_then(|(_, plan, _)| plan.clone()), None],
         updated: [claude.map(|(_, at)| at), codex.map(|(_, _, at)| at), None],
@@ -597,7 +600,7 @@ impl Monitor {
                 while !crate::render::page_shown(crate::render::Page::Usage) {
                     std::thread::park_timeout(Duration::from_secs(5));
                 }
-                let now = read_all();
+                let now = read_all(watching.load(Ordering::Relaxed));
                 if let Ok(mut s) = mine.lock() {
                     if *s != now {
                         *s = now;
@@ -752,7 +755,7 @@ mod tests {
     #[test]
     #[ignore = "reads the apps open on this PC and prints what each shows"]
     fn reads_this_pc() {
-        let snap = read_all();
+        let snap = read_all(true);
         for app in APPS {
             println!("{}: {:?}", app.name(), snap.get(app));
         }
@@ -800,7 +803,7 @@ mod tests {
             let _ = antigravity_server();
         }
         println!("antigravity_server (every 2 s): {:.2} ms per call", t.elapsed().as_secs_f64() * 1000.0 / 20.0);
-        for (name, f) in [("claude", (|| { read_claude(); }) as fn()), ("codex", || { read_codex(); }), ("antigravity", || { read_antigravity(); })] {
+        for (name, f) in [("claude", (|| { read_claude(); }) as fn()), ("codex", || { read_codex(); }), ("antigravity", || { read_antigravity(true); })] {
             let t = Instant::now();
             for _ in 0..5 {
                 f();
