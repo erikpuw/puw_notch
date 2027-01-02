@@ -63,28 +63,23 @@ const ICON_GLOBE: &str = "\u{E774}";
 const ICON_CHEVRON: &str = "\u{E70D}";
 const ICON_CHECK: &str = "\u{E73E}";
 
-const LANG_COLS: usize = 2;
-const LANG_COL_W: f32 = 132.0;
-
-const fn lang_row_count() -> usize {
-    Lang::MENU.len().div_ceil(LANG_COLS)
-}
+const LANG_VISIBLE: usize = 6;
 
 const fn lang_menu_rect() -> RectF {
     let top = LANG_BTN.bottom + 4.0;
-    let w = LANG_COLS as f32 * LANG_COL_W + (LANG_COLS as f32 + 1.0) * LANG_PAD;
-    let h = LANG_PAD * 2.0 + LANG_ROW_H * lang_row_count() as f32;
-    rect(LANG_BTN.right - w, top, LANG_BTN.right, top + h)
+    let visible = if Lang::MENU.len() < LANG_VISIBLE { Lang::MENU.len() } else { LANG_VISIBLE };
+    rect(LANG_BTN.left, top, LANG_BTN.right, top + LANG_PAD * 2.0 + LANG_ROW_H * visible as f32)
 }
 
-fn lang_row_rect(idx: usize) -> RectF {
+fn lang_max_scroll() -> f32 {
+    Lang::MENU.len().saturating_sub(LANG_VISIBLE) as f32 * LANG_ROW_H
+}
+
+fn lang_row_rect(row: usize, scroll: f32) -> RectF {
     let menu = lang_menu_rect();
-    let rows = lang_row_count();
-    let col = idx / rows;
-    let row = idx % rows;
-    let left = menu.left + LANG_PAD + col as f32 * (LANG_COL_W + LANG_PAD);
-    let top = menu.top + LANG_PAD + row as f32 * LANG_ROW_H;
-    rect(left, top, left + LANG_COL_W, top + LANG_ROW_H)
+    let bar_room = if lang_max_scroll() > 0.0 { 5.0 } else { 0.0 };
+    let top = menu.top + LANG_PAD + row as f32 * LANG_ROW_H - scroll;
+    rect(menu.left + LANG_PAD, top, menu.right - LANG_PAD - bar_room, top + LANG_ROW_H)
 }
 
 const fn win_height(mode: Mode) -> f32 {
@@ -562,6 +557,7 @@ struct App {
     mode: Mode,
     lang: Lang,
     lang_open: bool,
+    lang_scroll: f32,
     dark: bool,
     elevated: bool,
     install_dir: PathBuf,
@@ -622,7 +618,17 @@ impl App {
         }
         let mut out = vec![(Hit::LangButton, LANG_BTN)];
         if self.lang_open {
-            out.extend(Lang::MENU.into_iter().enumerate().map(|(row, l)| (Hit::LangPick(l), lang_row_rect(row))));
+            let menu = lang_menu_rect();
+            let top_clip = menu.top + LANG_PAD;
+            let bot_clip = menu.bottom - LANG_PAD;
+            for (row, l) in Lang::MENU.into_iter().enumerate() {
+                let mut r = lang_row_rect(row, self.lang_scroll);
+                if r.top < top_clip { r.top = top_clip; }
+                if r.bottom > bot_clip { r.bottom = bot_clip; }
+                if r.bottom > r.top {
+                    out.push((Hit::LangPick(l), r));
+                }
+            }
             return out;
         }
         if self.mode == Mode::Install {
@@ -893,17 +899,36 @@ impl App {
             let menu = lang_menu_rect();
             g.fill_rrect(menu, 8.0, card);
             g.stroke_rrect(menu, 8.0, border, 1.0);
+            let clip = D2D_RECT_F {
+                left: menu.left + 1.0,
+                top: menu.top + LANG_PAD,
+                right: menu.right - 1.0,
+                bottom: menu.bottom - LANG_PAD,
+            };
+            unsafe { g.rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE) };
             for (row, l) in Lang::MENU.into_iter().enumerate() {
-                let r = lang_row_rect(row);
+                let r = lang_row_rect(row, self.lang_scroll);
+                if r.bottom <= clip.top || r.top >= clip.bottom {
+                    continue;
+                }
                 if self.hovered == Some(Hit::LangPick(l)) {
                     g.fill_rrect(r, 5.0, btn_hov);
                 } else if l == self.lang {
                     g.fill_rrect(r, 5.0, btn_bg);
                 }
-                g.text(l.name(), TextStyle::Body, rect(r.left + 10.0, r.top + 6.0, r.right - 28.0, r.bottom), text_pri);
+                g.text(l.name(), TextStyle::Body, rect(r.left + 10.0, r.top + 6.0, r.right - 26.0, r.bottom), text_pri);
                 if l == self.lang {
-                    g.text(ICON_CHECK, TextStyle::Icon, rect(r.right - 28.0, r.top, r.right - 6.0, r.bottom), text_pri);
+                    g.text(ICON_CHECK, TextStyle::Icon, rect(r.right - 26.0, r.top, r.right - 4.0, r.bottom), text_pri);
                 }
+            }
+            unsafe { g.rt.PopAxisAlignedClip() };
+            let max_s = lang_max_scroll();
+            if max_s > 0.0 {
+                let track_top = menu.top + 6.0;
+                let track_h = menu.bottom - menu.top - 12.0;
+                let thumb_h = (track_h * track_h / (track_h + max_s)).max(24.0);
+                let top = track_top + (track_h - thumb_h) * (self.lang_scroll / max_s);
+                g.fill_rrect(rect(menu.right - 5.0, top, menu.right - 2.0, top + thumb_h), 1.5, text_sec);
             }
         }
 
@@ -985,6 +1010,7 @@ impl App {
 
     fn close_lang_menu(&mut self) -> bool {
         let was_open = std::mem::take(&mut self.lang_open);
+        self.lang_scroll = 0.0;
         if was_open {
             self.hovered = None;
             self.repaint();
@@ -1054,7 +1080,10 @@ impl App {
             }
         }
         match hit {
-            Hit::LangButton => self.lang_open = !self.lang_open,
+            Hit::LangButton => {
+                self.lang_open = !self.lang_open;
+                self.lang_scroll = 0.0;
+            }
             Hit::LangPick(lang) => {
                 self.lang = lang;
                 self.gfx.formats = Formats::new(&self.gfx.dwrite, lang);
@@ -1246,6 +1275,20 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 }
             }
             unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+        }
+        WM_MOUSEWHEEL => {
+            let notches = ((wp.0 >> 16) & 0xFFFF) as i16 as f32 / 120.0;
+            APP.with(|a| {
+                if let Ok(mut guard) = a.try_borrow_mut() {
+                    if let Some(app) = guard.as_mut() {
+                        if app.lang_open {
+                            app.lang_scroll = (app.lang_scroll - notches * LANG_ROW_H).clamp(0.0, lang_max_scroll());
+                            app.repaint();
+                        }
+                    }
+                }
+            });
+            LRESULT(0)
         }
         WM_LBUTTONDOWN => {
             let x = (lp.0 & 0xFFFF) as i16 as i32;
@@ -1484,6 +1527,7 @@ fn main() {
             mode: cli.mode,
             lang: cli.lang,
             lang_open: false,
+            lang_scroll: 0.0,
             dark,
             elevated: is_elevated(),
             install_dir: initial_dir,

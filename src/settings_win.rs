@@ -38,6 +38,7 @@ pub const SEG_H: f32 = 30.0;
 const MENU_BUTTON_W: f32 = 156.0;
 const MENU_ROW_H: f32 = 32.0;
 const MENU_PAD: f32 = 4.0;
+const MENU_VISIBLE: usize = 6;
 pub const BUTTON_H: f32 = 34.0;
 pub const PRIMARY_W: f32 = 130.0;
 pub const SECONDARY_W: f32 = 150.0;
@@ -516,36 +517,34 @@ pub struct LangMenu {
     button: Rect,
     pub frame: Rect,
     pub rows: [(Rect, Lang); Lang::MENU.len()],
+    pub scroll: f32,
+    pub max_scroll: f32,
 }
 
-pub fn lang_menu(placed: &[Placed]) -> Option<LangMenu> {
-    const COLS: usize = 2;
+pub fn menu_max_scroll() -> f32 {
+    Lang::MENU.len().saturating_sub(MENU_VISIBLE) as f32 * MENU_ROW_H
+}
+
+pub fn lang_menu(placed: &[Placed], scroll: f32) -> Option<LangMenu> {
     let button = placed.iter().flat_map(|p| &p.targets).find(|(_, a)| *a == Action::LangMenu)?.0;
-    let row_count = Lang::MENU.len().div_ceil(COLS);
-    let col_w = 148.0;
-    let frame_w = COLS as f32 * col_w + (COLS as f32 + 1.0) * MENU_PAD;
+    let visible = Lang::MENU.len().min(MENU_VISIBLE);
+    let max_scroll = menu_max_scroll();
+    let scroll = scroll.clamp(0.0, max_scroll);
     let frame = Rect {
-        x: button.x + button.w - frame_w,
+        x: button.x,
         y: button.y + button.h + 4.0,
-        w: frame_w,
-        h: row_count as f32 * MENU_ROW_H + 2.0 * MENU_PAD,
+        w: button.w,
+        h: visible as f32 * MENU_ROW_H + 2.0 * MENU_PAD,
     };
+    let bar_room = if max_scroll > 0.0 { 6.0 } else { 0.0 };
+    let row_w = frame.w - 2.0 * MENU_PAD - bar_room;
     let mut i = 0;
     let rows = Lang::MENU.map(|l| {
-        let col = i / row_count;
-        let row = i % row_count;
+        let y = frame.y + MENU_PAD + i as f32 * MENU_ROW_H - scroll;
         i += 1;
-        (
-            Rect {
-                x: frame.x + MENU_PAD + col as f32 * (col_w + MENU_PAD),
-                y: frame.y + MENU_PAD + row as f32 * MENU_ROW_H,
-                w: col_w,
-                h: MENU_ROW_H,
-            },
-            l,
-        )
+        (Rect { x: frame.x + MENU_PAD, y, w: row_w, h: MENU_ROW_H }, l)
     });
-    Some(LangMenu { button, frame, rows })
+    Some(LangMenu { button, frame, rows, scroll, max_scroll })
 }
 
 pub fn max_scroll(placed: &[Placed]) -> f32 {
@@ -559,7 +558,7 @@ pub fn view_parts(section: Section, m: &Model) -> (Vec<Placed>, f32) {
     (placed, max)
 }
 
-pub fn hit_at(section: Section, m: &Model, x: f32, y: f32, scroll: f32, menu_open: bool) -> Option<Action> {
+pub fn hit_at(section: Section, m: &Model, x: f32, y: f32, scroll: f32, menu_open: bool, menu_scroll: f32) -> Option<Action> {
     if CLOSE.contains(x, y) {
         return Some(Action::Close);
     }
@@ -570,8 +569,12 @@ pub fn hit_at(section: Section, m: &Model, x: f32, y: f32, scroll: f32, menu_ope
         return None;
     }
     let placed = place(section_items(section, m));
-    if let Some(menu) = lang_menu(&placed).filter(|_| menu_open) {
-        let row = menu.rows.into_iter().find(|(r, _)| r.contains(x, y + scroll)).map(|(_, l)| Action::Lang(l));
+    if let Some(menu) = lang_menu(&placed, menu_scroll).filter(|_| menu_open) {
+        let inner = Rect { x: menu.frame.x, y: menu.frame.y + MENU_PAD, w: menu.frame.w, h: menu.frame.h - 2.0 * MENU_PAD };
+        let row = inner
+            .contains(x, y + scroll)
+            .then(|| menu.rows.into_iter().find(|(r, _)| r.contains(x, y + scroll)).map(|(_, l)| Action::Lang(l)))
+            .flatten();
         return row.or(menu.button.contains(x, y + scroll).then_some(Action::LangMenu));
     }
     placed.into_iter().flat_map(|p| p.targets).find(|(r, _)| r.contains(x, y + scroll)).map(|(_, a)| a)
@@ -596,6 +599,7 @@ pub struct SettingsWin {
     pub scroll: f32,
     pub dragging_slider: Option<SliderKind>,
     pub menu_open: bool,
+    pub menu_scroll: f32,
     pane_since: Instant,
     flips: Vec<(Action, Instant)>,
     tracking: bool,
@@ -643,7 +647,7 @@ impl SettingsWin {
             let _ = SetWindowPos(hwnd, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             let _ = BringWindowToTop(hwnd);
             let _ = SetForegroundWindow(hwnd);
-            let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, dragging_slider: None, menu_open: false, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
+            let mut win = SettingsWin { hwnd, renderer, size, scale, section: Section::Home, hovered: None, model, scroll: 0.0, dragging_slider: None, menu_open: false, menu_scroll: 0.0, pane_since: Instant::now(), flips: Vec::new(), tracking: false, timer: false };
             win.draw();
             Some(win)
         }
@@ -653,6 +657,7 @@ impl SettingsWin {
         self.section = section;
         self.hovered = None;
         self.menu_open = false;
+        self.menu_scroll = 0.0;
         self.scroll = 0.0;
         self.pane_since = Instant::now();
     }
@@ -663,8 +668,12 @@ impl SettingsWin {
     }
 
     pub fn wheel(&mut self, notches: f32) {
-        let (_, max) = view_parts(self.section, &self.model);
-        self.scroll = (self.scroll - notches * WHEEL_STEP).clamp(0.0, max);
+        if self.menu_open {
+            self.menu_scroll = (self.menu_scroll - notches * MENU_ROW_H).clamp(0.0, menu_max_scroll());
+        } else {
+            let (_, max) = view_parts(self.section, &self.model);
+            self.scroll = (self.scroll - notches * WHEEL_STEP).clamp(0.0, max);
+        }
     }
 
     pub fn draw(&mut self) {
@@ -675,7 +684,7 @@ impl SettingsWin {
         let pane_raw = self.pane_since.elapsed().as_secs_f32() / PANE.as_secs_f32();
         let animating = !flips.is_empty() || pane_raw < 1.0;
         let version = env!("CARGO_PKG_VERSION");
-        let menu = lang_menu(&placed).filter(|_| self.menu_open);
+        let menu = lang_menu(&placed, self.menu_scroll).filter(|_| self.menu_open);
         let (title, hint) = (self.section.title(), self.section.hint());
         let view = SettingsView { section: self.section, placed: &placed, scroll: self.scroll, max_scroll: max, hovered: self.hovered, title, hint: &hint, version, pane: ease_out(pane_raw), flips: &flips, menu: menu.as_ref() };
         if let Err(e) = self.renderer.present_settings(self.hwnd, self.size.0, self.size.1, self.scale, &view) {
@@ -702,7 +711,7 @@ impl SettingsWin {
     }
 
     pub fn hit(&self, px: f32, py: f32) -> Option<Action> {
-        hit_at(self.section, &self.model, px / self.scale, py / self.scale, self.scroll, self.menu_open)
+        hit_at(self.section, &self.model, px / self.scale, py / self.scale, self.scroll, self.menu_open, self.menu_scroll)
     }
 
     pub fn slider_hit(&self, px: f32, py: f32) -> Option<(SliderKind, u8)> {
@@ -802,7 +811,7 @@ mod tests {
         assert_eq!(rows.iter().map(|p| p.rect.h).collect::<Vec<_>>(), [ROW_NOTE_H, ROW_NOTE_H, ROW_H]);
         for (row, action) in rows.iter().zip([Action::MonitorPrimary, Action::Monitor(0), Action::Monitor(1)]) {
             assert!(row.item.is_row());
-            assert_eq!(hit_at(Section::System, &m, row.rect.x + 20.0, row.rect.y + 10.0, 0.0, false), Some(action));
+            assert_eq!(hit_at(Section::System, &m, row.rect.x + 20.0, row.rect.y + 10.0, 0.0, false, 0.0), Some(action));
         }
     }
 
@@ -845,19 +854,19 @@ mod tests {
         let m = model();
         let placed = place(section_items(Section::Look, &m));
         let row = placed.iter().find(|p| matches!(&p.item, Item::Switch { action: Action::Glass, .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0, 0.0, false), Some(Action::Glass));
+        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0, 0.0, false, 0.0), Some(Action::Glass));
         let scroll = 60.0;
-        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0 - scroll, scroll, false), Some(Action::Glass), "the click is measured after the scroll offset");
+        assert_eq!(hit_at(Section::Look, &m, row.rect.x + 40.0, row.rect.y + 10.0 - scroll, scroll, false, 0.0), Some(Action::Glass), "the click is measured after the scroll offset");
         let card = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassStyle(GlassStyle::Flat), .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, card.rect.x + 8.0, card.rect.y + 8.0, 0.0, false), Some(Action::GlassStyle(GlassStyle::Flat)));
+        assert_eq!(hit_at(Section::Look, &m, card.rect.x + 8.0, card.rect.y + 8.0, 0.0, false, 0.0), Some(Action::GlassStyle(GlassStyle::Flat)));
         let liquid = placed.iter().find(|p| matches!(&p.item, Item::Option { action: Action::GlassStyle(GlassStyle::Liquid), .. })).unwrap();
-        assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0, false), Some(Action::GlassStyle(GlassStyle::Liquid)));
+        assert_eq!(hit_at(Section::Look, &m, liquid.rect.x + 8.0, liquid.rect.y + 8.0, 0.0, false, 0.0), Some(Action::GlassStyle(GlassStyle::Liquid)));
         let slider = placed.iter().find(|p| matches!(&p.item, Item::Slider { .. })).expect("Look has dark veil slider");
         let track = slider_track(slider.rect);
         assert_eq!(slider_value_at(track, track.x - 10.0), 0);
         assert_eq!(slider_value_at(track, track.x + track.w / 2.0), 50);
         assert_eq!(slider_value_at(track, track.x + track.w + 10.0), 100);
-        assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0, false), None, "empty corner");
+        assert_eq!(hit_at(Section::Look, &m, NAV_W + 2.0, HEIGHT - 2.0, 0.0, false, 0.0), None, "empty corner");
     }
 
     #[test]
@@ -865,28 +874,34 @@ mod tests {
         let m = model();
         let placed = place(section_items(Section::System, &m));
         let button = placed.iter().flat_map(|p| &p.targets).find(|t| t.1 == Action::LangMenu).unwrap().0;
-        let menu = lang_menu(&placed).unwrap();
-        let hit = |r: Rect, open: bool| hit_at(Section::System, &m, r.x + 5.0, r.y + 5.0, 0.0, open);
-        assert_eq!((hit(button, false), hit(button, true)), (Some(Action::LangMenu), Some(Action::LangMenu)));
-        for (r, l) in menu.rows {
-            assert_eq!(hit(r, true), Some(Action::Lang(l)), "{}", l.tag());
-            assert!(!matches!(hit(r, false), Some(Action::Lang(_))), "{}: a closed menu takes no click", l.tag());
+        let menu = lang_menu(&placed, 0.0).unwrap();
+        let hit = |r: Rect, open: bool, ms: f32| hit_at(Section::System, &m, r.x + 5.0, r.y + 5.0, 0.0, open, ms);
+        assert_eq!((hit(button, false, 0.0), hit(button, true, 0.0)), (Some(Action::LangMenu), Some(Action::LangMenu)));
+        assert_eq!((menu.frame.x, menu.frame.w), (button.x, button.w), "single column directly under button");
+        for (r, l) in menu.rows.iter().take(MENU_VISIBLE) {
+            assert_eq!(hit(*r, true, 0.0), Some(Action::Lang(*l)), "{}", l.tag());
+            assert!(!matches!(hit(*r, false, 0.0), Some(Action::Lang(_))), "{}: a closed menu takes no click", l.tag());
         }
+        let scrolled = lang_menu(&placed, menu_max_scroll()).unwrap();
+        for (r, l) in scrolled.rows.iter().rev().take(MENU_VISIBLE) {
+            assert_eq!(hit(*r, true, menu_max_scroll()), Some(Action::Lang(*l)), "{}", l.tag());
+        }
+        assert!(!matches!(hit(scrolled.rows[0].0, true, menu_max_scroll()), Some(Action::Lang(_))), "scrolled-out row takes no click");
         assert!(menu.frame.y >= button.y + button.h && menu.frame.y + menu.frame.h <= HEIGHT - BOTTOM_PAD);
-        assert_eq!(hit(placed[0].rect, true), None, "the row behind an open menu does not react");
-        assert_eq!(hit(CLOSE, true), Some(Action::Close));
-        assert!(lang_menu(&place(section_items(Section::Look, &m))).is_none());
+        assert_eq!(hit(placed[0].rect, true, 0.0), None, "the row behind an open menu does not react");
+        assert_eq!(hit(CLOSE, true, 0.0), Some(Action::Close));
+        assert!(lang_menu(&place(section_items(Section::Look, &m)), 0.0).is_none());
     }
 
     #[test]
     fn the_sidebar_the_close_button_and_the_drag_strip() {
         let m = model();
         for (s, r) in nav_rects() {
-            assert_eq!(hit_at(Section::Home, &m, r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0, false), Some(Action::Go(s)));
+            assert_eq!(hit_at(Section::Home, &m, r.x + r.w / 2.0, r.y + r.h / 2.0, 0.0, false, 0.0), Some(Action::Go(s)));
         }
-        assert_eq!(hit_at(Section::Pages, &m, CLOSE.x + 4.0, CLOSE.y + 4.0, 0.0, false), Some(Action::Close));
+        assert_eq!(hit_at(Section::Pages, &m, CLOSE.x + 4.0, CLOSE.y + 4.0, 0.0, false, 0.0), Some(Action::Close));
         assert!(caption_at(400.0, 20.0) && !caption_at(CLOSE.x + 4.0, CLOSE.y + 4.0) && !caption_at(400.0, 200.0), "only the top strip drags the window");
-        assert_eq!(hit_at(Section::Look, &m, CX + 20.0, DRAG_H - 4.0, 80.0, false), None, "content scrolled under the drag strip is not clickable");
+        assert_eq!(hit_at(Section::Look, &m, CX + 20.0, DRAG_H - 4.0, 80.0, false, 0.0), None, "content scrolled under the drag strip is not clickable");
     }
 
     #[test]

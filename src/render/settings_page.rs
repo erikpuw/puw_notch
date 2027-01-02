@@ -414,8 +414,13 @@ impl Renderer {
                 let frame = scaled(menu.frame, s);
                 fill(frame, 10.0 * s, color(0.125, 0.125, 0.14, 1.0))?;
                 outline(frame, 10.0 * s, 1.0, grey(1.0, 0.14))?;
+                let clip = rect(frame.left + 1.0 * s, frame.top + 4.0 * s, frame.right - 1.0 * s, frame.bottom - 4.0 * s);
+                rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
                 for (row, l) in &menu.rows {
                     let b = scaled(*row, s);
+                    if b.bottom <= clip.top || b.top >= clip.bottom {
+                        continue;
+                    }
                     let (on, over) = (*l == crate::i18n::lang(), hot(Action::Lang(*l)));
                     if on || over {
                         fill(b, 7.0 * s, grey(1.0, if over { 0.14 } else { 0.09 }))?;
@@ -424,6 +429,14 @@ impl Renderer {
                     if on {
                         text(ICON_CHECK_MARK, F_TINY_ICON, rect(b.right - 28.0 * s, b.top, b.right - 8.0 * s, b.bottom), center, grey(1.0, 1.0))?;
                     }
+                }
+                rt.PopAxisAlignedClip();
+                if menu.max_scroll > 0.0 {
+                    let track_top = frame.top + 6.0 * s;
+                    let track_h = frame.bottom - frame.top - 12.0 * s;
+                    let thumb_h = (track_h * track_h / (track_h + menu.max_scroll * s)).max(24.0 * s);
+                    let top = track_top + (track_h - thumb_h) * (menu.scroll / menu.max_scroll);
+                    fill(rect(frame.right - 6.0 * s, top, frame.right - 3.0 * s, top + thumb_h), 1.5 * s, grey(1.0, 0.28))?;
                 }
                 rt.SetTransform(&Matrix3x2::identity());
             }
@@ -507,7 +520,7 @@ mod tests {
                 let (placed, max) = view_parts(section, &model);
                 let hovered = placed.iter().flat_map(|p| p.targets.iter()).nth(1).map(|(_, a)| *a);
                 let hint = section.hint();
-                let menu = lang_menu(&placed).filter(|_| i == last);
+                let menu = lang_menu(&placed, 0.0).filter(|_| i == last);
                 let view = SettingsView { section, placed: &placed, scroll: scroll.min(max), max_scroll: max, hovered: if i == 1 { hovered } else { menu.as_ref().map(|m| Action::Lang(m.rows[4].1)) }, title: section.title(), hint: &hint, version: env!("CARGO_PKG_VERSION"), pane: 1.0, flips: &[], menu: menu.as_ref() };
                 renderer.present_settings(hwnd, w, h, 1.0, &view).unwrap();
                 let pixels = &renderer.grabbed[..];
