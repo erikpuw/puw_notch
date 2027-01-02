@@ -95,7 +95,7 @@ mod tests {
     fn switches() {
         assert_eq!(tr("Nhạc", "Music"), "Nhạc");
         let shown: Vec<&str> = Lang::ALL.into_iter().map(|l| { set_lang(l); tr("Nhạc", "Music") }).collect();
-        assert_eq!(shown, ["Nhạc", "Music", "音乐", "音楽", "음악", "เพลง"]);
+        assert_eq!(shown, ["Nhạc", "Music", "音乐", "音楽", "음악", "เพลง", "Música", "Música", "Musik", "Музыка", "Musique"]);
     }
 
     #[test]
@@ -114,6 +114,6 @@ mod tests {
     #[test]
     fn dates_put_the_month_first_in_chinese_japanese_and_korean() {
         let shown = Lang::ALL.map(|l| { set_lang(l); day_month(7, 11) });
-        assert_eq!(shown, ["07/11", "07/11", "11/07", "11/07", "11/07", "07/11"]);
+        assert_eq!(shown, ["07/11", "07/11", "11/07", "11/07", "11/07", "07/11", "07/11", "07/11", "07/11", "07/11", "07/11"]);
     }
 }

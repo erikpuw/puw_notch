@@ -183,14 +183,29 @@ const LONG_ZH: [&str; 7] = ["星期一", "星期二", "星期三", "星期四", 
 const LONG_JA: [&str; 7] = ["月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日"];
 const LONG_KO: [&str; 7] = ["월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일"];
 const LONG_TH: [&str; 7] = ["วันจันทร์", "วันอังคาร", "วันพุธ", "วันพฤหัสบดี", "วันศุกร์", "วันเสาร์", "วันอาทิตย์"];
+const LONG_ES: [&str; 7] = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const LONG_PT: [&str; 7] = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
+const LONG_DE: [&str; 7] = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const LONG_RU: [&str; 7] = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+const LONG_FR: [&str; 7] = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
 const SHORT_VI: [&str; 7] = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const SHORT_EN: [&str; 7] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const SHORT_ZH: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
 const SHORT_JA: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
 const SHORT_KO: [&str; 7] = ["월", "화", "수", "목", "금", "토", "일"];
 const SHORT_TH: [&str; 7] = ["จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา."];
+const SHORT_ES: [&str; 7] = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
+const SHORT_PT: [&str; 7] = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+const SHORT_DE: [&str; 7] = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const SHORT_RU: [&str; 7] = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+const SHORT_FR: [&str; 7] = ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"];
 const MONTH_TH: [&str; 12] = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
 const MONTH_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTH_ES: [&str; 12] = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const MONTH_PT: [&str; 12] = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+const MONTH_DE: [&str; 12] = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const MONTH_RU: [&str; 12] = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+const MONTH_FR: [&str; 12] = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 
 pub fn weekday_long(col: u32) -> &'static str {
     let names = match lang() {
@@ -200,6 +215,11 @@ pub fn weekday_long(col: u32) -> &'static str {
         Lang::Ja => LONG_JA,
         Lang::Ko => LONG_KO,
         Lang::Th => LONG_TH,
+        Lang::Es => LONG_ES,
+        Lang::Pt => LONG_PT,
+        Lang::De => LONG_DE,
+        Lang::Ru => LONG_RU,
+        Lang::Fr => LONG_FR,
     };
     names[col as usize % 7]
 }
@@ -212,6 +232,11 @@ pub fn weekday_short(col: u32) -> &'static str {
         Lang::Ja => SHORT_JA,
         Lang::Ko => SHORT_KO,
         Lang::Th => SHORT_TH,
+        Lang::Es => SHORT_ES,
+        Lang::Pt => SHORT_PT,
+        Lang::De => SHORT_DE,
+        Lang::Ru => SHORT_RU,
+        Lang::Fr => SHORT_FR,
     };
     names[col as usize % 7]
 }
@@ -228,6 +253,11 @@ pub fn month_title(year: i32, month: u32) -> String {
         Lang::Zh | Lang::Ja => format!("{year}年{month}月"),
         Lang::Ko => format!("{year}년 {month}월"),
         Lang::Th => format!("{} {year}", MONTH_TH[index]),
+        Lang::Es => format!("{} {year}", MONTH_ES[index]),
+        Lang::Pt => format!("{} {year}", MONTH_PT[index]),
+        Lang::De => format!("{} {year}", MONTH_DE[index]),
+        Lang::Ru => format!("{} {year}", MONTH_RU[index]),
+        Lang::Fr => format!("{} {year}", MONTH_FR[index]),
     }
 }
 
@@ -296,6 +326,11 @@ mod tests {
         assert_eq!(shown(Lang::Ja), ["2026年11月", "旧暦 9 – 10月", "土曜日", "11/8 (日)"]);
         assert_eq!(shown(Lang::Ko), ["2026년 11월", "음력 9 – 10월", "토요일", "11/8 (일)"]);
         assert_eq!(shown(Lang::Th), ["พฤศจิกายน 2026", "จันทรคติ เดือน 9 – 10", "วันเสาร์", "อา. 8/11"]);
+        assert_eq!(shown(Lang::Es), ["Noviembre 2026", "Mes lunar 9 – 10", "Sábado", "Do 8/11"]);
+        assert_eq!(shown(Lang::Pt), ["Novembro 2026", "Mês lunar 9 – 10", "Sábado", "Dom 8/11"]);
+        assert_eq!(shown(Lang::De), ["November 2026", "Mondmonat 9 – 10", "Samstag", "So 8/11"]);
+        assert_eq!(shown(Lang::Ru), ["Ноябрь 2026", "Лунный месяц 9 – 10", "Суббота", "Вс 8/11"]);
+        assert_eq!(shown(Lang::Fr), ["Novembre 2026", "Mois lunaire 9 – 10", "Samedi", "Di 8/11"]);
     }
 
     #[test]

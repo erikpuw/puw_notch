@@ -63,15 +63,28 @@ const ICON_GLOBE: &str = "\u{E774}";
 const ICON_CHEVRON: &str = "\u{E70D}";
 const ICON_CHECK: &str = "\u{E73E}";
 
-const fn lang_menu_rect() -> RectF {
-    let top = LANG_BTN.bottom + 4.0;
-    rect(LANG_BTN.left, top, LANG_BTN.right, top + LANG_PAD * 2.0 + LANG_ROW_H * Lang::MENU.len() as f32)
+const LANG_COLS: usize = 2;
+const LANG_COL_W: f32 = 132.0;
+
+const fn lang_row_count() -> usize {
+    Lang::MENU.len().div_ceil(LANG_COLS)
 }
 
-fn lang_row_rect(row: usize) -> RectF {
+const fn lang_menu_rect() -> RectF {
+    let top = LANG_BTN.bottom + 4.0;
+    let w = LANG_COLS as f32 * LANG_COL_W + (LANG_COLS as f32 + 1.0) * LANG_PAD;
+    let h = LANG_PAD * 2.0 + LANG_ROW_H * lang_row_count() as f32;
+    rect(LANG_BTN.right - w, top, LANG_BTN.right, top + h)
+}
+
+fn lang_row_rect(idx: usize) -> RectF {
     let menu = lang_menu_rect();
+    let rows = lang_row_count();
+    let col = idx / rows;
+    let row = idx % rows;
+    let left = menu.left + LANG_PAD + col as f32 * (LANG_COL_W + LANG_PAD);
     let top = menu.top + LANG_PAD + row as f32 * LANG_ROW_H;
-    rect(menu.left + LANG_PAD, top, menu.right - LANG_PAD, top + LANG_ROW_H)
+    rect(left, top, left + LANG_COL_W, top + LANG_ROW_H)
 }
 
 const fn win_height(mode: Mode) -> f32 {
@@ -1600,5 +1613,6 @@ mod tests {
             fits(t.uninstalling, &f.btn, 140.0);
             fits(lang.name(), &f.btn, 80.0);
         }
+        assert!(lang_menu_rect().bottom <= win_height(Mode::Uninstall) - 12.0);
     }
 }

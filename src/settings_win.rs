@@ -515,16 +515,35 @@ pub fn place(items: Vec<Item>) -> Vec<Placed> {
 pub struct LangMenu {
     button: Rect,
     pub frame: Rect,
-    pub rows: [(Rect, Lang); 6],
+    pub rows: [(Rect, Lang); Lang::MENU.len()],
 }
 
 pub fn lang_menu(placed: &[Placed]) -> Option<LangMenu> {
+    const COLS: usize = 2;
     let button = placed.iter().flat_map(|p| &p.targets).find(|(_, a)| *a == Action::LangMenu)?.0;
-    let frame = Rect { x: button.x, y: button.y + button.h + 4.0, w: button.w, h: Lang::MENU.len() as f32 * MENU_ROW_H + 2.0 * MENU_PAD };
-    let mut y = frame.y + MENU_PAD - MENU_ROW_H;
+    let row_count = Lang::MENU.len().div_ceil(COLS);
+    let col_w = 148.0;
+    let frame_w = COLS as f32 * col_w + (COLS as f32 + 1.0) * MENU_PAD;
+    let frame = Rect {
+        x: button.x + button.w - frame_w,
+        y: button.y + button.h + 4.0,
+        w: frame_w,
+        h: row_count as f32 * MENU_ROW_H + 2.0 * MENU_PAD,
+    };
+    let mut i = 0;
     let rows = Lang::MENU.map(|l| {
-        y += MENU_ROW_H;
-        (Rect { x: frame.x + MENU_PAD, y, w: frame.w - 2.0 * MENU_PAD, h: MENU_ROW_H }, l)
+        let col = i / row_count;
+        let row = i % row_count;
+        i += 1;
+        (
+            Rect {
+                x: frame.x + MENU_PAD + col as f32 * (col_w + MENU_PAD),
+                y: frame.y + MENU_PAD + row as f32 * MENU_ROW_H,
+                w: col_w,
+                h: MENU_ROW_H,
+            },
+            l,
+        )
     });
     Some(LangMenu { button, frame, rows })
 }

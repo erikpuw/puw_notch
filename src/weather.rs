@@ -432,6 +432,11 @@ fn find_place(typed: &str) -> Option<Place> {
         Lang::Ja => ("ja", "JP"),
         Lang::Ko => ("ko", "KR"),
         Lang::Th => ("th", "TH"),
+        Lang::Es => ("es", "ES"),
+        Lang::Pt => ("pt", "BR"),
+        Lang::De => ("de", "DE"),
+        Lang::Ru => ("ru", "RU"),
+        Lang::Fr => ("fr", "FR"),
     };
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language={tag}&format=json", url_encode(&name));
     let body = JsonObject::Parse(&HSTRING::from(fetch(&url)?)).ok()?;

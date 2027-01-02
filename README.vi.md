@@ -21,7 +21,7 @@
 
 [Cài đặt](#cài-đặt) · [Hiệu ứng kính](#hiệu-ứng-kính) · [Làm được gì](#làm-được-gì) · [Mười trang](#mười-trang) · [RAM và CPU](#ram-và-cpu) · [Kết nối app AI](#kết-nối-app-ai-tùy-chọn) · [Build](#build)
 
-Ảnh minh họa trên trang này dùng giao diện tiếng Anh. App có tiếng Việt, Anh, Trung (giản thể), Nhật, Hàn và Thái, đổi ở Cài đặt > Hệ thống > Ngôn ngữ. Bộ cài cũng có đủ sáu ngôn ngữ, chọn ở góc trên bên phải.
+Ảnh minh họa trên trang này dùng giao diện tiếng Anh. App có tiếng Việt, Anh, Trung (giản thể), Nhật, Hàn, Thái, Tây Ban Nha, Bồ Đào Nha, Đức, Nga và Pháp, đổi ở Cài đặt > Hệ thống > Ngôn ngữ. Bộ cài cũng có đủ mười một ngôn ngữ, chọn ở góc trên bên phải.
 
 ## Cài đặt
 
